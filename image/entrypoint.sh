@@ -272,10 +272,27 @@ for a in "${ALL_AGENTS[@]}"; do
 done
 
 # Kommando für Agent bestimmen: agent_commands > Resume-Default > Binary
-agent_cmd() {
-  local a=$1 c
+# Session-Name: <prefix><repo bzw. root-Name><suffix>; leer, wenn session_names: false
+session_name() {  # <repo-name oder leer für den Root-Workspace>
+  [[ "$(cfg '.session_names != false')" == true ]] || return 0
+  local base=$1
+  [[ -n "$base" ]] || base=$(cfg '(.session_names | objects | .root) // "master"')
+  printf '%s%s%s' "$(cfg '(.session_names | objects | .prefix) // ""')" "$base" "$(cfg '(.session_names | objects | .suffix) // ""')"
+}
+
+agent_cmd() {  # <agent> [session-name]
+  local a=$1 name=${2:-} c
   c=$(jq -r --arg a "$a" '.agent_commands[$a] // empty' "$CFG_JSON")
   if [[ -n "$c" ]]; then echo "$c"; return; fi
+  if [[ -n "$name" && ( "$a" == claude || "$a" == codex ) ]]; then
+    # benannte Session: anlegen bzw. genau diese fortsetzen (siehe agentbox-agent)
+    if [[ "$(cfg '.resume != false')" == "true" ]]; then
+      printf 'agentbox-agent %q %q' "$a" "$name"
+    else
+      printf 'agentbox-agent %q %q --no-resume' "$a" "$name"
+    fi
+    return
+  fi
   if [[ "$(cfg '.resume != false')" == "true" && -n "${AGENT_RESUME[$a]:-}" ]]; then
     echo "${AGENT_RESUME[$a]}"
   else
@@ -576,8 +593,8 @@ workspace_exists() {
     | jq -e --arg l "$1" '[.. | objects | select(.label? == $l)] | length > 0' >/dev/null 2>&1
 }
 
-start_workspace() {
-  local label=$1 cwd=$2; shift 2
+start_workspace() {  # <label> <cwd> <session-name> <agents…>
+  local label=$1 cwd=$2 sname=$3; shift 3
   local agents=("$@") out ws pane p first=1
   if workspace_exists "$label"; then
     log "Workspace '$label' existiert bereits (von herdr wiederhergestellt) – überspringe"
@@ -594,8 +611,8 @@ start_workspace() {
       p=$(jq -r '.result.root_pane.pane_id' <<<"$out")
     fi
     [[ "$a" == shell || "$a" == none ]] && continue
-    log "Starte $a in $label"
-    as_dev herdr pane run "$p" "$(agent_cmd "$a")" || warn "Start von $a in $label fehlgeschlagen"
+    log "Starte $a in $label${sname:+ (Session \"$sname\")}"
+    as_dev herdr pane run "$p" "$(agent_cmd "$a" "$sname")" || warn "Start von $a in $label fehlgeschlagen"
   done
 }
 
@@ -603,7 +620,7 @@ mapfile -t DEFAULT_AGENTS < <(jq -r ".agents // [] | $norm_list | .[]" "$CFG_JSO
 LAYOUT=$(cfg '.layout // "per-project"')
 
 if [[ "$LAYOUT" == "root" ]]; then
-  start_workspace "$(basename "$WORKDIR")" "$WORKDIR" "${DEFAULT_AGENTS[@]}"
+  start_workspace "$(basename "$WORKDIR")" "$WORKDIR" "$(session_name "")" "${DEFAULT_AGENTS[@]}"
 else
   for r in "${REPOS[@]}"; do
     url=$(jq -r '.url' <<<"$r")
@@ -614,7 +631,7 @@ else
     else
       ag=("${DEFAULT_AGENTS[@]}")
     fi
-    start_workspace "$name" "$WORKDIR/$name" "${ag[@]}"
+    start_workspace "$name" "$WORKDIR/$name" "$(session_name "$name")" "${ag[@]}"
   done
 fi
 

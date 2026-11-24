@@ -132,6 +132,21 @@ that only lets through these containers and these actions – no `exec`, no othe
 On a Mac there's no KVM inside Docker. Run the emulator natively and point the box at it with
 `android.devices: ["host.docker.internal:5555"]`.
 
+## Named sessions
+
+Agent sessions get names: `<prefix><repo><suffix>`, and `<prefix><root><suffix>` (default
+`master`) for the workspace that spans all repos. Prefix and suffix may be empty. After a restart
+agentbox resumes exactly that session instead of "the latest one in this folder".
+
+```yaml
+session_names: { prefix: "travel-", suffix: "", root: master }
+```
+
+Claude Code is named at start (`-n`) and resumed with `--resume <name>`; an existing session is
+adopted and named on the first start. Codex can't name a session from the command line: it is
+resumed by name once you `/rename` it to that name, until then the latest session in the folder.
+Other agents resume as before. `session_names: false` switches it off.
+
 ## What the agents know
 
 Claude gets an `agentbox` skill, generated from your config on every start: which repos and

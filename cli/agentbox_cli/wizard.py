@@ -160,6 +160,11 @@ def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
         ("per-project", "Ein Workspace pro Repo"),
     ], "root" if len(repos) > 1 else "per-project")
     agents = multi("Agenten", AGENTS, ["claude"])
+    print("Sessions werden benannt (<Präfix><Repo><Suffix>, im Root-Workspace <Präfix><Root-Name><Suffix>)")
+    print("und darüber nach Neustarts fortgesetzt. Präfix/Suffix dürfen leer sein.")
+    names = M(prefix=ask("  Präfix", ""), suffix=ask("  Suffix", ""))
+    if layout == "root":
+        names["root"] = ask("  Name für den Root-Workspace", "master")
 
     # ---- Android
     emulators: list[tuple[str, str]] = []
@@ -256,6 +261,7 @@ def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
     cfg["layout"] = layout
     cfg["agents"] = agents
     cfg["resume"] = True
+    cfg["session_names"] = names
     rl = []
     for u, d in ordered:
         if d and d.setup:

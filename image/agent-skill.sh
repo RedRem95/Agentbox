@@ -15,6 +15,10 @@ j() { jq -r "$@" "$cfg"; }
 
 workdir=$(j '.workdir // "/src"')
 layout=$(j '.layout // "per-project"')
+names_on=$(j '.session_names != false')
+name_pre=$(j '(.session_names | objects | .prefix) // ""')
+name_suf=$(j '(.session_names | objects | .suffix) // ""')
+name_root=$(j '(.session_names | objects | .root) // "master"')
 sudo_ok=$(j '.user.sudo // false')
 mapfile -t repos < <(j '.repos // [] | .[] | (if type == "string" then . else .url end)
   | sub("\\.git$"; "") | split("/") | last | split(":") | last')
@@ -56,6 +60,11 @@ what and why, and they apply it.
 - Repos (side by side in \`$workdir\`): $( ((${#repos[@]})) && printf '%s, ' "${repos[@]}" | sed 's/, $//' || echo none)
 - Workspaces: $([[ "$layout" == root ]] && echo "one herdr workspace in $workdir that sees all repos" || echo "one herdr workspace per repo")
 - sudo: $([[ "$sudo_ok" == true ]] && echo "yes, without password" || echo "no")
+$( [[ "$names_on" == true ]] && if [[ "$layout" == root ]]; then
+     echo "- Session name: \`${name_pre}${name_root}${name_suf}\` – agentbox resumes this session by name after restarts. Don't rename it."
+   else
+     echo "- Session names: \`${name_pre}<repo>${name_suf}\` per repo – agentbox resumes them by name after restarts. Don't rename them."
+   fi)
 - The config is mounted read-only at \`/config/workspace.yaml\` – read it to see how this box is set up.
 
 ## What survives and what doesn't

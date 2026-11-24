@@ -9,6 +9,14 @@ layout: root                  # ein herdr-Workspace in /src ...
 agents: [claude]              # ... mit genau einem Claude
 resume: true
 
+# Sessions der Agenten benennen und genau diese nach Neustarts fortsetzen
+# (Claude: Name beim Start, Codex: Fortsetzen per Name, sobald die Session so heißt).
+# Name = <prefix><Repo-Name><suffix>, im Root-Workspace <prefix><root><suffix>. false = aus.
+session_names:
+  prefix: ""
+  suffix: ""
+  root: master
+
 # Beide Repos nebeneinander: jourfold referenziert ../travelrepo per ProjectReference.
 # HTTPS klont öffentliche Repos ohne Key; Push läuft über gh (gh auth setup-git).
 # Reihenfolge wichtig: travelrepo zuerst (jourfold-Setup nutzt dessen libgit2-Buildscript).

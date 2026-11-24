@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added
+
+- Named agent sessions: `<prefix><repo><suffix>`, or `<prefix><root><suffix>` (default `master`)
+  for the root workspace; prefix and suffix may be empty. Claude Code is started with that name
+  and resumed by it after restarts – an existing session in the folder is adopted on the first
+  start. Codex is resumed by name once the session carries it (`/rename`), otherwise as before.
+  Configure with `session_names`, turn off with `session_names: false`. `agentbox init` asks for
+  prefix and suffix, and the agentbox skill tells Claude its session name.
+
 ## [0.3.1] - 2026-11-12
 
 ### Fixed

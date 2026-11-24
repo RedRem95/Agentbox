@@ -13,6 +13,14 @@ agents: [claude]
 # Agenten setzen beim Start ihre letzte Session im Projekt fort (Default: true)
 resume: true
 
+# Sessions der Agenten benennen und genau diese nach Neustarts fortsetzen
+# (Claude: Name beim Start, Codex: Fortsetzen per Name, sobald die Session so heißt).
+# Name = <prefix><Repo-Name><suffix>, im Root-Workspace <prefix><root><suffix>. false = aus.
+session_names:
+  prefix: ""
+  suffix: ""
+  root: master
+
 # Optional: eigene Startbefehle (überschreiben auch den Resume-Default)
 agent_commands:
   # claude: "claude --continue --dangerously-skip-permissions || claude --dangerously-skip-permissions"
