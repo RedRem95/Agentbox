@@ -7,6 +7,7 @@ from typing import Any
 
 from . import config as C
 from . import default_image
+from . import helpers as H
 
 DEFAULT_EMU_IMAGE = "budtmo/docker-android:emulator_14.0"
 DEFAULT_EMU_DEVICE = "Samsung Galaxy S10"
@@ -39,7 +40,7 @@ class Stack:
     network: str
     box_memory: str | None
     box_cpus: float | None
-    emulators: list[Emulator]
+    helpers: list[H.Helper]
     desktop: bool
     rustdesk: bool
     rd_direct: bool
@@ -48,6 +49,23 @@ class Stack:
     agent_count: int
     android: bool
     errors: list[str] = field(default_factory=list)
+
+    @property
+    def emulators(self) -> list[Emulator]:
+        """Alle Android-Emulatoren des Projekts (exklusiv und geteilt)."""
+        return [emulator_of(h) for h in self.helpers if h.plugin.kind == "android-emulator"]
+
+    @property
+    def own_helpers(self) -> list[H.Helper]:
+        return [h for h in self.helpers if not h.shared]
+
+    @property
+    def shared_helpers(self) -> list[H.Helper]:
+        return [h for h in self.helpers if h.shared]
+
+    @property
+    def config_dir(self) -> Path:
+        return self.cfg_path.parent
 
     @property
     def compose_path(self) -> Path:
@@ -70,25 +88,7 @@ class Stack:
             p = Path(host.expand(str(env_file)))
             env_path = p if p.is_absolute() else (cfg_path.parent / p)
 
-        errors: list[str] = []
-        emus: list[Emulator] = []
-        for i, e in enumerate(C.as_list(g("container.android_emulators"))):
-            if isinstance(e, str):
-                e = {"name": e}
-            if not e.get("name"):
-                errors.append(f"android_emulators[{i}] braucht einen name")
-                continue
-            emus.append(Emulator(
-                name=str(e["name"]),
-                image=str(e.get("image") or DEFAULT_EMU_IMAGE),
-                device=str(e.get("device") or DEFAULT_EMU_DEVICE),
-                vnc_port=int(e["vnc_port"]) if e.get("vnc_port") else None,
-                memory=str(e["memory"]) if e.get("memory") else None,
-                cpus=float(e["cpus"]) if e.get("cpus") else None,
-                cores=int(e["cores"]) if e.get("cores") is not None and str(e["cores"]) != "auto" else None,
-                restart_fix=e.get("restart_fix", True) is not False,
-                env={str(k): str(v) for k, v in (e.get("env") or {}).items()},
-            ))
+        helpers, errors = H.resolve(cfg, name, H.load_plugins(cfg_path.parent))
 
         default_agents = C.as_list(g("agents"))
         if g("layout", "per-project") == "root":
@@ -116,12 +116,28 @@ class Stack:
             network=str(g("container.network", "") or f"{name}-net"),
             box_memory=str(g("container.resources.memory")) if g("container.resources.memory") else None,
             box_cpus=float(box_cpus) if box_cpus else None,
-            emulators=emus,
+            helpers=helpers,
             desktop=desktop, rustdesk=rustdesk, rd_direct=rd_direct,
             rd_port=int(g("desktop.rustdesk.direct.port", 21118)),
             rd_bind=str(g("desktop.rustdesk.direct.bind", "")),
             agent_count=agent_count,
             # wie jq im Entrypoint: aktiv, sobald der Schlüssel existiert (auch "android: {}")
-            android=(isinstance(cfg, dict) and cfg.get("android") not in (None, False)) or bool(emus),
+            android=(isinstance(cfg, dict) and cfg.get("android") not in (None, False))
+            or any(h.plugin.kind == "android-emulator" for h in helpers),
             errors=errors,
         )
+
+
+def emulator_of(h: H.Helper) -> Emulator:
+    p = h.params
+    return Emulator(
+        name=h.container,
+        image=str(p.get("image") or DEFAULT_EMU_IMAGE),
+        device=str(p.get("device") or DEFAULT_EMU_DEVICE),
+        vnc_port=int(p["vnc_port"]) if p.get("vnc_port") else None,
+        memory=str(p["memory"]) if p.get("memory") else None,
+        cpus=float(p["cpus"]) if p.get("cpus") else None,
+        cores=int(p["cores"]) if p.get("cores") is not None and str(p["cores"]) != "auto" else None,
+        restart_fix=p.get("restart_fix", True) is not False,
+        env={str(k): str(v) for k, v in (p.get("env") or {}).items()},
+    )

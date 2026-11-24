@@ -11,7 +11,8 @@ from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString as Q
 
 from . import config as C
-from .stack import Emulator, Stack
+from . import helpers as H
+from .stack import Emulator, Stack, emulator_of
 
 
 def _limits(svc: dict, memory: str | None, cpus: float | None) -> None:
@@ -84,30 +85,15 @@ def build(stack: Stack, existing: set[str]) -> tuple[dict, list[str], list[str]]
     emu_services: list[str] = []
 
     kvm_gid = C.get(stack.cfg, "container.kvm_gid", host.kvm_gid)
-    for e in stack.emulators:
-        if not host.kvm and e.name not in existing:
-            notes.append(f"/dev/kvm fehlt – Emulator {e.name} wird ausgelassen")
+    for h in stack.own_helpers:
+        if "kvm" in h.plugin.requires and not host.kvm and h.container not in existing:
+            notes.append(f"/dev/kvm fehlt – {h.container} wird ausgelassen")
             continue
-        svc: dict = {
-            "image": e.image, "container_name": e.name, "hostname": e.name,
-            "restart": "unless-stopped", "devices": ["/dev/kvm"], "networks": ["stack"],
-            "environment": [f"EMULATOR_DEVICE={e.device}"]
-            + (["WEB_VNC=true"] if e.vnc_port else [])
-            + [f"{k}={v}" for k, v in emulator_env(e).items()],
-            "volumes": [f"{e.name}-data:/home/androidusr"],
-        }
-        if e.restart_fix and is_docker_android(e.image):
-            svc["user"] = "0:0"
-            svc["entrypoint"] = ["/bin/sh", "-c", budtmo_start(kvm_gid)]
-        # Der Emulator läuft im Container nicht als root: er braucht die Gruppe, der /dev/kvm auf dem Host gehört
-        if kvm_gid is not None:
-            svc["group_add"] = [str(kvm_gid)]
-        if e.vnc_port:
-            svc["ports"] = [f"127.0.0.1:{e.vnc_port}:6080"]  # noVNC nur lokal; adb bleibt intern
-        _limits(svc, e.memory, e.cpus)
-        services[e.name] = svc
-        volumes.append(f"{e.name}-data")
-        emu_services.append(e.name)
+        svc, vols_ = helper_service(h, kvm_gid)
+        svc["networks"] = ["stack"]
+        services[h.container] = svc
+        volumes.extend(vols_)
+        emu_services.append(h.container)
 
     ports = [f"{stack.ssh_bind + ':' if stack.ssh_bind else ''}{stack.ssh_port}:22"]
     if stack.rd_direct:
@@ -158,14 +144,32 @@ def build(stack: Stack, existing: set[str]) -> tuple[dict, list[str], list[str]]
         box["env_file"] = [{"path": str(stack.env_file_or_default), "required": False}]
     _limits(box, stack.box_memory, stack.box_cpus)
     services["agentbox"] = box
-    networks = {"stack": {"name": stack.network}}
+    networks: dict = {"stack": {"name": stack.network}}
+
+    # Hilfscontainer, die die Box sieht (adb, emu, MCP, Skill) – $ für Compose verdoppeln
+    available = [h for h in stack.helpers if h.container in emu_services or h.shared]
+    if available:
+        box["environment"].append("AGENTBOX_HELPERS=" + H.helpers_json(available).replace("$", "$$"))
+    # Reservierungen: ein Volume für alle Boxen (agentbox-mcp, emu)
+    box["volumes"].append(f"{H.COORD_VOLUME}:/var/lib/agentbox/coord")
+    external_volumes = [H.COORD_VOLUME]
+    shared = stack.shared_helpers
+    if shared:
+        networks["shared"] = {"name": H.SHARED_NETWORK, "external": True}
+        box["networks"].append("shared")
+    box["labels"] = {
+        "agentbox.project": stack.name,
+        "agentbox.dir": str(stack.config_dir),
+        "agentbox.shared": ",".join(h.container for h in shared),
+    }
 
     # android.docker_control: Agenten dürfen die Emulator-Container ansehen und neu starten –
     # über einen Socket-Proxy, der nur diese Container-Namen und nur diese Aktionen durchlässt.
     side = list(emu_services)
-    if emu_services and C.get(stack.cfg, "android.docker_control", False) is True:
+    controlled = [h.container for h in available if h.docker_control]
+    if controlled:
         proxy = f"{stack.name}-dockerproxy"
-        services[proxy] = docker_proxy(stack.name, emu_services, host)
+        services[proxy] = docker_proxy(stack.name, controlled, host)
         networks["ctl"] = {"name": f"{stack.name}-ctl"}
         box["networks"].append("ctl")
         box["environment"].append(f"DOCKER_HOST=tcp://{proxy}:2375")
@@ -175,9 +179,93 @@ def build(stack: Stack, existing: set[str]) -> tuple[dict, list[str], list[str]]
         "name": stack.name,
         "services": services,
         "networks": networks,
-        "volumes": {v: {"name": v} for v in volumes},
+        "volumes": {**{v: {"name": v} for v in volumes}, **{v: {"name": v, "external": True} for v in external_volumes}},
     }
     return doc, side, notes
+
+
+def helper_service(h: H.Helper, kvm_gid: int | None) -> tuple[dict, list[str]]:
+    """Compose-Service eines Hilfscontainers (ohne Netze) und seine Volumes."""
+    if h.plugin.kind == "android-emulator":
+        e = emulator_of(h)
+        svc: dict = {
+            "image": e.image, "container_name": e.name, "hostname": e.name,
+            "restart": "unless-stopped", "devices": ["/dev/kvm"],
+            "environment": [f"EMULATOR_DEVICE={e.device}"]
+            + (["WEB_VNC=true"] if e.vnc_port else [])
+            + [f"{k}={v}" for k, v in emulator_env(e).items()],
+            "volumes": [f"{e.name}-data:/home/androidusr"],
+        }
+        if e.restart_fix and is_docker_android(e.image):
+            svc["user"] = "0:0"
+            svc["entrypoint"] = ["/bin/sh", "-c", budtmo_start(kvm_gid)]
+        # Der Emulator läuft im Container nicht als root: er braucht die Gruppe, der /dev/kvm auf dem Host gehört
+        if kvm_gid is not None:
+            svc["group_add"] = [str(kvm_gid)]
+        if e.vnc_port:
+            svc["ports"] = [f"127.0.0.1:{e.vnc_port}:6080"]  # noVNC nur lokal; adb bleibt intern
+        _limits(svc, e.memory, e.cpus)
+        return svc, [f"{e.name}-data"]
+
+    # generisches Plugin: Service-Vorlage + Name, Volumes, Limits
+    base = {k: v for k, v in h.plugin.service.items() if k not in ("container_name", "hostname", "networks")}
+    svc = {**base, "container_name": h.container, "hostname": h.container, "restart": "unless-stopped"}
+    env = dict(base.get("environment") or {}) if isinstance(base.get("environment"), dict) else {}
+    env.update({str(k): str(v) for k, v in (h.params.get("env") or {}).items()})
+    if env or isinstance(base.get("environment"), dict):
+        svc["environment"] = [f"{k}={h.fmt(str(v))}" for k, v in env.items()]
+    vols = list(base.get("volumes") or [])
+    names = []
+    for key, path in h.plugin.volumes.items():
+        names.append(f"{h.container}-{key}")
+        vols.append(f"{h.container}-{key}:{path}")
+    if vols:
+        svc["volumes"] = vols
+    if h.params.get("ports"):
+        svc["ports"] = [str(p) for p in C.as_list(h.params["ports"])]
+    if "kvm" in h.plugin.requires:
+        svc.setdefault("devices", ["/dev/kvm"])
+        if kvm_gid is not None:
+            svc["group_add"] = [str(kvm_gid)]
+    _limits(svc, h.memory, h.cpus)
+    return svc, names
+
+
+def build_shared(defs: dict[str, tuple[H.Helper, Stack]], needed: set[str],
+                 kvm_gid: int | None) -> dict:
+    """Compose-Datei der geteilten Hilfscontainer (eigenes Compose-Projekt)."""
+    services: dict = {}
+    volumes: list[str] = []
+    for name in sorted(needed):
+        h, _ = defs[name]
+        svc, vols = helper_service(h, kvm_gid)
+        svc["networks"] = ["shared"]
+        svc["labels"] = {"agentbox.shared-helper": h.instance}
+        services[name] = svc
+        volumes.extend(vols)
+    return {
+        "name": H.SHARED_PROJECT,
+        "services": services,
+        "networks": {"shared": {"name": H.SHARED_NETWORK, "external": True}},
+        "volumes": {v: {"name": v} for v in volumes},
+    }
+
+
+def shared_definitions(stacks: list[Stack]) -> tuple[dict[str, tuple[H.Helper, Stack]], list[str]]:
+    """Alle geteilten Hilfscontainer aller Projekte im Ordner. Weichen zwei Projekte bei derselben
+    Instanz voneinander ab, ist das ein Fehler – es gibt nur einen Container."""
+    defs: dict[str, tuple[H.Helper, Stack]] = {}
+    errors: list[str] = []
+    for st in stacks:
+        for h in st.shared_helpers:
+            if h.container in defs:
+                other, ost = defs[h.container]
+                if (other.plugin.name, other.params) != (h.plugin.name, h.params):
+                    errors.append(f"Geteilter Hilfscontainer {h.instance}: {ost.cfg_path.name} und "
+                                  f"{st.cfg_path.name} beschreiben ihn unterschiedlich")
+                continue
+            defs[h.container] = (h, st)
+    return defs, errors
 
 
 def docker_proxy(box_name: str, emulators: list[str], host: C.Host) -> dict:
@@ -210,13 +298,18 @@ def docker_proxy(box_name: str, emulators: list[str], host: C.Host) -> dict:
     return svc
 
 
-def write(stack: Stack, doc: dict) -> Path:
+def dump(doc: dict, path: Path, source: str) -> Path:
     y = YAML()
     y.indent(mapping=2, sequence=4, offset=2)
     y.width = 200
     buf = io.StringIO()
     y.dump(_quote(doc), buf)
-    path = stack.compose_path
-    path.write_text(f"# Generiert von agentbox aus {stack.cfg_path.name} – nicht von Hand ändern\n" + buf.getvalue())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"# Generiert von agentbox aus {source} – nicht von Hand ändern\n" + buf.getvalue())
+    return path
+
+
+def write(stack: Stack, doc: dict) -> Path:
+    path = dump(doc, stack.compose_path, stack.cfg_path.name)
     stack.host.chown(path, stack.cfg_path)
     return path

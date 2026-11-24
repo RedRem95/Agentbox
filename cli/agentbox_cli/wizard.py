@@ -80,15 +80,30 @@ def _gitconfig(host: C.Host, key: str) -> str:
 
 
 # ---------------------------------------------------------------- Assistent
-def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
+def run(cfg_path: Path | None, host: C.Host, res: HostRes | None) -> Path | None:
+    """Baut eine Config. Ohne cfg_path wird sie <name>.yaml im aktuellen Ordner. -> Pfad oder None."""
+    from . import projects
     print("agentbox init – baut eine Config. Enter übernimmt den Vorschlag in [Klammern].")
-    if cfg_path.exists() and not yes(f"{cfg_path.name} existiert bereits. Überschreiben?", False):
-        return False
-    env_path = cfg_path.parent / ".env"
-    secrets: dict[str, str] = {}
+    others = {projects.project_name(p): p for p in projects.discover(Path.cwd())}
+    if others:
+        print(f"Schon hier: {', '.join(sorted(others))}")
 
     header("Box")
-    name = ask("Name der Box (Container-Name, Präfix für Volumes)", "agentbox")
+    while True:
+        name = ask("Name des Projekts (Box-/Container-Name, Präfix für Volumes)",
+                   "agentbox" if not others else "")
+        if not name:
+            continue
+        target = cfg_path or (Path.cwd() / f"{name}.yaml")
+        if name in others and others[name].resolve() != target.resolve():
+            print(f"  ! {name} gibt es schon ({others[name].name}) – Namen müssen eindeutig sein.")
+            continue
+        break
+    cfg_path = target
+    if cfg_path.exists() and not yes(f"{cfg_path.name} existiert bereits. Überschreiben?", False):
+        return None
+    env_path = cfg_path.parent / ".env"
+    secrets: dict[str, str] = {}
 
     # ---- Repos + Erkennung
     header("Repos")
@@ -169,6 +184,7 @@ def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
     # ---- Android
     emulators: list[tuple[str, str]] = []
     docker_control = False
+    share_emus = False
     if total.android or yes("Android-Emulatoren einrichten?", False):
         header("Android-Emulatoren")
         print("Emulatoren laufen in eigenen Containern (brauchen /dev/kvm) und hängen per adb an der Box.")
@@ -182,6 +198,9 @@ def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
         if emulators:
             docker_control = yes("Dürfen die Agenten die Emulator-Container ansehen und neu starten? "
                                  "(Logs, Status, Restart – nur diese Container, kein exec)", True)
+            share_emus = yes("Emulatoren mit anderen Projekten in diesem Ordner teilen? (laufen dann nur "
+                             "einmal, solange irgendeine Box sie braucht; Agenten reservieren sie per MCP)",
+                             bool(others))
 
     # ---- Desktop / RustDesk
     header("Desktop (GUI-Tests per RustDesk)")
@@ -293,7 +312,7 @@ def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
     if total.android or emulators:
         cfg["android"] = M(jdk=total.jdk or 21,
                            sdk_packages=sorted(total.sdk_packages or {"platform-tools"}),
-                           mcp=True, docker_control=docker_control)
+                           mcp=True)
     if desktop:
         cfg["desktop"] = M(enabled=True, resolution="1600x900", rustdesk=rd)
     cfg["user"] = M(sudo=True)
@@ -308,13 +327,13 @@ def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
     ct["ssh_bind"] = ssh_bind
     ct["env_file"] = ".env"
     ct["resources"] = M(memory=f"{int(box_mem * 1024)}m", cpus=box_cpu)
-    emus = []
-    for i, (key, dev) in enumerate(emulators):
-        emus.append(M(name=f"{name}-{key}", image="budtmo/docker-android:emulator_14.0", device=dev,
-                      vnc_port=6080 + i, memory=f"{int(emu_mem * 1024)}m", cpus=emu_cpu))
-    if emus:
-        ct["android_emulators"] = emus
     ct["mounts"] = []
+    if emulators:
+        hs = M()
+        for i, (key, dev) in enumerate(emulators):
+            hs[key] = M(plugin="android-emulator", shared=share_emus, docker_control=docker_control,
+                        device=dev, vnc_port=6080 + i, memory=f"{int(emu_mem * 1024)}m", cpus=emu_cpu)
+        cfg["helpers"] = hs
     cfg["container"] = ct
 
     C.save(cfg, cfg_path, header=(
@@ -330,4 +349,4 @@ def run(cfg_path: Path, host: C.Host, res: HostRes | None) -> bool:
     print(f"Config: {cfg_path}")
     if secrets:
         print(f"Secrets: {env_path} ({', '.join(secrets)})")
-    return True
+    return cfg_path

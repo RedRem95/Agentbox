@@ -69,5 +69,7 @@ jobs:
           docker run --rm --entrypoint bash agentbox:ci -c 'yq --version && gh --version && docker compose version && jq --version'
           docker run --rm --entrypoint emu agentbox:ci --help
           docker run --rm --entrypoint bash agentbox:ci -c 'command -v agentbox-agent'
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+            | docker run --rm -i --entrypoint agentbox-mcp agentbox:ci | grep -q '"name": *"agentbox"'
           echo '{"repos":["https://github.com/x/demo.git"]}' \
             | docker run --rm -i --entrypoint agentbox-skill agentbox:ci /dev/stdin demo | grep -q '^name: agentbox$'

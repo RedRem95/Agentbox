@@ -12,6 +12,7 @@ set -uo pipefail
 
 agent=${1:?agent missing}
 name=${2:?session name missing}
+export AGENTBOX_SESSION=$name   # agentbox-mcp: wer eine Reservierung hält (<box>/<session>)
 resume=1
 [[ "${3:-}" == --no-resume ]] && resume=0
 

@@ -21,6 +21,22 @@ fi
 yq -o=json '.' "$CONFIG_FILE" > "$CFG_JSON"
 cfg() { jq -r "$@" "$CFG_JSON"; }
 
+# Hilfscontainer (Emulatoren, Plugins, geteilt/exklusiv) – vom agentbox-Tool aufgelöst und als
+# JSON übergeben. Ohne (Start ohne Tool): aus dem alten container.android_emulators ableiten.
+HELPERS_JSON=/etc/agentbox/helpers.json
+mkdir -p /etc/agentbox
+if [[ -n "${AGENTBOX_HELPERS:-}" ]] && jq -e 'type == "array"' <<<"$AGENTBOX_HELPERS" >/dev/null 2>&1; then
+  printf '%s\n' "$AGENTBOX_HELPERS" > "$HELPERS_JSON"
+else
+  jq '(.android.docker_control == true) as $ctl
+       | [.container.android_emulators // [] | .[] | (if type == "string" then {name: .} else . end)
+       | select(.name) | {name, instance: .name, plugin: "android-emulator", kind: "android-emulator",
+         shared: false, adb: (.name + ":5555"), docker_control: $ctl}]' "$CFG_JSON" > "$HELPERS_JSON"
+fi
+chmod 644 "$HELPERS_JSON"
+# Reservierungen (agentbox-mcp): Volume, das sich alle Boxen teilen
+if [[ -d /var/lib/agentbox/coord ]]; then chmod 1777 /var/lib/agentbox/coord; fi
+
 as_dev() {
   runuser -u "$DEV_USER" -- env HOME="$DEV_HOME" USER="$DEV_USER" LOGNAME="$DEV_USER" "$@"
 }
@@ -218,10 +234,10 @@ install_android() {
 }
 
 # Android ist aktiv, sobald android.* oder container.android_emulators konfiguriert ist
-ANDROID_ENABLED=$(cfg 'if (.android // .container.android_emulators) then "true" else "false" end')
-mapfile -t ADB_DEVICES < <(cfg '[(.android.devices // [])[],
-  ((.container.android_emulators // [])[] | (if type=="string" then . else .name end) | select(. != null) | . + ":5555")]
-  | unique | .[]')
+ANDROID_ENABLED=$(jq -r --slurpfile h "$HELPERS_JSON" \
+  'if (.android // .container.android_emulators) or ($h[0] | any(.kind == "android-emulator")) then "true" else "false" end' "$CFG_JSON")
+mapfile -t ADB_DEVICES < <(jq -r --slurpfile h "$HELPERS_JSON" \
+  '[(.android.devices // [])[], ($h[0][] | .adb // empty)] | unique | .[]' "$CFG_JSON")
 
 mapfile -t APT_PKGS < <(cfg '.packages.apt // [] | .[]')
 if ((${#APT_PKGS[@]})); then apt_install "${APT_PKGS[@]}"; fi
@@ -303,15 +319,20 @@ agent_cmd() {  # <agent> [session-name]
 # ---------------------------------------------------------------- MCP-Server
 # mcp_servers: { name: {command, args, env} } – wird bei allen konfigurierten Agenten eingetragen.
 # android.mcp (Default true) ergänzt "mobile" (mobile-mcp, nutzt das lokale adb).
-MCP_JSON=$(jq -c --arg a "$ANDROID_ENABLED" '
+# + agentbox (Hilfscontainer, Reservierungen), + MCP-Server, die Hilfscontainer selbst anbieten
+MCP_JSON=$(jq -c --arg a "$ANDROID_ENABLED" --slurpfile h "$HELPERS_JSON" '
   (.mcp_servers // {})
   + (if $a == "true" and (.android.mcp != false) then
-       {mobile: {command: "npx", args: ["-y", "@mobilenext/mobile-mcp@latest"]}} else {} end)' "$CFG_JSON")
+       {mobile: {command: "npx", args: ["-y", "@mobilenext/mobile-mcp@latest"]}} else {} end)
+  + (if ($h[0] | length) > 0 then {agentbox: {command: "agentbox-mcp"}} else {} end)
+  + ([$h[0][] | select(.mcp) | {key: .instance, value: {url: .mcp}}] | from_entries)' "$CFG_JSON")
 
 has_agent() { local x; for x in "${ALL_AGENTS[@]}"; do [[ "$x" == "$1" ]] && return 0; done; return 1; }
 
 register_mcp() {
-  local n=$1 spec=$2 cmd args=() envs=() f
+  local n=$1 spec=$2 cmd args=() envs=() f url
+  url=$(jq -r '.url // empty' <<<"$spec")
+  if [[ -n "$url" ]]; then register_mcp_url "$n" "$url"; return; fi
   cmd=$(jq -r '.command' <<<"$spec")
   mapfile -t args < <(jq -r '.args // [] | .[]' <<<"$spec")
   mapfile -t envs < <(jq -r '.env // {} | to_entries[] | "\(.key)=\(.value)"' <<<"$spec")
@@ -344,6 +365,31 @@ register_mcp() {
     f="$DEV_HOME/.gemini/settings.json"; as_dev mkdir -p "$(dirname "$f")"
     [[ -s "$f" ]] || echo '{}' > "$f"
     jq --arg n "$n" --argjson s "$spec" '.mcpServers[$n] //= $s' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    chown "$DEV_USER:$DEV_USER" "$f"
+  fi
+}
+
+# MCP über HTTP (z.B. von einem Hilfscontainer angeboten)
+register_mcp_url() {
+  local n=$1 url=$2 f
+  if has_agent claude && command -v claude >/dev/null && ! as_dev claude mcp get "$n" >/dev/null 2>&1; then
+    as_dev claude mcp add -s user --transport http "$n" "$url" >/dev/null \
+      && log "MCP $n ($url) -> claude" || warn "MCP $n für claude fehlgeschlagen"
+  fi
+  if has_agent codex; then
+    f="$DEV_HOME/.codex/config.toml"; as_dev mkdir -p "$DEV_HOME/.codex"; as_dev touch "$f"
+    grep -q "^\[mcp_servers\.$n\]" "$f" || printf '\n[mcp_servers.%s]\nurl = %s\n' "$n" "$(jq -Rn --arg u "$url" '$u')" >> "$f"
+  fi
+  if has_agent opencode; then
+    f="$DEV_HOME/.config/opencode/opencode.json"; as_dev mkdir -p "$(dirname "$f")"
+    [[ -s "$f" ]] || echo '{"$schema":"https://opencode.ai/config.json"}' > "$f"
+    jq --arg n "$n" --arg u "$url" '.mcp[$n] //= {type: "remote", url: $u, enabled: true}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    chown "$DEV_USER:$DEV_USER" "$f"
+  fi
+  if has_agent gemini; then
+    f="$DEV_HOME/.gemini/settings.json"; as_dev mkdir -p "$(dirname "$f")"
+    [[ -s "$f" ]] || echo '{}' > "$f"
+    jq --arg n "$n" --arg u "$url" '.mcpServers[$n] //= {httpUrl: $u}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
     chown "$DEV_USER:$DEV_USER" "$f"
   fi
 }
@@ -435,8 +481,8 @@ fi
 # ---------------------------------------------------------------- Emulator-Kontrolle (android.docker_control)
 # DOCKER_HOST zeigt auf den Socket-Proxy, der nur die Emulator-Container durchlässt (siehe `emu --help`).
 mkdir -p /etc/agentbox
-jq -r '.container.android_emulators // [] | .[] | (if type == "string" then . else .name end) // empty' \
-  "$CFG_JSON" > /etc/agentbox/emulators
+# Hilfscontainer, die Agenten per emu/MCP ansehen und neu starten dürfen (über den Proxy)
+jq -r '.[] | select(.docker_control) | .name' "$HELPERS_JSON" > /etc/agentbox/emulators
 
 if [[ -n "${DOCKER_HOST:-}" ]]; then
   echo "export DOCKER_HOST=$DOCKER_HOST" >> /etc/agentbox-env.sh
@@ -560,7 +606,8 @@ managed_block() {  # <datei> [inhalt] – verwalteten Block ersetzen; ohne Inhal
 if has_agent claude; then
   skill_dir="$DEV_HOME/.claude/skills/agentbox"
   as_dev mkdir -p "$skill_dir"
-  AGENTBOX_DESKTOP=${AGENTBOX_DESKTOP:-0} agentbox-skill "$CFG_JSON" "$(hostname)" | as_dev tee "$skill_dir/SKILL.md" >/dev/null
+  AGENTBOX_DESKTOP=${AGENTBOX_DESKTOP:-0} AGENTBOX_HELPERS_FILE="$HELPERS_JSON" \
+    agentbox-skill "$CFG_JSON" "$(hostname)" | as_dev tee "$skill_dir/SKILL.md" >/dev/null
   managed_block "$DEV_HOME/.claude/CLAUDE.md" "You are running inside an agentbox container. Before installing system packages or tools, \
 touching Docker or the Android emulators, starting GUI apps, or relying on anything outside the repos and \
 your home surviving a restart, use the \`agentbox\` skill: it describes what this box has, what persists \

@@ -73,6 +73,22 @@ desktop:
       api_server: ""
       key: ""                 # Inhalt von id_ed25519.pub des Servers
 
+# Hilfscontainer als Plugins (eingebaut: android-emulator; eigene in plugins/*.yaml neben den
+# Configs, Liste: agentbox plugins). shared: true = eine Instanz für alle Projekte in diesem Ordner,
+# läuft solange irgendeine Box sie braucht. Agenten reservieren geteilte über den MCP-Server agentbox.
+# (container.android_emulators weiter unten funktioniert weiterhin und ist immer exklusiv.)
+# helpers:
+#   phone:
+#     plugin: android-emulator
+#     shared: true
+#     docker_control: true    # Agenten dürfen Logs lesen und neu starten (emu / MCP)
+#     device: Samsung Galaxy S10
+#     vnc_port: 6080
+#     memory: 4608m
+#     cpus: 3
+#   db:
+#     plugin: postgres        # eigenes Plugin, Vorlage: agentbox plugins zeigt den Pfad der Beispiele
+
 # GitHub-Auth für gh und Agenten. Drei Varianten (gh auf dem Host wird nie gebraucht):
 #   1. nur im Container:   config_dir leer -> Credentials im Home-Volume; einmal ./agentbox login gh
 #   2. Ordner vom Host:    config_dir: ~/.agentbox/gh -> beliebiger Host-Ordner, mehrere Boxen teilen sich

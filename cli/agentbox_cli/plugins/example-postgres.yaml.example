@@ -1,0 +1,21 @@
+# Example for your own helper plugin – copy to <configs>/plugins/postgres.yaml.
+# Generic plugins describe a compose service; agentbox adds name, network, limits, labels.
+name: postgres
+kind: service
+description: PostgreSQL 16 for tests
+shareable: true
+defaults:
+  memory: 512m
+  cpus: 1
+service:                        # merged into the compose service
+  image: postgres:16
+  environment:
+    POSTGRES_PASSWORD: agentbox
+volumes:                        # named data volumes: <container>-<key> -> path
+  data: /var/lib/postgresql/data
+capabilities:
+  docker_control: optional
+  connect: "{host}:5432"        # shown to the agents; {host} = container name
+  # mcp: "http://{host}:8080/mcp" # if the helper serves MCP over HTTP, agents get it registered
+agent_info: >-
+  PostgreSQL 16 at {host}:5432, user postgres, password agentbox. Data survives restarts.

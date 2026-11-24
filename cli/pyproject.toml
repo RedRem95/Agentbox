@@ -15,6 +15,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["agentbox_cli"]
 
+[tool.setuptools.package-data]
+agentbox_cli = ["plugins/*.yaml", "plugins/*.example"]
+
 [tool.setuptools.dynamic]
 version = { attr = "agentbox_cli.__version__" }
 

@@ -96,8 +96,9 @@ COPY image/desktop.sh /usr/local/bin/agentbox-desktop
 COPY image/emu.sh /usr/local/bin/emu
 COPY image/agent-skill.sh /usr/local/bin/agentbox-skill
 COPY image/agent-start.sh /usr/local/bin/agentbox-agent
+COPY image/agentbox-mcp.py /usr/local/bin/agentbox-mcp
 RUN chmod +x /usr/local/bin/agentbox-entrypoint /usr/local/bin/adb-watch /usr/local/bin/agentbox-desktop \
-             /usr/local/bin/emu /usr/local/bin/agentbox-skill /usr/local/bin/agentbox-agent
+             /usr/local/bin/emu /usr/local/bin/agentbox-skill /usr/local/bin/agentbox-agent /usr/local/bin/agentbox-mcp
 
 # agentbox-Tool (Python) – wird über den Wrapper ./agentbox auf dem Host gestartet
 COPY cli/pyproject.toml /opt/agentbox-cli/src/pyproject.toml

@@ -60,6 +60,7 @@ uvx --from "git+https://github.com/RedRem95/Agentbox#subdirectory=cli" agentbox 
 
 | Command | What it does |
 |---|---|
+| `./agentbox ls` | Projects in this folder, their boxes and the shared helpers. |
 | `./agentbox up` | Start or update the stack. The box is recreated so it picks up config changes; emulators are only recreated when their definition changed. |
 | `./agentbox status` | Containers, the RustDesk ID and the latest warnings from the box. |
 | `./agentbox logs [service]` | Follow the logs (default: the box). |
@@ -73,6 +74,50 @@ uvx --from "git+https://github.com/RedRem95/Agentbox#subdirectory=cli" agentbox 
 | `./agentbox pubkey` | The box's SSH key, if you want to add it to GitHub. |
 
 Use `-c path/to/config.yaml` (or `AGENTBOX_CONFIG`) if your config isn't `./agentbox.yaml`.
+
+## Many projects in one folder
+
+Keep the wrapper and one YAML per project side by side and pick a project with `-p`:
+
+```text
+agentbox            travelrepo.yaml     mosaicast.yaml     plugins/postgres.yaml
+```
+
+```bash
+./agentbox ls                     # projects, their boxes, shared helpers and who uses them
+./agentbox -p travelrepo up
+./agentbox -p mosaicast up
+./agentbox -p travelrepo stop
+```
+
+`agentbox init` writes `<project>.yaml` and makes sure the name is unique in the folder.
+
+## Helper containers
+
+Emulators, databases and the like run next to the box as *helpers*. A helper comes from a plugin:
+a small YAML file that describes the container and what it offers to the agents. `android-emulator`
+is built in; your own go into `plugins/` next to the configs (`./agentbox plugins` lists them, see
+[`example-postgres.yaml.example`](cli/agentbox_cli/plugins/example-postgres.yaml.example)).
+
+```yaml
+helpers:
+  phone: { plugin: android-emulator, shared: true, docker_control: true, cpus: 3 }
+  db:    { plugin: postgres }
+```
+
+- **Exclusive** helpers belong to one project (`<project>-<name>`) and start and stop with it.
+- **Shared** helpers (`shared: true`, container `agentbox-<name>`) exist once for all projects in the
+  folder. They start with the first box that needs them and stop when the last one is gone; their
+  data stays. Projects that share a helper must describe it the same way – `agentbox ls` tells you
+  if they don't.
+- With `docker_control: true` the agents may read the helper's log and restart it (no exec,
+  nothing else on the host).
+
+Inside the box, the MCP server `agentbox` shows the agents every helper, how to reach it, its state
+and who has reserved it. Because a shared emulator is used by agents of several projects, they
+reserve it (`helper_lease`) while they install or test, and give it back afterwards. Restarts of a
+helper someone else has reserved are refused, also via `emu`. Plugins that serve MCP over HTTP
+themselves are registered with the agents automatically.
 Run `./agentbox pull` to update the image for the wrapper version you have.
 
 ## The config

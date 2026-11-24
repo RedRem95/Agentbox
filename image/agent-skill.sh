@@ -22,9 +22,19 @@ name_root=$(j '(.session_names | objects | .root) // "master"')
 sudo_ok=$(j '.user.sudo // false')
 mapfile -t repos < <(j '.repos // [] | .[] | (if type == "string" then . else .url end)
   | sub("\\.git$"; "") | split("/") | last | split(":") | last')
-mapfile -t emus < <(j '.container.android_emulators // [] | .[] | (if type == "string" then . else .name end) // empty')
+# Hilfscontainer aus der vom Tool aufgelösten Liste (Fallback: altes container.android_emulators)
+hfile=${AGENTBOX_HELPERS_FILE:-}
+if [[ -z "$hfile" || ! -s "$hfile" ]]; then
+  hfile=$(mktemp)
+  j '[.container.android_emulators // [] | .[] | (if type == "string" then {name: .} else . end) | select(.name)
+      | {name, kind: "android-emulator", shared: false, adb: (.name + ":5555")}]' > "$hfile"
+fi
+mapfile -t emus < <(jq -r '.[] | select(.kind == "android-emulator") | .name' "$hfile")
+mapfile -t others < <(jq -r '.[] | select(.kind != "android-emulator")
+  | "- `\(.name)` (\(.plugin)\(if .shared then ", shared with other projects" else "" end))\(if .connect then " at `\(.connect)`" else "" end): \(.agent_info // .description)"' "$hfile")
 mapfile -t devices < <(j '.android.devices // [] | .[]')
 android=$(j 'if (.android // .container.android_emulators) then "1" else "0" end')
+((${#emus[@]})) && android=1
 mem=$(j '.container.resources.memory // empty')
 cpus=$(j '.container.resources.cpus // empty')
 
@@ -106,8 +116,12 @@ if [[ "$android" == 1 ]]; then
 
 EOF
   if ((${#emus[@]})); then
-    list=$(printf '`%s`, ' "${emus[@]}")
-    echo "Emulators run in their own containers: ${list%, }."
+    list=$(jq -r '[.[] | select(.kind == "android-emulator")
+      | "`\(.name)`" + (if .shared then " (shared with other projects)" else "" end)] | join(", ")' "$hfile")
+    echo "Emulators run in their own containers: ${list}."
+    if [[ "$(jq -r 'any(.[]; .kind == "android-emulator" and .shared)' "$hfile")" == true ]]; then
+      echo "Reserve a shared emulator with \`helper_lease\` (MCP server \`agentbox\`) before installing or testing on it."
+    fi
   fi
   if ((${#devices[@]})); then
     list=$(printf '`%s`, ' "${devices[@]}")
@@ -150,6 +164,27 @@ You can't restart or inspect the emulator containers yourself. If one hangs, ask
 which gives you `emu` for logs and restarts.
 EOF
   fi
+fi
+
+if ((${#others[@]})); then
+  echo
+  echo "## Helper containers"
+  echo
+  printf '%s\n' "${others[@]}"
+fi
+
+if [[ "$(jq 'length' "$hfile")" -gt 0 ]]; then
+  cat <<'EOF'
+
+## The agentbox MCP server
+
+The MCP server `agentbox` lists all helper containers of this box with their state and what they
+offer (`helpers`). Shared helpers are used by other projects' agents too, so coordinate:
+`helper_lease` reserves one for a while (with a short purpose), `helper_release` gives it back,
+and a helper reserved by someone else should not be restarted or reconfigured by you – wait or ask
+the user. `helper_logs` and `helper_restart` work for helpers you may control; `emu` in the shell
+does the same and honours the reservations too.
+EOF
 fi
 
 if [[ "${AGENTBOX_DESKTOP:-}" == 1 ]]; then

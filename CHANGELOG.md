@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- **Many projects in one folder:** keep one YAML per project next to the wrapper and pick one with
+  `-p <project>`. `agentbox ls` shows the projects, their boxes and the shared helpers; `init` writes
+  `<project>.yaml` with a unique name.
+- **Helper containers as plugins:** `helpers:` in the config uses plugins – `android-emulator` is
+  built in, your own go into `plugins/*.yaml` (`agentbox plugins`, example for PostgreSQL included).
+  `container.android_emulators` keeps working and produces the same containers as before.
+- **Shared helpers:** `shared: true` runs one instance for all projects in the folder. It starts
+  with the first box that needs it and stops when no running box needs it anymore; data stays.
+  Conflicting definitions between projects are reported.
+- **agentbox MCP server in every box with helpers:** lists the helpers with state and how to use
+  them, and lets agents reserve shared ones (`helper_lease`/`helper_release`) across projects.
+  `helper_logs`/`helper_restart` for helpers with `docker_control`; restarts of helpers someone else
+  reserved are refused, also in `emu` (`--force` to override). Helpers serving MCP over HTTP are
+  registered with the agents.
+
 - Named agent sessions: `<prefix><repo><suffix>`, or `<prefix><root><suffix>` (default `master`)
   for the root workspace; prefix and suffix may be empty. Claude Code is started with that name
   and resumed by it after restarts – an existing session in the folder is adopted on the first

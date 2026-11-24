@@ -16,7 +16,8 @@ usage: emu <command> [emulator] [options]
   logs <emu> [lines] [-f]    container log (default: last 300 lines), -f to follow
   files <emu> [path]         copy log files out of the container to /tmp/emu/<emu>/
                              (default: the usual docker-android log/status locations)
-  restart <emu>              restart the container (adb reconnects by itself)
+  restart <emu> [--force]    restart the container (adb reconnects by itself); refuses while
+                             another agent has it reserved (agentbox-mcp) unless --force
   stop|start <emu>
   wait <emu> [seconds]       wait until the emulator is back in `adb devices` (default 300 s)
 
@@ -142,6 +143,12 @@ case "${1:-status}" in
   files) shift; cmd_files "$@" ;;
   restart|stop|start)
     c=$1; e=$(resolve "${2:?emulator missing}")
+    # Reservierungen anderer Agenten respektieren (agentbox-mcp), außer mit --force
+    if [[ "$c" != start && "${3:-}" != --force ]] && command -v agentbox-mcp >/dev/null \
+       && ! agentbox-mcp check "$e"; then
+      echo "not ${c}ing $e – add --force only if the user agrees" >&2
+      exit 1
+    fi
     docker "$c" "$e" >/dev/null && echo "$c: $e"
     [[ "$c" == stop ]] || echo "adb reconnects automatically; 'emu wait ${2}' blocks until it's back" ;;
   wait) shift; cmd_wait "$@" ;;
