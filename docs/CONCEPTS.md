@@ -100,6 +100,15 @@ can change any of them and reset to the default.
   restarts, `task_complete`, `ask_user`) plus the MCP servers of the project's helpers.
 - **Logins** are done once per agent and shared by all boxes.
 
+### Browser for agents
+
+Every box can give its agents a real browser: Playwright with Chromium, registered as the MCP server
+`browser`, so agents can open the app they are building (also on `localhost` inside the box), click
+through it, take screenshots and read the console. It is **on by default** and can be switched off
+globally or per project. The browser is installed on first use into the box's tools volume, so the
+box image stays small and a rebuild doesn't download it again. For a shared or watchable browser
+(e.g. headed with VNC), the same thing is also available as a builtin helper plugin.
+
 ### Agent plugins
 
 Plugins for the agents themselves (Claude Code plugins, Codex plugins, opencode/Cline npm or Git
