@@ -27,7 +27,11 @@ Screenshots:
 
 Housekeeping:
 
-- Everything on GitHub (code, comments, docs, commits, PRs) is in English.
+- **English everywhere outside the chat:** code, comments, docs, commits, PRs, issues, release
+  notes, and everything users or other programs see – web UI text, CLI output and errors, logs,
+  API and MCP descriptions, the text agents get. Only the conversation with the maintainer may be
+  in another language. The German CLI output is an MVP leftover; the real implementation does not
+  carry it over.
 - Tests: `cd cli && uv run --with pytest pytest`. Lint: `ruff check cli` and `shellcheck` on scripts.
 - User-facing changes get an entry under "Unreleased" in CHANGELOG.md.
 - The version lives only in `cli/agentbox_cli/__init__.py`.

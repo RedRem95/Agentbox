@@ -272,7 +272,7 @@ The release workflow first switches the release to pre-release, builds and pushe
 If a step fails, the release stays a pre-release, so nobody downloads a half-finished one.
 Versions like `v0.2.0-rc.1` always stay pre-releases.
 
-The CLI currently talks German. English output is on the list.
+The MVP CLI still talks German; the real implementation is English throughout.
 
 ## License
 
