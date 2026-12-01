@@ -4,6 +4,7 @@ import {
   isRepoUrl,
   parseAgentboxFile,
   parseMemoryGb,
+  pendingSections,
   repoKey,
   repoNameFromUrl,
   slugify,
@@ -57,5 +58,17 @@ describe(".agentbox.yaml", () => {
   test("errors name the key", () => {
     expect(() => parseAgentboxFile("version: 1\nrepos: [{ url: /etc }]\n")).toThrow("repos.0.url");
     expect(() => parseAgentboxFile("- a\n")).toThrow("mapping");
+  });
+  test("sections not applied yet", () => {
+    const { file } = parseAgentboxFile(
+      "version: 1\nagents:\n  claude: { start: both }\n  codex: { enabled: false }\nhelpers:\n  db: { plugin: postgres }\n",
+    );
+    expect(pendingSections(file)).toEqual([
+      { section: "Helpers", items: ["db (postgres)"] },
+      { section: "Agents", items: ["claude (/src + each repo)", "codex (off)"] },
+    ]);
+    expect(() =>
+      parseAgentboxFile("version: 1\nagents: { claude: { start: everywhere } }\n"),
+    ).toThrow("agents.claude.start");
   });
 });

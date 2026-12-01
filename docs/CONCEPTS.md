@@ -70,7 +70,7 @@ helpers:
   db: { plugin: postgres }
   phone: { plugin: android-emulator, shared: true }
 agents:
-  claude: { enabled: true, start: each-repo }
+  claude: { enabled: true, start: both }   # root (/src), each-repo or both
   codex: { enabled: true, start: root }
 browser: true
 instructions: .agentbox/instructions.md   # project instructions, a path in this repository

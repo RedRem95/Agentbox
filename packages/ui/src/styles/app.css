@@ -252,6 +252,12 @@ textarea {
   gap: 16px;
   align-items: start;
 }
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
 .head {
   display: flex;
   flex-wrap: wrap;

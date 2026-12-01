@@ -1,7 +1,10 @@
 import {
   formatMemoryLabel,
   isRepoUrl,
+  type PendingSection,
   type Project,
+  parseAgentboxFile,
+  pendingSections,
   QUICKSTART_FILE,
   type Repo,
   repoKey,
@@ -115,94 +118,113 @@ export function ProjectPage() {
 function Overview({ p }: { p: Project }) {
   const [showFile, setShowFile] = useState(false);
   const tools = toolchainsOf(p);
+  const pending = pendingOf(p);
   return (
     <div className="grid2">
-      <section className="card">
-        <h2 className="h2">Box</h2>
-        <div className="kv">
-          <span className="muted">Status</span>
-          <span>
-            <StatusPill status={p.status} />
-          </span>
-          <span className="muted">CPUs</span>
-          <span>{p.box.cpus}</span>
-          <span className="muted">Memory</span>
-          <span>{formatMemoryLabel(p.box.memoryGb)}</span>
-          <span className="muted">Folder</span>
-          <span className="mono small">/src</span>
-        </div>
-      </section>
-
-      <section className="card">
-        <div className="head">
-          <h2 className="h2">Repositories</h2>
-          <Link
-            to="/projects/$projectId"
-            params={{ projectId: p.id }}
-            search={{ tab: "repos" }}
-            className="link"
-          >
-            Edit
-          </Link>
-        </div>
-        {p.repos.length === 0 && <p className="muted">No repositories yet.</p>}
-        {p.repos.map((r) => (
-          <div
-            key={r.id}
-            className="stack"
-            style={{ paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}
-          >
-            <span style={{ fontWeight: 600 }}>
-              {r.name}{" "}
-              <span className="muted small" style={{ fontWeight: 400 }}>
-                · base {r.baseBranch}
-                {r.inTasks ? "" : " · not in tasks"}
-              </span>
+      <div className="col">
+        <section className="card">
+          <h2 className="h2">Box</h2>
+          <div className="kv">
+            <span className="muted">Status</span>
+            <span>
+              <StatusPill status={p.status} />
             </span>
-            <span className="mono muted small wrap-any">{r.url}</span>
+            <span className="muted">CPUs</span>
+            <span>{p.box.cpus}</span>
+            <span className="muted">Memory</span>
+            <span>{formatMemoryLabel(p.box.memoryGb)}</span>
+            <span className="muted">Folder</span>
+            <span className="mono small">/src</span>
           </div>
-        ))}
-        {tools.length > 0 && (
-          <div
-            className="chips"
-            style={{ paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}
-          >
-            {tools.map((t) => (
-              <span key={t} className="chip">
-                {toolchainLabel(t)}
-              </span>
-            ))}
-          </div>
-        )}
-      </section>
+        </section>
 
-      <section className="card">
-        <h2 className="h2">Origin</h2>
-        {p.source ? (
-          <>
-            <div className="kv">
-              <span className="muted">Repository</span>
-              <span className="mono small wrap-any">{p.source.repo}</span>
-              <span className="muted">Commit</span>
-              <span className="mono small">{shortCommit(p.source.commit)}</span>
-              <span className="muted">Read</span>
-              <span>{ago(p.source.readAt)}</span>
-              <span className="muted">Set up from</span>
-              <span>{p.source.file ? QUICKSTART_FILE : "detection"}</span>
+        <section className="card">
+          <div className="head">
+            <h2 className="h2">Repositories</h2>
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: p.id }}
+              search={{ tab: "repos" }}
+              className="link"
+            >
+              Edit
+            </Link>
+          </div>
+          {p.repos.length === 0 && <p className="muted">No repositories yet.</p>}
+          {p.repos.map((r) => (
+            <div
+              key={r.id}
+              className="stack"
+              style={{ paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}
+            >
+              <span style={{ fontWeight: 600 }}>
+                {r.name}{" "}
+                <span className="muted small" style={{ fontWeight: 400 }}>
+                  · base {r.baseBranch}
+                  {r.inTasks ? "" : " · not in tasks"}
+                </span>
+              </span>
+              <span className="mono muted small wrap-any">{r.url}</span>
             </div>
-            {p.source.file && (
-              <button type="button" className="link" onClick={() => setShowFile(true)}>
-                Show {QUICKSTART_FILE}
-              </button>
-            )}
-          </>
-        ) : (
-          <p className="muted">Created by hand or from YAML.</p>
+          ))}
+          {tools.length > 0 && (
+            <div
+              className="chips"
+              style={{ paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}
+            >
+              {tools.map((t) => (
+                <span key={t} className="chip">
+                  {toolchainLabel(t)}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="col">
+        {pending.length > 0 && (
+          <section className="card">
+            <div className="stack">
+              <h2 className="h2">Also in {QUICKSTART_FILE}</h2>
+              <span className="small muted">Not applied yet</span>
+            </div>
+            <div className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              {pending.map((k) => (
+                <PendingRow key={k.section} section={k} />
+              ))}
+            </div>
+          </section>
         )}
-        <p className="small muted">
-          Created {ago(p.createdAt)} · changed {ago(p.updatedAt)}
-        </p>
-      </section>
+
+        <section className="card">
+          <h2 className="h2">Origin</h2>
+          {p.source ? (
+            <>
+              <div className="kv">
+                <span className="muted">Repository</span>
+                <span className="mono small wrap-any">{p.source.repo}</span>
+                <span className="muted">Commit</span>
+                <span className="mono small">{shortCommit(p.source.commit)}</span>
+                <span className="muted">Read</span>
+                <span>{ago(p.source.readAt)}</span>
+                <span className="muted">Set up from</span>
+                <span>{p.source.file ? QUICKSTART_FILE : "detection"}</span>
+              </div>
+              {p.source.file && (
+                <button type="button" className="link" onClick={() => setShowFile(true)}>
+                  Show {QUICKSTART_FILE}
+                </button>
+              )}
+            </>
+          ) : (
+            <p className="muted">Created by hand or from YAML.</p>
+          )}
+          <p className="small muted">
+            Created {ago(p.createdAt)} · changed {ago(p.updatedAt)}
+          </p>
+        </section>
+      </div>
 
       {showFile && p.source?.file && (
         <Sheet title={QUICKSTART_FILE} onClose={() => setShowFile(false)}>
@@ -214,6 +236,30 @@ function Overview({ p }: { p: Project }) {
         </Sheet>
       )}
     </div>
+  );
+}
+
+function pendingOf(p: Project): PendingSection[] {
+  if (!p.source?.file) return [];
+  try {
+    return pendingSections(parseAgentboxFile(p.source.file).file);
+  } catch {
+    return [];
+  }
+}
+
+function PendingRow({ section }: { section: PendingSection }) {
+  return (
+    <>
+      <span className="muted">{section.section}</span>
+      <span className="chips">
+        {section.items.map((i) => (
+          <span key={i} className="chip mono">
+            {i}
+          </span>
+        ))}
+      </span>
+    </>
   );
 }
 

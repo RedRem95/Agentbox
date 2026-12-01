@@ -37,7 +37,11 @@ export const agentboxFileSchema = z.looseObject({
   agents: z
     .record(
       z.string(),
-      z.looseObject({ enabled: z.boolean().optional(), start: z.string().optional() }),
+      z.looseObject({
+        enabled: z.boolean().optional(),
+        /** Where the agent starts: /src, each repository, or both. */
+        start: z.enum(["root", "each-repo", "both"]).optional(),
+      }),
     )
     .optional(),
   browser: z.boolean().optional(),
@@ -100,6 +104,51 @@ export function projectToFile(project: Project): AgentboxFile {
     })),
     box: { cpus: project.box.cpus, memory: formatMemory(project.box.memoryGb) },
   };
+}
+
+export interface PendingSection {
+  section: string;
+  items: string[];
+}
+
+const START_LABELS = { root: "/src", "each-repo": "each repo", both: "/src + each repo" } as const;
+
+/** Sections of the file this version of agentbox keeps with the project but does not apply yet. */
+export function pendingSections(file: AgentboxFile): PendingSection[] {
+  const kept: PendingSection[] = [];
+  if (file.helpers && Object.keys(file.helpers).length) {
+    kept.push({
+      section: "Helpers",
+      items: Object.entries(file.helpers).map(
+        ([name, h]) => `${name} (${h.plugin}${h.shared ? ", shared" : ""})`,
+      ),
+    });
+  }
+  if (file.agents && Object.keys(file.agents).length) {
+    kept.push({
+      section: "Agents",
+      items: Object.entries(file.agents).map(([name, a]) =>
+        a.enabled === false
+          ? `${name} (off)`
+          : `${name}${a.start ? ` (${START_LABELS[a.start]})` : ""}`,
+      ),
+    });
+  }
+  if (file.browser !== undefined) {
+    kept.push({ section: "Browser", items: [file.browser ? "on" : "off"] });
+  }
+  if (file.instructions) kept.push({ section: "Instructions", items: [file.instructions] });
+  if (file.files?.length) kept.push({ section: "Files", items: file.files.map((f) => f.path) });
+  if (file.secrets?.length) {
+    kept.push({ section: "Secrets", items: file.secrets.map((s) => s.name) });
+  }
+  if (file.tasks) {
+    kept.push({
+      section: "Tasks",
+      items: Object.entries(file.tasks).map(([k, v]) => `${k}: ${String(v)}`),
+    });
+  }
+  return kept;
 }
 
 export function stringifyAgentboxFile(file: AgentboxFile): string {

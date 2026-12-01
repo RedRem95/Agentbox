@@ -5,6 +5,14 @@ import { api } from "../api.ts";
 import { ErrorAlert, Icon, Spinner, StatusPill, shortCommit } from "../components.tsx";
 import { NewProjectSheet } from "./NewProject.tsx";
 
+function repoSummary(p: Project): string {
+  const names = p.repos.map((r) => r.name);
+  if (!names.length) return "none";
+  return names.length > 3
+    ? `${names.slice(0, 2).join(", ")} +${names.length - 2} more`
+    : names.join(", ");
+}
+
 export function toolchainsOf(p: Project): string[] {
   return [...new Set(p.repos.flatMap((r) => r.toolchains))];
 }
@@ -36,7 +44,7 @@ function ProjectCard({ p }: { p: Project }) {
       </div>
       <div className="kv">
         <span className="muted">Repos</span>
-        <span className="wrap-any">{p.repos.map((r) => r.name).join(", ") || "none"}</span>
+        <span className="wrap-any">{repoSummary(p)}</span>
         <span className="muted">Toolchains</span>
         <span className="chips">
           {tools.length ? (

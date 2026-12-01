@@ -14,7 +14,7 @@ import {
   repoNameFromUrl,
   slugify,
 } from "@agentbox/shared";
-import { and, asc, eq, max } from "drizzle-orm";
+import { and, asc, eq, max, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
 import type { Db } from "./db/index.ts";
 import { projects, repos } from "./db/schema.ts";
@@ -65,7 +65,7 @@ export class Projects {
   constructor(private db: Db) {}
 
   list(): Project[] {
-    const ps = this.db.select().from(projects).orderBy(asc(projects.name)).all();
+    const ps = this.db.select().from(projects).orderBy(sql`lower(${projects.name})`).all();
     const rs = this.db.select().from(repos).orderBy(asc(repos.position)).all();
     return ps.map((p) =>
       toProject(

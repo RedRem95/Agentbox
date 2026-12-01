@@ -10,7 +10,8 @@ files from here, so a picture exists once and is updated once.
 - **Viewports:** desktop 1440 × 900, phone 390 × 844.
 - **Themes:** the default (Signal, dark) always; the light theme where it looks different in a way
   that matters.
-- **Content:** the demo data only – no real repository names, tokens, hostnames or personal data.
+- **Content:** the demo projects from `scripts/lib/demo.ts` (Mosaicast, Jourfold, agentbox) – no
+  tokens, hostnames or personal data.
 - **Format:** PNG, no device frames, no annotations baked in (put arrows or notes in the PR text).
 - `bun run screenshots` (`scripts/screenshots.ts`) regenerates all of them with Playwright, using
   a temporary server and the demo projects from `scripts/lib/demo.ts`. Add new views to that

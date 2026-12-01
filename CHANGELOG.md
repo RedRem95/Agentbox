@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   toolchains and "in tasks"; box resources; YAML export and import.
 - **Quickstart:** a repository URL pre-fills the project from `.agentbox.yaml` or from detected
   toolchains. Requests for more resources need a tick. `/projects/new?repo=<url>` opens the form.
+  The project overview lists the sections of the file that are not applied yet.
 - **Audit log** of every change, with user and client.
 - **One image** (`docker/agentbox.Dockerfile`) with the roles `server`, `ui` and `cli`.
 - **New CLI** (`packages/cli`, single file): `login`, `logout`, `project ls|show|export`. The MVP

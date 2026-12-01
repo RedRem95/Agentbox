@@ -8,6 +8,7 @@ import {
   formatMemoryLabel,
   parseAgentboxFile,
   parseMemoryGb,
+  pendingSections,
   QUICKSTART_FILE,
   type RepoInput,
   repoKey,
@@ -73,36 +74,6 @@ function ownSettings(r: ReadRepo | undefined): Partial<RepoInput> {
 
 const defined = <T extends object>(o: T): Partial<T> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
-
-function keptSections(file: AgentboxFile): Draft["kept"] {
-  const kept: Draft["kept"] = [];
-  if (file.helpers && Object.keys(file.helpers).length) {
-    kept.push({
-      section: "Helpers",
-      items: Object.entries(file.helpers).map(
-        ([name, h]) => `${name} (${h.plugin}${h.shared ? ", shared" : ""})`,
-      ),
-    });
-  }
-  if (file.agents && Object.keys(file.agents).length) {
-    kept.push({
-      section: "Agents",
-      items: Object.entries(file.agents).map(
-        ([name, a]) => `${name}${a.enabled === false ? " (off)" : ""}`,
-      ),
-    });
-  }
-  if (file.browser !== undefined) {
-    kept.push({ section: "Browser for agents", items: [file.browser ? "on" : "off"] });
-  }
-  if (file.instructions) kept.push({ section: "Instructions", items: [file.instructions] });
-  if (file.files?.length) kept.push({ section: "Files", items: file.files.map((f) => f.path) });
-  if (file.secrets?.length) {
-    kept.push({ section: "Secrets", items: file.secrets.map((s) => s.name) });
-  }
-  if (file.tasks) kept.push({ section: "Tasks", items: Object.keys(file.tasks) });
-  return kept;
-}
 
 function boxDecision(
   file: AgentboxFile,
@@ -186,7 +157,7 @@ export function fileToDraft(
   return {
     project: { name, description: file.project?.description ?? "", box, repos },
     decisions: decision ? [decision] : [],
-    kept: keptSections(file),
+    kept: pendingSections(file),
     notes,
   };
 }

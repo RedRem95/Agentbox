@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
-import { DEMO_REPOS, GITHUB } from "./lib/demo.ts";
+import { AGENTBOX_URL, DEMO_REPOS, GITHUB, JOURFOLD_URL, MOSAICAST_URL } from "./lib/demo.ts";
 import { serveRepos } from "./lib/git-http.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -48,7 +48,7 @@ async function main() {
         AGENTBOX_ADMIN_USER: "admin",
         AGENTBOX_HOST_NAME: "nas-01",
         AGENTBOX_ADMIN_PASSWORD: PASSWORD,
-        AGENTBOX_GIT_INSTEAD_OF: `${GITHUB}=${git.url}your-org/`,
+        AGENTBOX_GIT_INSTEAD_OF: `${GITHUB}=${git.url}`,
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -58,7 +58,9 @@ async function main() {
   const errors: string[] = [];
   try {
     await waitFor(`${base}/api/v1/health`);
-    await seed(base);
+    const api = await apiClient(base);
+    await createFromRepo(api, JOURFOLD_URL);
+    await createFromRepo(api, AGENTBOX_URL);
     browser = await chromium.launch();
 
     const shoot = async (
@@ -108,18 +110,13 @@ async function main() {
       await page.getByText(text).filter({ visible: true }).first().waitFor();
     };
     const quickstart = async (page: Page) => {
-      await page.goto(
-        `${base}/projects/new?repo=${encodeURIComponent(`${GITHUB}mosaicast-core.git`)}`,
-      );
+      await page.goto(`${base}/projects/new?repo=${encodeURIComponent(MOSAICAST_URL)}`);
       await page.getByText("Needs your decision").waitFor();
     };
 
     console.log(`screenshots → ${OUT}`);
     await shoot("signin", { signedIn: false }, open("/", "Sign in"));
     await shoot("signin", { signedIn: false, phone: true }, open("/", "Sign in"));
-    await shoot("projects-list", {}, open("/projects", "homelab-scripts"));
-    await shoot("projects-list", { theme: "light" }, open("/projects", "homelab-scripts"));
-    await shoot("projects-list", { phone: true }, open("/projects", "homelab-scripts"));
     await shoot("projects-new-quickstart", {}, quickstart);
     await shoot("projects-new-quickstart", { phone: true }, quickstart);
     const decisions = async (page: Page) => {
@@ -129,6 +126,12 @@ async function main() {
     };
     await shoot("projects-new-quickstart-decisions", {}, decisions);
     await shoot("projects-new-quickstart-decisions", { phone: true }, decisions);
+
+    // The quickstart above shows Mosaicast as a new project; now create it like a user would.
+    await createFromRepo(api, MOSAICAST_URL);
+    await shoot("projects-list", {}, open("/projects", "Jourfold"));
+    await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
+    await shoot("projects-list", { phone: true }, open("/projects", "Jourfold"));
     await shoot("project-overview", {}, open("/projects/mosaicast", "Origin"));
     await shoot("project-overview", { phone: true }, open("/projects/mosaicast", "Origin"));
     await shoot("project-repos", {}, open("/projects/mosaicast?tab=repos", "Base branch"));
@@ -137,7 +140,9 @@ async function main() {
       { phone: true },
       open("/projects/mosaicast?tab=repos", "Base branch"),
     );
-    await shoot("project-general", {}, open("/projects/travelrepo?tab=general", "Copy or remove"));
+    await shoot("project-overview-one-agent", {}, open("/projects/jourfold", "Origin"));
+    await shoot("project-overview-one-repo", {}, open("/projects/agentbox", "Origin"));
+    await shoot("project-general", {}, open("/projects/jourfold?tab=general", "Copy or remove"));
     await shoot("settings-general", {}, open("/settings", "Appearance"));
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
   } finally {
@@ -153,15 +158,17 @@ async function main() {
   }
 }
 
-/** Creates the demo projects through the API, like a user would. */
-async function seed(base: string) {
+// biome-ignore lint/suspicious/noExplicitAny: demo seeding reads loosely typed JSON
+type Call = (method: string, path: string, body?: unknown) => Promise<any>;
+
+async function apiClient(base: string): Promise<Call> {
   const login = await fetch(`${base}/api/v1/auth/login`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username: "admin", password: PASSWORD, client: "cli", label: "demo" }),
   });
   const { token } = (await login.json()) as { token: string };
-  const call = async (method: string, path: string, body?: unknown) => {
+  return async (method, path, body) => {
     const r = await fetch(`${base}${path}`, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -170,33 +177,13 @@ async function seed(base: string) {
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
     return r.json();
   };
-  // Mosaicast from its .agentbox.yaml, accepting the bigger box
-  const draft = await call("POST", "/api/v1/drafts", { repoUrl: `${GITHUB}mosaicast-core.git` });
-  await call("POST", "/api/v1/projects", {
-    ...draft.project,
-    ...(draft.decisions[0]?.apply ?? {}),
-    source: draft.source,
-  });
-  // travelrepo from detection, plus a second repository
-  const travel = await call("POST", "/api/v1/drafts", { repoUrl: `${GITHUB}travel-app.git` });
-  await call("POST", "/api/v1/projects", {
-    ...travel.project,
-    name: "travelrepo",
-    id: "travelrepo",
-    description: ".NET MAUI app with its backend",
-    box: { cpus: 4, memoryGb: 8 },
-    source: travel.source,
-  });
-  await call("POST", "/api/v1/projects/travelrepo/repos", {
-    url: `${GITHUB}travel-backend.git`,
-    detect: true,
-  });
-  // homelab by hand
-  await call("POST", "/api/v1/projects", {
-    name: "homelab-scripts",
-    box: { cpus: 2, memoryGb: 4 },
-    repos: [{ url: `${GITHUB}homelab-scripts.git`, toolchains: ["python@3.12", "uv"] }],
-  });
+}
+
+/** Quickstart through the API, accepting every decision. */
+async function createFromRepo(call: Call, repoUrl: string) {
+  const draft = await call("POST", "/api/v1/drafts", { repoUrl });
+  const accepted = Object.assign({}, ...draft.decisions.map((d: { apply: object }) => d.apply));
+  await call("POST", "/api/v1/projects", { ...draft.project, ...accepted, source: draft.source });
 }
 
 await main();
