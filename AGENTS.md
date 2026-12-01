@@ -15,6 +15,16 @@ names, logo and themes in [docs/BRAND.md](docs/BRAND.md). The short version:
 - **Plain names, styled UI:** roles are server, ui, runner, cli, box. The cyberpunk look lives in the
   UI and its design tokens; never hard-code colours.
 
+Screenshots:
+
+- A PR that changes anything visible in the UI includes **before/after screenshots** in its
+  description (desktop, and phone where the layout differs).
+- `docs/screenshots/` is the one folder for screenshots used by the README and the documentation
+  (conventions in [its README](docs/screenshots/README.md)). Every PR checks whether they need
+  updating and updates them in the same PR.
+- When you work on the UI, **show screenshots in the chat** to communicate changes, options and
+  ideas instead of only describing them. Use Playwright to take them.
+
 Housekeeping:
 
 - Everything on GitHub (code, comments, docs, commits, PRs) is in English.

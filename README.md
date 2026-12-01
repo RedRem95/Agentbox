@@ -241,7 +241,8 @@ The password is asked for on the first `up`.
 ## Development
 
 agentbox is built web UI first: design every feature for the web UI (desktop and phone), then
-offer what fits in the CLI. Read [docs/PRINCIPLES.md](docs/PRINCIPLES.md) before you start;
+offer what fits in the CLI. PRs that change the UI show before/after screenshots, and
+[docs/screenshots/](docs/screenshots/) is kept up to date with every PR. Read [docs/PRINCIPLES.md](docs/PRINCIPLES.md) before you start;
 [AGENTS.md](AGENTS.md) has the same rules for coding agents working on this repo.
 
 ```bash
