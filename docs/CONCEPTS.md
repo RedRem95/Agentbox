@@ -32,6 +32,77 @@ Cloning a project copies its configuration, not its data.
 Each repository has a **base branch**: agents branch off it and open pull requests against it. The
 UI shows which branch the user's own checkout is on. A repository can be left out of task folders.
 
+### Quickstart from a repository (`.agentbox.yaml`)
+
+A repository can carry a file `.agentbox.yaml` in its root that describes how agentbox should set
+up a project for it. Creating a project then takes one step: Projects › `+` › paste the repository
+URL. agentbox reads the file and opens the new project as a pre-filled form; nothing is created
+until the user confirms it.
+
+- **Same format as the project export.** `.agentbox.yaml` uses the schema of the project YAML
+  export ("project as code"), minus everything that belongs to one installation (runner, IDs,
+  secret values, token rights). Exporting a project and committing the result is the easiest way to
+  write one.
+- **Suggestions, not configuration.** The file is read once when the project is created. After that
+  the server's database is the source of truth. When the file changes later, the project shows
+  "Suggested by repository" with a diff; the user applies all, some or none of it.
+- **Without the file** agentbox falls back to detection: toolchains and versions from the
+  repository's files and CI workflows (as `agentbox init` does in the MVP), and from
+  `.devcontainer/devcontainer.json` if there is one.
+- **Quickstart link:** `https://<agentbox>/projects/new?repo=<url>` opens the same form, so a
+  README can carry an "Open in agentbox" link. The link only fills the form; it never starts
+  anything.
+- **Private repositories** are read with the Git credentials the user has given agentbox (e.g. the
+  GitHub login), never with credentials from the link or the file.
+- **Several repositories:** the file can list further repositories that belong to the project. Their
+  own `.agentbox.yaml` contribute per-repository settings (setup command, toolchains); project-wide
+  settings come only from the repository the project was created from. Conflicts are shown in the
+  form.
+
+What the file may describe:
+
+```yaml
+# .agentbox.yaml – read by agentbox when you create a project from this repository
+version: 1
+project:
+  name: mosaicast
+  description: Tile server with plugins
+repos:                        # further repositories of the project, next to this one in /src
+  - url: https://github.com/your-org/mosaicast-web.git
+    base_branch: develop
+base_branch: main             # of this repository
+setup: uv sync                # runs once after the first clone
+toolchains: [python@3.12, uv, node@22, pnpm]
+box: { memory: 8g, cpus: 4 }
+helpers:
+  db: { plugin: postgres }
+  phone: { plugin: android-emulator, shared: true }
+agents:
+  claude: { enabled: true, start: each-repo }
+  codex: { enabled: true, start: root }
+browser: true
+instructions: .agentbox/instructions.md   # project instructions, a path in this repository
+files:
+  - { path: /src/mosaicast-core/.env.example, from: .agentbox/env.example }
+secrets:                      # declared here, values are entered by the user
+  - { name: tile-api-key, description: API key for the tile provider, env: TILE_API_KEY }
+tasks: { isolation: worktree, per_task_database: true }
+```
+
+**Enforce, don't trust.** A repository is untrusted input, so the form separates what is harmless
+from what needs a decision:
+
+- Secret **values** are never read from the file, only declared; the form asks for them.
+- Anything that widens what the box may do is shown separately and **off until the user ticks it**:
+  devices, privileged containers, letting agents restart helpers, shared helpers that other
+  projects use, resource limits above the defaults, plugin sources (marketplaces) for agent
+  plugins.
+- Helpers refer to helper plugins by name. A plugin the server doesn't know yet can be defined in
+  the repository (`.agentbox/plugins/<name>.yaml`); it is shown as "new plugin from repository" and
+  is only installed after the user reviews it.
+- Every project created this way records the repository and the commit the file came from in the
+  audit log.
+
 ## Helpers and helper plugins
 
 Helpers are containers next to the box: emulators, databases, browsers, mail catchers. Each comes

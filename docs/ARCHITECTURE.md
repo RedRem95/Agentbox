@@ -38,7 +38,8 @@ once.
 ## Data
 
 - **The server's database is the source of truth.** SQLite by default (one file in a volume),
-  PostgreSQL optional. YAML stays as import/export ("project as code"), not as storage.
+  PostgreSQL optional. YAML stays as import/export ("project as code"), not as storage; the same
+  schema is read from a repository's `.agentbox.yaml` for the quickstart (see CONCEPTS.md).
 - **Desired state and actual state are separate.** The server stores what should be ("box X runs
   on runner Y with these helpers"); runners reconcile and report back. This keeps working when a
   runner is briefly offline.
@@ -75,9 +76,22 @@ Secret, Snapshot, Event.
 - **Placement:** runners report capabilities (KVM, GPU, CPU, memory); projects state requirements.
   Shared helpers are scoped to a runner at first.
 
-## Stack (proposal)
+## Stack
 
-One language across server, UI, runner and CLI: TypeScript. The UI needs it anyway, server and UI
-share types, the MCP SDK is official, the OpenAPI document is generated from the code, and the CLI
-compiles to a single file (`bun build --compile`). The alternative – Python (FastAPI) for the
-server, Go for CLI and runner – reuses more MVP code but means two or three languages.
+One language across server, UI, runner and CLI: **TypeScript on Bun**.
+
+| Part | Choice |
+|---|---|
+| Runtime, tests, bundling | Bun (`bun test`, `bun build --compile` for the single-file CLI) |
+| Server | Hono with zod-openapi: request/response schemas are shared with UI and CLI, the OpenAPI document is generated from them |
+| Database | Drizzle ORM; SQLite (`bun:sqlite`) by default, PostgreSQL later |
+| Web UI | React, Vite, TanStack Router and Query; design tokens as CSS variables; xterm.js for terminals |
+| MCP / ACP | the official TypeScript SDKs |
+| Docker | the Docker Engine API over the socket (no Compose); terminals use its attach/exec streams |
+
+Why: the UI needs TypeScript anyway, types are shared end to end, MCP and ACP have their official
+SDKs there, and the CLI compiles to one file. Bun-specific APIs are used only where they clearly
+pay off (SQLite, compile), so moving to Node stays cheap. Alternatives that were weighed: Node
+instead of Bun (more tooling, awkward single-file CLI), Python server with Go CLI and runner, or Go
+throughout (two or three languages, types only via generated code, no official ACP SDK). If the
+runner turns out too heavy for small machines, it can be rewritten in Go on its own.
