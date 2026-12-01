@@ -57,11 +57,7 @@ export class Auth {
   async setup(code: string, username: string, password: string): Promise<void> {
     if (this.hasUsers()) throw new HttpError(409, "already_set_up", "agentbox is already set up");
     if (!this.setupCode || !safeEqual(code.trim(), this.setupCode)) {
-      throw new HttpError(
-        403,
-        "bad_setup_code",
-        "The setup code is wrong. It is in the server log.",
-      );
+      throw new HttpError(403, "bad_setup_code", "Wrong setup code");
     }
     await this.createUser(username, password);
     this.setupCode = null;

@@ -99,11 +99,7 @@ export function ProjectsPage({ creating = false }: { creating?: boolean }) {
       {projects.data?.length === 0 && (
         <div className="empty">
           <h2 className="h2">No projects yet</h2>
-          <p className="muted">
-            Paste a repository URL and agentbox sets up the project from it: from its{" "}
-            <code className="inline">.agentbox.yaml</code> if it has one, otherwise from what it
-            finds in the repository.
-          </p>
+          <p className="muted">Start from a repository URL.</p>
           <Link to="/projects/new" className="btn btn-p">
             New project
           </Link>

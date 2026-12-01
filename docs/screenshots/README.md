@@ -12,11 +12,9 @@ files from here, so a picture exists once and is updated once.
   that matters.
 - **Content:** the demo data only – no real repository names, tokens, hostnames or personal data.
 - **Format:** PNG, no device frames, no annotations baked in (put arrows or notes in the PR text).
-- They are taken with Playwright by `bun run screenshots` (`scripts/screenshots.ts`): it starts a
-  server on a temporary database, creates the demo projects through the API (their repositories
-  come from a local git server, see `scripts/lib/demo.ts`) and regenerates every file here. New
-  views get a line in that script. The host's CPU and memory figures come from the machine the
-  script runs on.
+- `bun run screenshots` (`scripts/screenshots.ts`) regenerates all of them with Playwright, using
+  a temporary server and the demo projects from `scripts/lib/demo.ts`. Add new views to that
+  script. CPU and memory figures are those of the machine it runs on.
 
 ## When to update
 

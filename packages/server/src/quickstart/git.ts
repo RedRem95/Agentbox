@@ -97,7 +97,7 @@ export async function openRepo(url: string, opts: GitOptions = {}): Promise<Repo
     throw new HttpError(
       422,
       "repo_unreadable",
-      `Could not read the repository: ${(e as Error).message}. Public repositories work as they are; private ones need Git credentials, which agentbox does not have yet.`,
+      `Could not read the repository: ${(e as Error).message}. Private repositories are not supported yet.`,
     );
   }
 }

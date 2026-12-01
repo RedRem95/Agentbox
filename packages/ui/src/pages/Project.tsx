@@ -131,10 +131,6 @@ function Overview({ p }: { p: Project }) {
           <span className="muted">Folder</span>
           <span className="mono small">/src</span>
         </div>
-        <p className="small muted">
-          The box holds the repositories side by side in <code className="inline">/src</code> with
-          the toolchains below.
-        </p>
       </section>
 
       <section className="card">
@@ -192,9 +188,7 @@ function Overview({ p }: { p: Project }) {
               <span className="muted">Read</span>
               <span>{ago(p.source.readAt)}</span>
               <span className="muted">Set up from</span>
-              <span>
-                {p.source.file ? QUICKSTART_FILE : "detection (no file in the repository)"}
-              </span>
+              <span>{p.source.file ? QUICKSTART_FILE : "detection"}</span>
             </div>
             {p.source.file && (
               <button type="button" className="link" onClick={() => setShowFile(true)}>
@@ -257,10 +251,6 @@ function Repositories({ p }: { p: Project }) {
   return (
     <section className="card" style={{ gap: 4 }}>
       <h2 className="h2">Repositories</h2>
-      <span className="small muted">
-        Cloned side by side into /src. Agents branch off the base branch and open pull requests
-        against it; task folders get every repository marked “in tasks”.
-      </span>
       {p.repos.map((r) => (
         <div key={r.id} className="row">
           <span className="stack" style={{ flex: "1 1 260px", gap: 4 }}>
@@ -369,8 +359,7 @@ function Repositories({ p }: { p: Project }) {
           }
         >
           <p>
-            <span className="mono">{removing.url}</span> is removed from the project. The repository
-            itself is not touched.
+            Removes <span className="mono">{removing.url}</span> from the project.
           </p>
         </Sheet>
       )}
@@ -469,7 +458,7 @@ function RepoSheet({
             />
           )}
         </Field>
-        <Field label="Toolchains" hint="Separated by commas, e.g. python@3.12, uv, node@22">
+        <Field label="Toolchains" hint="Comma-separated, e.g. python@3.12, uv">
           {(id) => (
             <input
               id={id}
@@ -543,7 +532,7 @@ function General({ p }: { p: Project }) {
         }}
       >
         <h2 className="h2">General</h2>
-        <Field label="Name" hint={`ID ${p.id} stays the same.`}>
+        <Field label="Name" hint={`ID: ${p.id}`}>
           {(id) => (
             <input
               id={id}
@@ -614,7 +603,7 @@ function General({ p }: { p: Project }) {
         >
           <span className="stack">
             <span>Clone project</span>
-            <span className="small muted">Same repositories and settings. Never the data.</span>
+            <span className="small muted">Copies repositories and settings</span>
           </span>
           <button type="button" className="btn" onClick={() => setCloning(true)}>
             Clone
@@ -630,7 +619,6 @@ function General({ p }: { p: Project }) {
         >
           <span className="stack">
             <span>Delete project</span>
-            <span className="small muted">Removes the project from agentbox.</span>
           </span>
           <button type="button" className="btn btn-d" onClick={() => setDeleting(true)}>
             Delete
@@ -688,7 +676,7 @@ function General({ p }: { p: Project }) {
             </>
           }
         >
-          <p>The project and its settings are removed. Repositories on GitHub are not touched.</p>
+          <p>Deletes the project and its settings.</p>
         </Sheet>
       )}
     </div>

@@ -112,9 +112,7 @@ function boxDecision(
   const mem =
     file.box?.memory !== undefined ? parseMemoryGb(file.box.memory) : DEFAULT_BOX.memoryGb;
   if (mem === null) {
-    notes.push(
-      `box.memory "${file.box?.memory}" is not a size like 8g or 512m; using the default.`,
-    );
+    notes.push(`Invalid box.memory "${file.box?.memory}", using the default.`);
   }
   const requested = { cpus, memoryGb: mem ?? DEFAULT_BOX.memoryGb };
   const safe = {
@@ -128,7 +126,7 @@ function boxDecision(
     decision: {
       key: "box",
       title: `Box with ${requested.cpus} CPUs and ${formatMemoryLabel(requested.memoryGb)}`,
-      detail: `More than the default of ${DEFAULT_BOX.cpus} CPUs and ${formatMemoryLabel(DEFAULT_BOX.memoryGb)}.`,
+      detail: `Default: ${DEFAULT_BOX.cpus} CPUs, ${formatMemoryLabel(DEFAULT_BOX.memoryGb)}`,
       apply: { box: requested },
     },
   };
@@ -233,9 +231,7 @@ export async function draftFromRepo(url: string, git: GitOptions): Promise<Draft
       try {
         others.set(repoKey(r.url), await readRepo(r.url, git));
       } catch {
-        notes.push(
-          `${repoNameFromUrl(r.url)} could not be read; its settings come only from this file.`,
-        );
+        notes.push(`${repoNameFromUrl(r.url)} could not be read.`);
       }
     }),
   );
@@ -259,9 +255,7 @@ export function draftFromYaml(text: string): Draft {
   const topLevel = ["base_branch", "setup", "toolchains", "in_tasks"].filter((k) => k in file);
   const notes = [...warnings];
   if (topLevel.length) {
-    notes.push(
-      `${topLevel.join(", ")} describe the repository the file lives in and are ignored here. Create the project from the repository URL to use them.`,
-    );
+    notes.push(`Ignored without a repository: ${topLevel.join(", ")}.`);
   }
   return { ...fileToDraft(file, { notes }), source: null, origin: "yaml" };
 }

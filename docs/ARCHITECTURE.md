@@ -38,8 +38,8 @@ once.
 ## Data
 
 - **The server's database is the source of truth.** SQLite by default (one file in a volume),
-  PostgreSQL optional. YAML stays as import/export ("project as code"), not as storage; the same
-  schema is read from a repository's `.agentbox.yaml` for the quickstart (see CONCEPTS.md).
+  PostgreSQL optional. YAML is the import/export format ("project as code"), also used for a
+  repository's `.agentbox.yaml` (see CONCEPTS.md).
 - **Desired state and actual state are separate.** The server stores what should be ("box X runs
   on runner Y with these helpers"); runners reconcile and report back. This keeps working when a
   runner is briefly offline.
@@ -100,9 +100,8 @@ Code layout:
 | `docker/agentbox.Dockerfile` | the control-plane image |
 | `scripts/` | screenshots and demo data |
 
-Why: the UI needs TypeScript anyway, types are shared end to end, MCP and ACP have their official
-SDKs there, and the CLI compiles to one file. Bun-specific APIs are used only where they clearly
-pay off (SQLite, compile), so moving to Node stays cheap. Alternatives that were weighed: Node
-instead of Bun (more tooling, awkward single-file CLI), Python server with Go CLI and runner, or Go
-throughout (two or three languages, types only via generated code, no official ACP SDK). If the
-runner turns out too heavy for small machines, it can be rewritten in Go on its own.
+Reasons: the UI is TypeScript anyway, types are shared end to end, MCP and ACP have official
+TypeScript SDKs, and Bun compiles the CLI to one file. Bun-specific APIs are limited to SQLite and
+compile, so a move to Node stays cheap. Considered and dropped: Node (more tooling), Python server
+with Go CLI and runner, Go throughout (several languages, generated types, no official ACP SDK).
+The runner can be rewritten in Go later if it is too heavy for small machines.

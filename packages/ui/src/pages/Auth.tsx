@@ -135,12 +135,9 @@ function SetupForm() {
   }
   return (
     <AuthCard kicker="// first start" title="Set up agentbox">
-      <p className="muted">
-        Create the admin account. The setup code is printed in the server log, so only someone who
-        can see the server may do this.
-      </p>
+      <p className="muted">Create the admin account.</p>
       <form onSubmit={submit} className="stack" style={{ gap: 14 }}>
-        <Field label="Setup code" hint="Line “use this setup code” in the server log">
+        <Field label="Setup code" hint="Printed in the server log">
           {(id) => (
             <input
               id={id}

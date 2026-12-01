@@ -477,8 +477,7 @@ export function createApp(opts: AppOptions) {
       method: "post",
       path: "/api/v1/drafts",
       tags: ["Projects"],
-      summary:
-        "Pre-fill a new project from a repository (its .agentbox.yaml or detection) or from YAML. Creates nothing.",
+      summary: "Draft a project from a repository URL or from YAML. Creates nothing.",
       request: body(draftRequestSchema),
       responses: {
         200: json(draftSchema, "Draft"),
@@ -516,7 +515,7 @@ export function createApp(opts: AppOptions) {
       title: "agentbox API",
       version: VERSION,
       description:
-        "Everything the web UI does goes through this API. Sign in with POST /api/v1/auth/login (client: cli) and send the token as a bearer token.",
+        "Sign in with POST /api/v1/auth/login (client: cli) and send the token as a bearer token.",
     },
   });
   app.openAPIRegistry.registerComponent("securitySchemes", "bearer", {

@@ -6,8 +6,8 @@ is the **MVP / feasibility test**. The real implementation starts from the princ
 
 ## Milestones
 
-Each milestone is one branch and one pull request; the GitHub milestones and their tracking issues
-list what belongs to it.
+One branch and one pull request per milestone. Details are in the GitHub milestones and their
+tracking issues.
 
 1. **Foundation** – server, database, API, sign-in, web UI shell and themes, projects, YAML
    import/export, repository quickstart, CLI client, control-plane image. *(in progress)*

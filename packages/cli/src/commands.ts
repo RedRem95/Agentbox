@@ -118,7 +118,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (sub === "ls" || sub === "list" || (sub === undefined && cmd === "projects")) {
         const ps = await c.projects();
         if (json) io.out(JSON.stringify(ps, null, 2));
-        else if (!ps.length) io.out("No projects yet. Create one in the web UI.");
+        else if (!ps.length) io.out("No projects yet.");
         else
           io.out(
             table([

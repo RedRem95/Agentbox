@@ -23,9 +23,9 @@ The only thing you need on the host is **Docker**.
 > **Docs:** [principles](docs/PRINCIPLES.md) · [concepts](docs/CONCEPTS.md) ·
 > [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/ROADMAP.md) · [brand and themes](docs/BRAND.md)
 >
-> **Status:** the web UI is being built (see [the roadmap](docs/ROADMAP.md)). Its server already
-> manages projects – including the [quickstart from a repository's `.agentbox.yaml`](docs/CONCEPTS.md#quickstart-from-a-repository-agentboxyaml) –
-> but does not start boxes yet. Until it does, you drive agentbox with the MVP CLI described below.
+> **Status:** the web UI is in development ([roadmap](docs/ROADMAP.md)). It manages projects,
+> including the [quickstart from `.agentbox.yaml`](docs/CONCEPTS.md#quickstart-from-a-repository-agentboxyaml),
+> but can't start boxes yet. Use the MVP CLI below for that.
 
 Under the hood each box looks like this:
 
@@ -269,9 +269,8 @@ docker build -f docker/agentbox.Dockerfile -t agentbox-control .   # roles: serv
 
 The repo layout:
 
-- `packages/`: the real implementation – `server` (API, database; also the `ui` role), `ui` (web
-  UI), `cli`, `shared` (schemas and the project YAML format); see
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#stack)
+- `packages/`: `server` (API, database, also the `ui` role), `ui` (web UI), `cli`, `shared`
+  (schemas, project YAML format); see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#stack)
 - `docker/agentbox.Dockerfile`: the control-plane image
 - `scripts/`: screenshots and demo data
 - MVP: `agentbox` (the host wrapper, bash), `cli/` (the Python tool), `image/` (what runs inside the

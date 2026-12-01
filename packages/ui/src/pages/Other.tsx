@@ -18,11 +18,7 @@ export function SessionsPage() {
     <div className="page">
       <h1 className="h1">Sessions</h1>
       <div className="empty">
-        <h2 className="h2">No agent sessions yet</h2>
-        <p className="muted">
-          Every agent session of every project shows up here once boxes run agents – as a chat or as
-          its terminal.
-        </p>
+        <h2 className="h2">No sessions yet</h2>
         <Link to="/projects" className="btn">
           Projects
         </Link>
@@ -54,7 +50,7 @@ export function MonitorPage() {
                 {host.platform} / {host.arch}
               </span>
               <span className="muted">KVM</span>
-              <span>{host.kvm ? "available – Android emulators can run" : "not available"}</span>
+              <span>{host.kvm ? "yes" : "no"}</span>
             </div>
           )}
         </section>
@@ -145,10 +141,6 @@ export function SettingsPage() {
         </section>
         <section className="card">
           <h2 className="h2">API</h2>
-          <p className="small muted">
-            Everything the web UI does goes through the REST API, so scripts and other agents can do
-            it too.
-          </p>
           <div className="kv">
             <span className="muted">Version</span>
             <span className="mono">{meta.data?.version}</span>

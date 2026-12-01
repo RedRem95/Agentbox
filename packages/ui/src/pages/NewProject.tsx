@@ -106,8 +106,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
             label="Repository URL"
             hint={
               <>
-                agentbox reads <code className="inline">{QUICKSTART_FILE}</code> from it, or looks
-                at its files and CI if there is none. Nothing is created until you confirm.
+                Reads <code className="inline">{QUICKSTART_FILE}</code> or detects the toolchains
               </>
             }
           >
@@ -248,7 +247,7 @@ function DraftForm({
     draft.origin === "file"
       ? `${QUICKSTART_FILE} in ${repoNameFromUrl(draft.source?.repo ?? "")} @ ${shortCommit(draft.source?.commit)}`
       : draft.origin === "detection"
-        ? `${repoNameFromUrl(draft.source?.repo ?? "")} @ ${shortCommit(draft.source?.commit)} – no ${QUICKSTART_FILE}, detected from its files`
+        ? `${repoNameFromUrl(draft.source?.repo ?? "")} @ ${shortCommit(draft.source?.commit)} · detected`
         : null;
 
   return (
@@ -295,7 +294,7 @@ function DraftForm({
             />
           )}
         </Field>
-        <Field label="ID" hint="Name of the box and its volumes. It can't be changed later.">
+        <Field label="ID" hint="Can't be changed later">
           {(fid) => (
             <input
               id={fid}
@@ -427,9 +426,7 @@ function DraftForm({
         {draft.decisions.length > 0 && (
           <div className="stack" style={{ gap: 8 }}>
             <span className="label">Needs your decision</span>
-            <span className="small muted">
-              The repository asks for these. They stay off unless you tick them.
-            </span>
+            <span className="small muted">Requested by the repository</span>
             {draft.decisions.map((d) => (
               <label key={d.key} className="check">
                 <input
@@ -452,9 +449,7 @@ function DraftForm({
           <div className="stack" style={{ gap: 8 }}>
             <span className="label">Also in the file</span>
             <span className="small muted">
-              {draft.source
-                ? "Kept with the project. This version of agentbox does not apply them yet; they will be offered under “Suggested by repository” once it does."
-                : "This version of agentbox does not apply these yet."}
+              {draft.source ? "Not applied yet, saved with the project" : "Not applied yet"}
             </span>
             <div className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
               {draft.kept.map((k) => (
