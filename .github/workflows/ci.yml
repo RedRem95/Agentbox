@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck -S warning agentbox image/*.sh .github/scripts/*.sh
+        run: shellcheck -S warning agentbox image/*.sh docker/*.sh .github/scripts/*.sh
       - uses: astral-sh/setup-uv@v7
       - name: ruff
         run: uvx ruff check cli
@@ -29,6 +29,72 @@ jobs:
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cli/agentbox_cli/__init__.py)
           .github/scripts/check-version.sh "v$version"
+
+  typescript:
+    name: TypeScript (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Lint (Biome)
+        run: bun run lint
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Tests
+        run: bun test
+      - name: Build web UI and CLI
+        run: bun run build
+      - name: CLI binary works
+        run: packages/cli/dist/agentbox --version
+
+  ui-smoke:
+    name: Web UI smoke test (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run --cwd packages/ui build
+      # Takes every screenshot against demo data and fails on browser errors
+      - name: Screenshots
+        run: bun run screenshots --out "$RUNNER_TEMP/screenshots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 7
+
+  control-image:
+    name: Build control-plane image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/agentbox.Dockerfile
+          load: true
+          tags: agentbox-control:ci
+          cache-from: type=gha,scope=control
+          cache-to: type=gha,mode=max,scope=control
+      - name: Smoke test
+        run: |
+          docker run --rm agentbox-control:ci --version
+          docker run --rm agentbox-control:ci cli --version
+          docker run -d --name abx -p 8420:8420 -e AGENTBOX_ADMIN_PASSWORD=ci-password-123 agentbox-control:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8420/api/v1/health && break; sleep 1; done
+          curl -fsS localhost:8420/ | grep -q '<div id="root">'
+          curl -fsS localhost:8420/openapi.json | grep -q '"/api/v1/projects"'
+          docker logs abx
 
   test:
     name: Tests (Python ${{ matrix.python }})

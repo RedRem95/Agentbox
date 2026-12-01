@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – the real implementation (milestone 1)
+
+- **agentbox server and web UI** (TypeScript on Bun, `packages/`): one server with a SQLite
+  database as the source of truth, a REST API with an OpenAPI document (`/openapi.json`) and the
+  web UI, for desktop and phone, with the four accents in dark and light.
+- **Sign-in:** on first start the server prints a one-time setup code; the web UI asks for it and
+  creates the admin account (or set `AGENTBOX_ADMIN_PASSWORD`). Sessions are cookies for the web UI
+  and tokens for the CLI.
+- **Projects in the web UI:** create, edit, clone, delete; repositories with base branch, setup
+  command, toolchains and "in tasks"; box resources. Export a project as YAML and import it again.
+- **Quickstart from a repository:** paste a repository URL and agentbox pre-fills the project from
+  the repository's `.agentbox.yaml`, or detects toolchains from its files, CI and devcontainer.
+  Anything that widens what the box may do stays off until you tick it. Links of the form
+  `/projects/new?repo=<url>` open the same form.
+- **Audit log:** every change records who made it and through which client.
+- **Roles in one image** (`docker/agentbox.Dockerfile`): `server` (with or without `--no-ui`),
+  `ui --server URL` and `cli`.
+- **New CLI** (`packages/cli`, a single file built with Bun): `agentbox login`, `logout`,
+  `project ls|show|export` through the API. It does not replace the MVP CLI yet.
+
+Boxes, helpers, agents and sessions are not driven by the new server yet; until they are, the MVP
+CLI below keeps working as before.
+
 ### Changed
 
 - **Direction: agentbox is web UI first.** The web UI (in development) is the main way to use

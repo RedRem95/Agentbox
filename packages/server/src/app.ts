@@ -1,0 +1,553 @@
+import { existsSync, readFileSync } from "node:fs";
+import { cpus, hostname, totalmem } from "node:os";
+import { join } from "node:path";
+import {
+  type Actor,
+  apiErrorSchema,
+  auditEventSchema,
+  authStateSchema,
+  credentialsSchema,
+  draftRequestSchema,
+  draftSchema,
+  metaSchema,
+  projectCloneSchema,
+  projectCreateSchema,
+  projectPatchSchema,
+  projectSchema,
+  projectToFile,
+  repoInputSchema,
+  repoPatchSchema,
+  setupSchema,
+  stringifyAgentboxFile,
+} from "@agentbox/shared";
+import { VERSION } from "@agentbox/shared/version";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import type { Hono, Env as HonoEnv } from "hono";
+import { getConnInfo } from "hono/bun";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { secureHeaders } from "hono/secure-headers";
+import { listAudit, record } from "./audit.ts";
+import { type Auth, SESSION_COOKIE, type SignedIn, sessionMaxAge } from "./auth.ts";
+import type { Db } from "./db/index.ts";
+import { HttpError } from "./errors.ts";
+import { Projects } from "./projects.ts";
+import { detect } from "./quickstart/detect.ts";
+import { draftFromRepo, draftFromYaml } from "./quickstart/draft.ts";
+import { type GitOptions, openRepo } from "./quickstart/git.ts";
+
+export interface AppOptions {
+  db: Db;
+  auth: Auth;
+  git?: GitOptions;
+  /** Folder with the built web UI; null serves the API only (`--no-ui`). */
+  uiDir?: string | null;
+}
+
+type Env = { Variables: { signedIn: SignedIn | null; actor: Actor } };
+
+const errorBody = (code: string, message: string) => ({ error: { code, message } });
+const json = <T extends z.ZodType>(schema: T, description: string) => ({
+  content: { "application/json": { schema } },
+  description,
+});
+const body = <T extends z.ZodType>(schema: T) => ({
+  body: { content: { "application/json": { schema } }, required: true },
+});
+const errors = {
+  400: json(apiErrorSchema, "Invalid request"),
+  401: json(apiErrorSchema, "Not signed in"),
+  404: json(apiErrorSchema, "Not found"),
+};
+const idParam = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,39}$/)
+    .openapi({ param: { name: "id", in: "path" } }),
+});
+const repoParam = idParam.extend({
+  repoId: z.coerce
+    .number()
+    .int()
+    .openapi({ param: { name: "repoId", in: "path" } }),
+});
+
+const PUBLIC_PATHS = new Set([
+  "/api/v1/health",
+  "/api/v1/auth/state",
+  "/api/v1/auth/login",
+  "/api/v1/auth/setup",
+]);
+const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function hostInfo() {
+  const kvm = process.platform === "linux" && existsSync("/dev/kvm");
+  return {
+    name: process.env.AGENTBOX_HOST_NAME || hostname(),
+    cpus: cpus().length,
+    memoryGb: Math.round((totalmem() / 1024 ** 3) * 10) / 10,
+    platform: process.platform,
+    arch: process.arch,
+    kvm,
+  };
+}
+
+export function createApp(opts: AppOptions) {
+  const { db, auth } = opts;
+  const projects = new Projects(db);
+  const git = opts.git ?? {};
+
+  const app = new OpenAPIHono<Env>({
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        const issue = result.error.issues[0];
+        const where = issue?.path.length ? `${issue.path.join(".")}: ` : "";
+        return c.json(errorBody("invalid", `${where}${issue?.message ?? "invalid request"}`), 400);
+      }
+    },
+  });
+
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return c.json(errorBody(err.code, err.message), err.status);
+    console.error(err);
+    return c.json(errorBody("internal", "Something went wrong on the server"), 500);
+  });
+
+  app.use(
+    "*",
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:"],
+        fontSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
+        frameAncestors: ["'none'"],
+      },
+      referrerPolicy: "same-origin",
+    }),
+  );
+
+  // Who is calling: session cookie (web UI) or bearer token (CLI).
+  app.use("/api/*", async (c, next) => {
+    const bearer = c.req.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const cookie = getCookie(c, SESSION_COOKIE);
+    const signedIn = auth.resolve(bearer ?? cookie);
+    c.set("signedIn", signedIn);
+    c.set("actor", {
+      kind: "user",
+      name: signedIn?.username ?? "anonymous",
+      via: signedIn?.client === "cli" ? "cli" : "web",
+    });
+
+    // Cross-site request forgery: a browser always sends Origin on unsafe requests.
+    if (UNSAFE.has(c.req.method) && !bearer) {
+      const origin = c.req.header("origin");
+      if (origin) {
+        const host =
+          c.req.header("x-forwarded-host") ?? c.req.header("host") ?? new URL(c.req.url).host;
+        let originHost = "";
+        try {
+          originHost = new URL(origin).host;
+        } catch {
+          // invalid Origin header: treated as foreign
+        }
+        if (originHost !== host) {
+          return c.json(errorBody("forbidden_origin", "Request from a foreign origin"), 403);
+        }
+      }
+    }
+    if (!signedIn && !PUBLIC_PATHS.has(c.req.path)) {
+      return c.json(errorBody("unauthorized", "Sign in first"), 401);
+    }
+    await next();
+  });
+
+  const isHttps = (c: { req: { url: string; header(n: string): string | undefined } }) =>
+    c.req.header("x-forwarded-proto") === "https" || c.req.url.startsWith("https:");
+  const clientKey = (c: Parameters<typeof getConnInfo>[0]) => {
+    try {
+      return getConnInfo(c).remote.address ?? "unknown";
+    } catch {
+      return "unknown";
+    }
+  };
+
+  // ---- meta and auth
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/health",
+      tags: ["Meta"],
+      summary: "Liveness check",
+      responses: { 200: json(z.object({ ok: z.boolean() }), "Server is up") },
+    }),
+    (c) => c.json({ ok: true }, 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/auth/state",
+      tags: ["Auth"],
+      summary: "Whether setup is needed and who is signed in",
+      responses: { 200: json(authStateSchema, "Sign-in state") },
+    }),
+    (c) => {
+      const s = c.get("signedIn");
+      return c.json(
+        {
+          setupRequired: !auth.hasUsers(),
+          user: s ? { name: s.username } : null,
+          version: VERSION,
+        },
+        200,
+      );
+    },
+  );
+
+  const loginResult = z.object({
+    user: z.object({ name: z.string() }),
+    token: z.string().optional(),
+  });
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/auth/setup",
+      tags: ["Auth"],
+      summary: "Create the admin account with the setup code from the server log",
+      request: body(setupSchema),
+      responses: { 200: json(loginResult, "Admin created and signed in"), 400: errors[400] },
+    }),
+    async (c) => {
+      const input = c.req.valid("json");
+      await auth.setup(input.setupCode, input.username, input.password);
+      const { token, username } = await auth.login(
+        input.username,
+        input.password,
+        "web",
+        null,
+        clientKey(c),
+      );
+      setCookie(c, SESSION_COOKIE, token, {
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: isHttps(c),
+        path: "/",
+        maxAge: sessionMaxAge,
+      });
+      const actor: Actor = { kind: "user", name: username, via: "web" };
+      record(db, actor, "auth.setup", null);
+      return c.json({ user: { name: username } }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/auth/login",
+      tags: ["Auth"],
+      summary: "Sign in. The web UI gets a cookie, the CLI a token in the body.",
+      request: body(credentialsSchema),
+      responses: { 200: json(loginResult, "Signed in"), 401: errors[401] },
+    }),
+    async (c) => {
+      const input = c.req.valid("json");
+      const client = input.client ?? "web";
+      const { token, username } = await auth.login(
+        input.username,
+        input.password,
+        client,
+        input.label ?? null,
+        clientKey(c),
+      );
+      if (client === "cli") return c.json({ user: { name: username }, token }, 200);
+      setCookie(c, SESSION_COOKIE, token, {
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: isHttps(c),
+        path: "/",
+        maxAge: sessionMaxAge,
+      });
+      return c.json({ user: { name: username } }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/auth/logout",
+      tags: ["Auth"],
+      summary: "Sign out this session",
+      responses: { 204: { description: "Signed out" } },
+    }),
+    (c) => {
+      const s = c.get("signedIn");
+      if (s) auth.logout(s.sessionId);
+      deleteCookie(c, SESSION_COOKIE, { path: "/" });
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/meta",
+      tags: ["Meta"],
+      summary: "Version and the machine the server runs on",
+      responses: { 200: json(metaSchema, "Server facts"), 401: errors[401] },
+    }),
+    (c) => c.json({ version: VERSION, role: "server" as const, host: hostInfo() }, 200),
+  );
+
+  // ---- projects
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/projects",
+      tags: ["Projects"],
+      summary: "All projects",
+      responses: { 200: json(z.array(projectSchema), "Projects"), 401: errors[401] },
+    }),
+    (c) => c.json(projects.list(), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/projects",
+      tags: ["Projects"],
+      summary: "Create a project (usually from a draft)",
+      request: body(projectCreateSchema),
+      responses: { 201: json(projectSchema, "Created"), ...errors },
+    }),
+    (c) => c.json(projects.create(c.req.valid("json"), c.get("actor")), 201),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/projects/{id}",
+      tags: ["Projects"],
+      summary: "One project",
+      request: { params: idParam },
+      responses: { 200: json(projectSchema, "Project"), ...errors },
+    }),
+    (c) => c.json(projects.get(c.req.valid("param").id), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/projects/{id}",
+      tags: ["Projects"],
+      summary: "Change name, description or box resources",
+      request: { params: idParam, ...body(projectPatchSchema) },
+      responses: { 200: json(projectSchema, "Updated"), ...errors },
+    }),
+    (c) =>
+      c.json(projects.update(c.req.valid("param").id, c.req.valid("json"), c.get("actor")), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/api/v1/projects/{id}",
+      tags: ["Projects"],
+      summary: "Delete a project",
+      request: { params: idParam },
+      responses: { 204: { description: "Deleted" }, ...errors },
+    }),
+    (c) => {
+      projects.remove(c.req.valid("param").id, c.get("actor"));
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/projects/{id}/clone",
+      tags: ["Projects"],
+      summary: "Copy a project's configuration (never its data)",
+      request: { params: idParam, ...body(projectCloneSchema) },
+      responses: { 201: json(projectSchema, "Copy"), ...errors },
+    }),
+    (c) => {
+      const input = c.req.valid("json");
+      return c.json(
+        projects.clone(c.req.valid("param").id, input.name, input.id, c.get("actor")),
+        201,
+      );
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/projects/{id}/export",
+      tags: ["Projects"],
+      summary: "The project as YAML (same format as .agentbox.yaml)",
+      request: { params: idParam },
+      responses: {
+        200: { content: { "application/yaml": { schema: z.string() } }, description: "YAML" },
+        ...errors,
+      },
+    }),
+    (c) => {
+      const p = projects.get(c.req.valid("param").id);
+      c.header("content-disposition", `attachment; filename="${p.id}.agentbox.yaml"`);
+      return c.body(stringifyAgentboxFile(projectToFile(p)), 200, {
+        "content-type": "application/yaml; charset=utf-8",
+      });
+    },
+  );
+
+  const addRepoResult = z.object({ project: projectSchema, notes: z.array(z.string()) });
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/projects/{id}/repos",
+      tags: ["Repositories"],
+      summary: "Add a repository; with detect, its default branch and toolchains are read from it",
+      request: {
+        params: idParam,
+        ...body(repoInputSchema.extend({ detect: z.boolean().optional() })),
+      },
+      responses: { 201: json(addRepoResult, "Added"), ...errors },
+    }),
+    async (c) => {
+      const { detect: wantDetect, ...input } = c.req.valid("json");
+      const id = c.req.valid("param").id;
+      projects.get(id);
+      const notes: string[] = [];
+      if (wantDetect) {
+        try {
+          const repo = await openRepo(input.url, git);
+          try {
+            const d = await detect(repo);
+            input.baseBranch ??= repo.defaultBranch ?? undefined;
+            input.toolchains ??= d.toolchains;
+            input.setup ??= d.setup;
+            notes.push(...d.notes);
+          } finally {
+            await repo.close();
+          }
+        } catch (e) {
+          notes.push((e as Error).message);
+        }
+      }
+      return c.json({ project: projects.addRepo(id, input, c.get("actor")), notes }, 201);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/projects/{id}/repos/{repoId}",
+      tags: ["Repositories"],
+      summary: "Change a repository's folder name, base branch, setup, toolchains or task use",
+      request: { params: repoParam, ...body(repoPatchSchema) },
+      responses: { 200: json(projectSchema, "Updated"), ...errors },
+    }),
+    (c) => {
+      const { id, repoId } = c.req.valid("param");
+      return c.json(projects.updateRepo(id, repoId, c.req.valid("json"), c.get("actor")), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/api/v1/projects/{id}/repos/{repoId}",
+      tags: ["Repositories"],
+      summary: "Remove a repository from the project",
+      request: { params: repoParam },
+      responses: { 200: json(projectSchema, "Updated"), ...errors },
+    }),
+    (c) => {
+      const { id, repoId } = c.req.valid("param");
+      return c.json(projects.removeRepo(id, repoId, c.get("actor")), 200);
+    },
+  );
+
+  // ---- quickstart
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/drafts",
+      tags: ["Projects"],
+      summary:
+        "Pre-fill a new project from a repository (its .agentbox.yaml or detection) or from YAML. Creates nothing.",
+      request: body(draftRequestSchema),
+      responses: {
+        200: json(draftSchema, "Draft"),
+        422: json(apiErrorSchema, "Repository unreadable"),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const input = c.req.valid("json");
+      const draft =
+        "repoUrl" in input ? await draftFromRepo(input.repoUrl, git) : draftFromYaml(input.yaml);
+      draft.project.id = projects.suggestId(draft.project.name);
+      return c.json(draft, 200);
+    },
+  );
+
+  // ---- audit
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/audit",
+      tags: ["Audit"],
+      summary: "Who did what, newest first",
+      request: {
+        query: z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }),
+      },
+      responses: { 200: json(z.array(auditEventSchema), "Events"), 401: errors[401] },
+    }),
+    (c) => c.json(listAudit(db, c.req.valid("query").limit), 200),
+  );
+
+  app.doc31("/openapi.json", {
+    openapi: "3.1.0",
+    info: {
+      title: "agentbox API",
+      version: VERSION,
+      description:
+        "Everything the web UI does goes through this API. Sign in with POST /api/v1/auth/login (client: cli) and send the token as a bearer token.",
+    },
+  });
+  app.openAPIRegistry.registerComponent("securitySchemes", "bearer", {
+    type: "http",
+    scheme: "bearer",
+  });
+
+  app.all("/api/*", (c) => c.json(errorBody("not_found", "No such API endpoint"), 404));
+
+  if (opts.uiDir) mountUi(app, opts.uiDir);
+  return app;
+}
+
+/** Serves the built web UI; every non-file path gets index.html (client-side routing). */
+export function mountUi<E extends HonoEnv>(app: Hono<E>, uiDir: string) {
+  const index = readFileSync(join(uiDir, "index.html"), "utf8");
+  app.get("*", async (c) => {
+    const rel = decodeURIComponent(new URL(c.req.url).pathname).replace(/^\/+/, "");
+    if (rel && !rel.split("/").includes("..")) {
+      const file = Bun.file(join(uiDir, rel));
+      if (await file.exists()) {
+        const immutable = rel.startsWith("assets/");
+        return new Response(file, {
+          headers: {
+            "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+          },
+        });
+      }
+    }
+    return c.html(index, 200, { "cache-control": "no-cache" });
+  });
+}
+
+export type App = ReturnType<typeof createApp>;

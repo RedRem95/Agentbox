@@ -1,0 +1,215 @@
+import { z } from "zod";
+import { isRepoUrl } from "./repo-url.ts";
+
+/** Project IDs are folder and container names: lower case, digits and dashes. */
+export const projectIdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use 1–40 lower-case letters, digits or dashes");
+
+export const repoUrlSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter a repository URL")
+  .max(500)
+  .refine(isRepoUrl, "Use an https:// URL or an SSH URL like git@github.com:you/repo.git");
+
+export const repoNameSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9._-]{1,100}$/, "Use letters, digits, dots, dashes or underscores")
+  .refine((n) => n !== "." && n !== ".." && !n.startsWith(".task"), "This folder name is reserved");
+
+export const branchSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^(?!-)(?!.*\.\.)[^\s~^:?*[\\]+$/, "Not a valid branch name");
+
+export const toolchainSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9+._-]*(@[A-Za-z0-9.+_-]+)?$/, "Use a name like python@3.12 or pnpm");
+
+export const repoSchema = z
+  .object({
+    id: z.number().int(),
+    name: repoNameSchema,
+    url: repoUrlSchema,
+    baseBranch: branchSchema,
+    setup: z.string().nullable(),
+    toolchains: z.array(toolchainSchema),
+    inTasks: z.boolean(),
+  })
+  .meta({ id: "Repo" });
+export type Repo = z.infer<typeof repoSchema>;
+
+export const repoInputSchema = z.object({
+  url: repoUrlSchema,
+  name: repoNameSchema.optional(),
+  baseBranch: branchSchema.optional(),
+  setup: z.string().max(2000).nullable().optional(),
+  toolchains: z.array(toolchainSchema).max(50).optional(),
+  inTasks: z.boolean().optional(),
+});
+export type RepoInput = z.infer<typeof repoInputSchema>;
+
+export const repoPatchSchema = repoInputSchema.omit({ url: true }).partial();
+export type RepoPatch = z.infer<typeof repoPatchSchema>;
+
+export const boxSchema = z.object({
+  cpus: z.number().min(0.5).max(256),
+  memoryGb: z.number().min(0.5).max(2048),
+});
+export type BoxResources = z.infer<typeof boxSchema>;
+
+export const projectSourceSchema = z.object({
+  /** Repository the project was created from. */
+  repo: z.string(),
+  /** Commit the file was read at. */
+  commit: z.string().nullable(),
+  /** `.agentbox.yaml` as read, or null when the project was set up by detection only. */
+  file: z.string().nullable(),
+  readAt: z.string(),
+});
+export type ProjectSource = z.infer<typeof projectSourceSchema>;
+
+export const projectStatusSchema = z.enum(["stopped", "starting", "running", "stopping", "error"]);
+export type ProjectStatus = z.infer<typeof projectStatusSchema>;
+
+export const projectSchema = z
+  .object({
+    id: projectIdSchema,
+    name: z.string().min(1).max(80),
+    description: z.string().max(500),
+    box: boxSchema,
+    repos: z.array(repoSchema),
+    status: projectStatusSchema,
+    source: projectSourceSchema.nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .meta({ id: "Project" });
+export type Project = z.infer<typeof projectSchema>;
+
+export const projectCreateSchema = z.object({
+  id: projectIdSchema.optional(),
+  name: z.string().trim().min(1, "Enter a name").max(80),
+  description: z.string().max(500).optional(),
+  box: boxSchema.optional(),
+  repos: z.array(repoInputSchema).max(30).optional(),
+  source: projectSourceSchema.nullable().optional(),
+});
+export type ProjectCreate = z.infer<typeof projectCreateSchema>;
+
+export const projectPatchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().max(500).optional(),
+  box: boxSchema.optional(),
+});
+export type ProjectPatch = z.infer<typeof projectPatchSchema>;
+
+export const projectCloneSchema = z.object({
+  id: projectIdSchema.optional(),
+  name: z.string().trim().min(1).max(80),
+});
+
+/** A setting from a repository that widens what the box may do; off until the user ticks it. */
+export const decisionSchema = z.object({
+  key: z.string(),
+  title: z.string(),
+  detail: z.string(),
+  /** Partial project create payload that is applied when the user accepts. */
+  apply: projectCreateSchema.partial(),
+});
+export type Decision = z.infer<typeof decisionSchema>;
+
+export const draftSchema = z
+  .object({
+    project: projectCreateSchema,
+    source: projectSourceSchema.nullable(),
+    /** How the draft came about. */
+    origin: z.enum(["file", "detection", "yaml"]),
+    decisions: z.array(decisionSchema),
+    /** Sections of the file this version of agentbox keeps with the project but does not apply. */
+    kept: z.array(z.object({ section: z.string(), items: z.array(z.string()) })),
+    notes: z.array(z.string()),
+  })
+  .meta({ id: "Draft" });
+export type Draft = z.infer<typeof draftSchema>;
+
+export const draftRequestSchema = z.union([
+  z.object({ repoUrl: repoUrlSchema }),
+  z.object({ yaml: z.string().min(1).max(200_000) }),
+]);
+export type DraftRequest = z.infer<typeof draftRequestSchema>;
+
+export const actorSchema = z.object({
+  kind: z.enum(["user", "token", "system"]),
+  name: z.string(),
+  via: z.enum(["web", "cli", "api", "mcp", "system"]),
+});
+export type Actor = z.infer<typeof actorSchema>;
+
+export const auditEventSchema = z
+  .object({
+    id: z.number().int(),
+    at: z.string(),
+    actor: actorSchema,
+    action: z.string(),
+    target: z.string().nullable(),
+    detail: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .meta({ id: "AuditEvent" });
+export type AuditEvent = z.infer<typeof auditEventSchema>;
+
+export const authStateSchema = z.object({
+  setupRequired: z.boolean(),
+  user: z.object({ name: z.string() }).nullable(),
+  version: z.string(),
+});
+export type AuthState = z.infer<typeof authStateSchema>;
+
+export const credentialsSchema = z.object({
+  username: z.string().trim().min(1).max(64),
+  password: z.string().min(1).max(1024),
+  /** "cli" returns a token in the body instead of setting a cookie. */
+  client: z.enum(["web", "cli"]).optional(),
+  label: z.string().max(100).optional(),
+});
+
+export const setupSchema = z.object({
+  setupCode: z.string().min(1).max(100),
+  username: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._-]{1,64}$/, "Use letters, digits, dots, dashes or underscores"),
+  password: z.string().min(12, "Use at least 12 characters").max(1024),
+});
+
+export const loginResultSchema = z.object({
+  user: z.object({ name: z.string() }),
+  token: z.string().optional(),
+});
+
+export const hostInfoSchema = z.object({
+  name: z.string(),
+  cpus: z.number(),
+  memoryGb: z.number(),
+  platform: z.string(),
+  arch: z.string(),
+  kvm: z.boolean(),
+});
+export type HostInfo = z.infer<typeof hostInfoSchema>;
+
+export const metaSchema = z.object({
+  version: z.string(),
+  role: z.enum(["server", "ui"]),
+  host: hostInfoSchema,
+});
+export type Meta = z.infer<typeof metaSchema>;
+
+export const apiErrorSchema = z
+  .object({
+    error: z.object({ code: z.string(), message: z.string() }),
+  })
+  .meta({ id: "ApiError" });
+export type ApiError = z.infer<typeof apiErrorSchema>;

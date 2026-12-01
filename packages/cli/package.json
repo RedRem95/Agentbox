@@ -1,0 +1,16 @@
+{
+  "name": "@agentbox/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "agentbox": "src/main.ts"
+  },
+  "scripts": {
+    "build": "bun build --compile --minify src/main.ts --outfile dist/agentbox",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentbox/shared": "workspace:*"
+  }
+}

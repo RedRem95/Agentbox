@@ -1,0 +1,266 @@
+import {
+  type Actor,
+  DEFAULT_BASE_BRANCH,
+  DEFAULT_BOX,
+  type Project,
+  type ProjectCreate,
+  type ProjectPatch,
+  type ProjectSource,
+  RESERVED_PROJECT_IDS,
+  type Repo,
+  type RepoInput,
+  type RepoPatch,
+  repoKey,
+  repoNameFromUrl,
+  slugify,
+} from "@agentbox/shared";
+import { and, asc, eq, max } from "drizzle-orm";
+import { record } from "./audit.ts";
+import type { Db } from "./db/index.ts";
+import { projects, repos } from "./db/schema.ts";
+import { badRequest, conflict, notFound } from "./errors.ts";
+
+type ProjectRow = typeof projects.$inferSelect;
+type RepoRow = typeof repos.$inferSelect;
+
+const nowIso = () => new Date().toISOString();
+
+function toRepo(r: RepoRow): Repo {
+  return {
+    id: r.id,
+    name: r.name,
+    url: r.url,
+    baseBranch: r.baseBranch,
+    setup: r.setup,
+    toolchains: r.toolchains,
+    inTasks: r.inTasks,
+  };
+}
+
+function toProject(p: ProjectRow, rs: RepoRow[]): Project {
+  return {
+    id: p.id,
+    name: p.name,
+    description: p.description,
+    box: { cpus: p.boxCpus, memoryGb: p.boxMemoryGb },
+    repos: rs.map(toRepo),
+    status: "stopped",
+    source: (p.source as ProjectSource | null) ?? null,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  };
+}
+
+/** Picks a free name: `name`, `name-2`, `name-3`, … */
+function freeName(base: string, taken: Set<string>, maxLen = 100): string {
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) {
+    const suffix = `-${i}`;
+    const candidate = `${base.slice(0, maxLen - suffix.length)}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+export class Projects {
+  constructor(private db: Db) {}
+
+  list(): Project[] {
+    const ps = this.db.select().from(projects).orderBy(asc(projects.name)).all();
+    const rs = this.db.select().from(repos).orderBy(asc(repos.position)).all();
+    return ps.map((p) =>
+      toProject(
+        p,
+        rs.filter((r) => r.projectId === p.id),
+      ),
+    );
+  }
+
+  get(id: string): Project {
+    const p = this.db.select().from(projects).where(eq(projects.id, id)).get();
+    if (!p) throw notFound(`Project "${id}"`);
+    const rs = this.db
+      .select()
+      .from(repos)
+      .where(eq(repos.projectId, id))
+      .orderBy(asc(repos.position))
+      .all();
+    return toProject(p, rs);
+  }
+
+  private takenIds(): Set<string> {
+    const ids = new Set(
+      this.db
+        .select({ id: projects.id })
+        .from(projects)
+        .all()
+        .map((r) => r.id),
+    );
+    for (const r of RESERVED_PROJECT_IDS) ids.add(r);
+    return ids;
+  }
+
+  /** Suggests a free project ID for a name. */
+  suggestId(name: string): string {
+    return freeName(slugify(name), this.takenIds(), 40);
+  }
+
+  create(input: ProjectCreate, actor: Actor): Project {
+    const taken = this.takenIds();
+    let id: string;
+    if (input.id) {
+      if (taken.has(input.id)) throw conflict(`The project ID "${input.id}" is already taken`);
+      id = input.id;
+    } else {
+      id = freeName(slugify(input.name), taken, 40);
+    }
+    const box = input.box ?? DEFAULT_BOX;
+    this.db.transaction((tx) => {
+      tx.insert(projects)
+        .values({
+          id,
+          name: input.name,
+          description: input.description ?? "",
+          boxCpus: box.cpus,
+          boxMemoryGb: box.memoryGb,
+          source: input.source ?? null,
+        })
+        .run();
+      const names = new Set<string>();
+      const keys = new Set<string>();
+      (input.repos ?? []).forEach((r, position) => {
+        const key = repoKey(r.url);
+        if (keys.has(key)) throw badRequest(`The repository ${r.url} is listed twice`);
+        keys.add(key);
+        const name = freeName(r.name ?? repoNameFromUrl(r.url), names);
+        names.add(name);
+        tx.insert(repos)
+          .values(this.repoValues(id, position, name, r))
+          .run();
+      });
+    });
+    record(this.db, actor, "project.create", id, {
+      name: input.name,
+      repos: (input.repos ?? []).map((r) => r.url),
+      ...(input.source ? { source: input.source.repo, commit: input.source.commit } : {}),
+    });
+    return this.get(id);
+  }
+
+  private repoValues(projectId: string, position: number, name: string, r: RepoInput) {
+    return {
+      projectId,
+      position,
+      name,
+      url: r.url,
+      baseBranch: r.baseBranch ?? DEFAULT_BASE_BRANCH,
+      setup: r.setup ?? null,
+      toolchains: r.toolchains ?? [],
+      inTasks: r.inTasks ?? true,
+    };
+  }
+
+  update(id: string, patch: ProjectPatch, actor: Actor): Project {
+    this.get(id);
+    this.db
+      .update(projects)
+      .set({
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.description !== undefined ? { description: patch.description } : {}),
+        ...(patch.box ? { boxCpus: patch.box.cpus, boxMemoryGb: patch.box.memoryGb } : {}),
+        updatedAt: nowIso(),
+      })
+      .where(eq(projects.id, id))
+      .run();
+    record(this.db, actor, "project.update", id, patch);
+    return this.get(id);
+  }
+
+  remove(id: string, actor: Actor): void {
+    this.get(id);
+    this.db.delete(projects).where(eq(projects.id, id)).run();
+    record(this.db, actor, "project.delete", id);
+  }
+
+  /** Copies the configuration, never data. */
+  clone(id: string, name: string, newId: string | undefined, actor: Actor): Project {
+    const p = this.get(id);
+    const copy = this.create(
+      {
+        ...(newId ? { id: newId } : {}),
+        name,
+        description: p.description,
+        box: p.box,
+        repos: p.repos.map(({ id: _id, ...r }) => r),
+        source: p.source,
+      },
+      actor,
+    );
+    record(this.db, actor, "project.clone", copy.id, { from: id });
+    return copy;
+  }
+
+  addRepo(projectId: string, input: RepoInput, actor: Actor): Project {
+    const p = this.get(projectId);
+    if (p.repos.some((r) => repoKey(r.url) === repoKey(input.url))) {
+      throw conflict("This repository is already part of the project");
+    }
+    const names = new Set(p.repos.map((r) => r.name));
+    if (input.name && names.has(input.name)) {
+      throw conflict(`A repository folder "${input.name}" already exists`);
+    }
+    const name = input.name ?? freeName(repoNameFromUrl(input.url), names);
+    const pos =
+      this.db
+        .select({ m: max(repos.position) })
+        .from(repos)
+        .where(eq(repos.projectId, projectId))
+        .get()?.m ?? -1;
+    this.db
+      .insert(repos)
+      .values(this.repoValues(projectId, pos + 1, name, input))
+      .run();
+    this.touch(projectId);
+    record(this.db, actor, "repo.add", projectId, { url: input.url, name });
+    return this.get(projectId);
+  }
+
+  updateRepo(projectId: string, repoId: number, patch: RepoPatch, actor: Actor): Project {
+    const p = this.get(projectId);
+    const repo = p.repos.find((r) => r.id === repoId);
+    if (!repo) throw notFound("Repository");
+    if (patch.name && patch.name !== repo.name && p.repos.some((r) => r.name === patch.name)) {
+      throw conflict(`A repository folder "${patch.name}" already exists`);
+    }
+    this.db
+      .update(repos)
+      .set({
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(patch.baseBranch !== undefined ? { baseBranch: patch.baseBranch } : {}),
+        ...(patch.setup !== undefined ? { setup: patch.setup || null } : {}),
+        ...(patch.toolchains !== undefined ? { toolchains: patch.toolchains } : {}),
+        ...(patch.inTasks !== undefined ? { inTasks: patch.inTasks } : {}),
+      })
+      .where(and(eq(repos.id, repoId), eq(repos.projectId, projectId)))
+      .run();
+    this.touch(projectId);
+    record(this.db, actor, "repo.update", projectId, { repo: repo.name, ...patch });
+    return this.get(projectId);
+  }
+
+  removeRepo(projectId: string, repoId: number, actor: Actor): Project {
+    const p = this.get(projectId);
+    const repo = p.repos.find((r) => r.id === repoId);
+    if (!repo) throw notFound("Repository");
+    this.db
+      .delete(repos)
+      .where(and(eq(repos.id, repoId), eq(repos.projectId, projectId)))
+      .run();
+    this.touch(projectId);
+    record(this.db, actor, "repo.remove", projectId, { repo: repo.name, url: repo.url });
+    return this.get(projectId);
+  }
+
+  private touch(id: string): void {
+    this.db.update(projects).set({ updatedAt: nowIso() }).where(eq(projects.id, id)).run();
+  }
+}

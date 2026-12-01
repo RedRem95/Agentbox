@@ -13,6 +13,8 @@ and an MCP server.
 
 The only thing you need on the host is **Docker**.
 
+![The agentbox web UI: projects](docs/screenshots/projects-list-dark-desktop.png)
+
 > **Web UI first.** The web UI is what agentbox is for; the CLI is a companion for scripting,
 > bootstrapping and the odd terminal session. When the CLI stands in the way of a feature, the CLI
 > gives way. See [docs/PRINCIPLES.md](docs/PRINCIPLES.md) and, for what comes next,
@@ -21,9 +23,9 @@ The only thing you need on the host is **Docker**.
 > **Docs:** [principles](docs/PRINCIPLES.md) · [concepts](docs/CONCEPTS.md) ·
 > [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/ROADMAP.md) · [brand and themes](docs/BRAND.md)
 >
-> **Status:** the web UI is being built. Until it ships, you drive agentbox with the CLI described
-> below. Everything the CLI writes is the same YAML the web UI will manage, so nothing you set up
-> now is lost.
+> **Status:** the web UI is being built (see [the roadmap](docs/ROADMAP.md)). Its server already
+> manages projects – including the [quickstart from a repository's `.agentbox.yaml`](docs/CONCEPTS.md#quickstart-from-a-repository-agentboxyaml) –
+> but does not start boxes yet. Until it does, you drive agentbox with the MVP CLI described below.
 
 Under the hood each box looks like this:
 
@@ -251,12 +253,29 @@ git clone https://github.com/RedRem95/Agentbox && cd Agentbox
 cd cli && uv run --with pytest pytest
 ```
 
+The real implementation (server, web UI, CLI) is TypeScript on [Bun](https://bun.sh):
+
+```bash
+bun install
+bun run --cwd packages/ui build   # the web UI, served by the server
+AGENTBOX_ADMIN_PASSWORD=change-me-please bun packages/server/src/main.ts server
+# → http://localhost:8420, sign in as admin
+
+bun run --cwd packages/ui dev     # UI with hot reload on :5173, talks to the server on :8420
+bun run lint && bun run typecheck && bun test
+bun run screenshots               # regenerates docs/screenshots/
+docker build -f docker/agentbox.Dockerfile -t agentbox-control .   # roles: server | ui | cli
+```
+
 The repo layout:
 
-- `agentbox`: the host wrapper (bash)
-- `cli/`: the Python tool (`init`, `up`, compose generation, repo detection)
-- `image/`: what runs inside the box (entrypoint, adb watcher, desktop)
-- `Dockerfile`: one image for both the box and the tool
+- `packages/`: the real implementation – `server` (API, database; also the `ui` role), `ui` (web
+  UI), `cli`, `shared` (schemas and the project YAML format); see
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#stack)
+- `docker/agentbox.Dockerfile`: the control-plane image
+- `scripts/`: screenshots and demo data
+- MVP: `agentbox` (the host wrapper, bash), `cli/` (the Python tool), `image/` (what runs inside the
+  box) and `Dockerfile` (one image for both the box and the tool)
 
 ### Releasing
 

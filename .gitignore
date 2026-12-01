@@ -20,3 +20,7 @@ dist/
 .vscode/
 *.swp
 .DS_Store
+
+# bun / node
+node_modules/
+/data/

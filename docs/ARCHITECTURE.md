@@ -89,6 +89,17 @@ One language across server, UI, runner and CLI: **TypeScript on Bun**.
 | MCP / ACP | the official TypeScript SDKs |
 | Docker | the Docker Engine API over the socket (no Compose); terminals use its attach/exec streams |
 
+Code layout:
+
+| Path | What |
+|---|---|
+| `packages/shared` | API schemas (zod), the project YAML / `.agentbox.yaml` format, helpers used everywhere |
+| `packages/server` | roles `server` and `ui`: API, database (`drizzle/` holds the migrations), auth, quickstart |
+| `packages/ui` | the web UI (React); design tokens in `src/styles/tokens.css` |
+| `packages/cli` | the CLI, compiled to one file |
+| `docker/agentbox.Dockerfile` | the control-plane image |
+| `scripts/` | screenshots and demo data |
+
 Why: the UI needs TypeScript anyway, types are shared end to end, MCP and ACP have their official
 SDKs there, and the CLI compiles to one file. Bun-specific APIs are used only where they clearly
 pay off (SQLite, compile), so moving to Node stays cheap. Alternatives that were weighed: Node
