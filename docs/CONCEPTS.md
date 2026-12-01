@@ -1,0 +1,159 @@
+# Concepts
+
+What agentbox is made of, as the user sees it in the web UI. The target implementation follows
+this; [ARCHITECTURE.md](ARCHITECTURE.md) says how it is built.
+
+## The web UI
+
+Four areas, on desktop as a sidebar and on phones as a bottom tab bar:
+
+- **Projects:** the list (with `+` to create one) and, per project, the tabs Overview, Repositories,
+  Helpers, Agents, Instructions & files, Tasks and General. Everything about a project is edited in
+  place. Changes to a running box are saved at once and applied with "Recreate"; the project shows
+  what is pending.
+- **Sessions:** every agent session, grouped by project, sortable per group (recent / A–Z) and
+  filterable (all / needs you / working). A session opens as a classic chat (input at the bottom,
+  history scrolling above) or as its terminal.
+- **Monitor:** host (CPU, memory, disk, checks), containers (status, limits, restarts, leases, logs)
+  and agent processes (working, idle, needs you, stalled, error).
+- **Settings:** General (address, sign-in with passkeys, notifications, appearance, defaults for new
+  projects), Agents and Instructions & files (the defaults every project inherits), Plugins, API,
+  MCP, Tokens and Tasks.
+
+Editing happens in sheets that slide in from the right on desktop and up from the bottom on phones.
+
+## Projects and boxes
+
+A project is a set of repositories plus everything its agents need. Its **box** is one container
+with the repos side by side in `/src`, the toolchains detected from the repos, and the enabled
+agents. Home, `/src` and the agents' sessions survive restarts, image updates and recreation.
+Cloning a project copies its configuration, not its data.
+
+Each repository has a **base branch**: agents branch off it and open pull requests against it. The
+UI shows which branch the user's own checkout is on. A repository can be left out of task folders.
+
+## Helpers and helper plugins
+
+Helpers are containers next to the box: emulators, databases, browsers, mail catchers. Each comes
+from a **helper plugin**, a definition that wraps any container image and says what the agents get
+from it. A helper is either **exclusive** to one project (starts and stops with it) or **shared** by
+several (runs once; agents reserve it with leases).
+
+A plugin definition describes:
+
+- the container: image, command, environment, volumes, devices, default CPU and memory limits
+- requirements of the host (`kvm`, `gpu`) and whether it can be shared
+- **secrets** agentbox generates per instance (never written into plugin files or agent text)
+- **environment variables** set in the box for the agents (e.g. a connection string)
+- an **MCP server**: either a URL the helper serves itself, or a command agentbox runs in the box
+- **packages** to install in the box (e.g. a client tool)
+- **per-task** resources (e.g. one database per task) and whether its data is **synced** when a box
+  moves to another machine
+- whether agents may read its logs and restart it
+- the text the agents are told about it
+
+Example – a user adds MongoDB, which agentbox doesn't ship:
+
+```yaml
+name: mongodb
+description: MongoDB 8 for tests
+shareable: true
+defaults: { memory: 1g, cpus: 1 }
+secrets: { password: generate }
+service:
+  image: mongo:8
+  environment:
+    MONGO_INITDB_ROOT_USERNAME: agentbox
+    MONGO_INITDB_ROOT_PASSWORD: "{secret.password}"
+volumes: { data: /data/db }
+capabilities:
+  env:
+    MONGODB_URI: "mongodb://agentbox:{secret.password}@{host}:27017/?authSource=admin"
+  mcp:
+    name: mongodb
+    command: [npx, -y, mongodb-mcp-server@latest]
+    env: { MDB_MCP_CONNECTION_STRING: "{env.MONGODB_URI}" }
+  box_packages: [mongosh]
+  per_task: { database: "task_{task}" }
+  sync: true
+agent_info: >-
+  MongoDB at {host}:27017. The connection string is in $MONGODB_URI; the MCP server "mongodb" can
+  query it.
+```
+
+In the web UI: Settings › Plugins › New plugin › "From image" reads the image's ports and volumes
+and pre-fills the form (or write YAML, or import from a plugin source); then Project › Helpers ›
+Add helper. With the CLI: `agentbox plugin new mongodb --image mongo:8`, then
+`agentbox -p <project> helper add mongo --plugin mongodb`. Builtin plugins can be customised; the
+copy wins over the builtin one.
+
+## Agents
+
+Supported: Claude Code, Codex, opencode, Cline, Gemini CLI, Qwen Code. Settings holds the defaults
+(on/off, where an agent starts – `/src`, each repo, or both – and whether it resumes); a project
+can change any of them and reset to the default.
+
+- **Session names:** `<prefix><repo or root name><suffix>`. Agents resume the session with that
+  name after restarts.
+- **Control:** agentbox drives agents over ACP for the chat and mirrors them in herdr for the
+  terminal. Every enabled agent gets the `agentbox` MCP server (helpers and leases, logs and
+  restarts, `task_complete`, `ask_user`) plus the MCP servers of the project's helpers.
+- **Logins** are done once per agent and shared by all boxes.
+
+### Agent plugins
+
+Plugins for the agents themselves (Claude Code plugins, Codex plugins, opencode/Cline npm or Git
+plugins, Gemini and Qwen extensions) are listed per agent – as defaults in Settings, added or
+turned off per project. agentbox installs, updates and removes them when a box starts and only
+touches what it installed itself. Plugins come only from **plugin sources** (marketplaces) that are
+explicitly allowed; versions can be pinned. A Claude-marketplace plugin can be added for Codex and
+Qwen in one step where they can read it. Install status (installed, after recreate, failed) is
+shown per plugin.
+
+## Instructions and files
+
+Agents read three layers, later ones winning: the generated agentbox skill (layout, repos, helpers
+and leases, toolchains, session names), global instructions, project instructions. They land in
+`CLAUDE.md`, `AGENTS.md` and `GEMINI.md` inside a managed block. Static files are placed into the
+box on every start; secrets are mounted read-only.
+
+## Questions
+
+Agents ask in two ways, both shown as question cards with options and a free-text answer:
+
+- **blocking** – the agent waits (e.g. Claude's questions via ACP elicitation)
+- **non-blocking** – the agent keeps working and gets the answer later as a new message (e.g.
+  Codex' asynchronous questions)
+
+`ask_user` in the agentbox MCP server gives every agent both. An agent can mark a question as
+**needs a human**. Every answer records who gave it – the user in the web UI or an external agent
+with its token name.
+
+## Tasks
+
+A task is a prompt for one agent in one project, from the UI, the API or MCP.
+
+- The box is started if needed. The task gets its own session (`task-<id>`) and its own folder
+  `/src/.tasks/<id>` with worktrees of all repos marked "in tasks", fresh from `origin/<base
+  branch>`, on a branch `task/<id>`. The user's checkout is never touched.
+- Each task gets its own port range (`AGENTBOX_PORT_BASE`) and, where a helper offers it, its own
+  database.
+- A task ends when the agent calls `task_complete` and agentbox has verified the result itself
+  (e.g. the pull request exists). A turn that ends without a result gets one follow-up; after that
+  the task is **stalled** and the user is notified. Questions wait for a configurable time; there is
+  a hard runtime limit.
+- The box is stopped afterwards only if the task started it and nobody else was active in it.
+- Tasks run with a fixed permission profile: allowed (tests, builds, commits, pushing `task/*`,
+  opening PRs), always asking (restarting helpers, installing packages, unusual network access),
+  never (pushing the base branch, force push, files outside the task folder, merging).
+- States: working, needs you, stalled, done, cancelled. Worktrees are kept until the PR is merged.
+- Alternative per project: tasks in a throwaway box instead of a worktree.
+
+## External agents and tokens
+
+Other agents (a personal assistant, CI, a dashboard) use the REST API or the MCP server with an API
+token. A token's rights are fixed when it is created: what it may do (read, start and stop projects,
+create tasks, write into sessions) and what it may answer (nothing, only offered options, anything).
+A project can narrow a token's answer rights, never widen them. agentbox enforces this itself and
+marks every answer and action with the token's name. Events (question asked, task stalled or done,
+agent crashed) can be pushed to webhooks.

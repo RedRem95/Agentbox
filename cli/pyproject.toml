@@ -1,7 +1,7 @@
 [project]
 name = "agentbox"
 dynamic = ["version"]   # single source: __version__ in agentbox_cli/__init__.py
-description = "Disposable dev boxes for coding agents: repos, toolchains, herdr and Android emulators from one YAML"
+description = "Companion CLI for agentbox, the web-UI-first home for coding agents: repos, toolchains, helpers and Android emulators in disposable boxes"
 requires-python = ">=3.11"
 dependencies = ["ruamel.yaml>=0.17"]
 

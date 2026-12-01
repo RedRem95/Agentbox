@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed
+
+- **Direction: agentbox is web UI first.** The web UI (in development) is the main way to use
+  agentbox; the CLI becomes a companion and gives way where it would limit a feature. What exists
+  today is the MVP / feasibility test; the real implementation does not need to stay compatible.
+- **Docs for the real implementation:** [principles](docs/PRINCIPLES.md),
+  [concepts](docs/CONCEPTS.md), [architecture](docs/ARCHITECTURE.md) (server, ui, runner and cli
+  roles; database as source of truth; runners on other machines), [roadmap](docs/ROADMAP.md) and
+  [brand and themes](docs/BRAND.md). Contributor docs (AGENTS.md, CLAUDE.md, PR template) follow
+  them.
+
 ### Added
 
 - **Many projects in one folder:** keep one YAML per project next to the wrapper and pick one with

@@ -1,17 +1,31 @@
 # agentbox
 
-A disposable dev machine for coding agents, described in one YAML file.
+Dev boxes for coding agents, run from your browser.
 
-You list the repos you want to work on. agentbox clones them side by side, installs the
-toolchains they need, starts your agents (Claude Code, Codex, opencode, …) inside a
-[herdr](https://herdr.dev) server and lets you attach from anywhere over SSH. Sessions, logins and
-the agents' conversation history survive restarts and image updates, so you can tear the box
-down and pick up exactly where you left off.
-
-If you build Android apps, it can also run phone and tablet emulators next to the box. For GUI
-work there's an optional desktop you can reach with RustDesk.
+agentbox is a **web app** for running coding agents (Claude Code, Codex, opencode, Cline, Gemini
+CLI, Qwen Code) in their own boxes. You describe a project in the web UI – its repos, the
+toolchains it needs, helper containers like Android emulators or databases, which agents run where –
+start it with one click, and then follow the agents, answer their questions, open their terminals
+and watch every container from any device, desktop or phone. Sessions, logins and the agents'
+conversation history survive restarts and image updates, so you can tear a box down and pick up
+exactly where you left off. Other agents and assistants can drive agentbox too, through a REST API
+and an MCP server.
 
 The only thing you need on the host is **Docker**.
+
+> **Web UI first.** The web UI is what agentbox is for; the CLI is a companion for scripting,
+> bootstrapping and the odd terminal session. When the CLI stands in the way of a feature, the CLI
+> gives way. See [docs/PRINCIPLES.md](docs/PRINCIPLES.md) and, for what comes next,
+> [docs/ROADMAP.md](docs/ROADMAP.md).
+>
+> **Docs:** [principles](docs/PRINCIPLES.md) · [concepts](docs/CONCEPTS.md) ·
+> [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/ROADMAP.md) · [brand and themes](docs/BRAND.md)
+>
+> **Status:** the web UI is being built. Until it ships, you drive agentbox with the CLI described
+> below. Everything the CLI writes is the same YAML the web UI will manage, so nothing you set up
+> now is lost.
+
+Under the hood each box looks like this:
 
 ```text
  you ── ssh :2222 (herdr --remote) ──┐
@@ -28,7 +42,7 @@ The only thing you need on the host is **Docker**.
  └────────────────────────────────────────────────────────────┘
 ```
 
-## Getting started
+## Getting started (CLI, until the web UI ships)
 
 Grab the wrapper script and let it ask you a few questions:
 
@@ -225,6 +239,10 @@ The password is asked for on the first `up`.
 - The image is built for `linux/amd64`.
 
 ## Development
+
+agentbox is built web UI first: design every feature for the web UI (desktop and phone), then
+offer what fits in the CLI. Read [docs/PRINCIPLES.md](docs/PRINCIPLES.md) before you start;
+[AGENTS.md](AGENTS.md) has the same rules for coding agents working on this repo.
 
 ```bash
 git clone https://github.com/RedRem95/Agentbox && cd Agentbox

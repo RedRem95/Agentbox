@@ -325,7 +325,8 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("-c", "--config", default=argparse.SUPPRESS, help="Config-Datei")
     common.add_argument("-p", "--project", default=argparse.SUPPRESS, help="Projekt aus diesem Ordner")
     p = argparse.ArgumentParser(prog="agentbox", parents=[top],
-                                description="Agent-Boxen mit herdr, Repos, Toolchains und Android-Emulatoren.")
+                                description="Begleit-CLI für agentbox: Boxen mit herdr, Repos, Toolchains und "
+                                "Android-Emulatoren. Der Hauptweg ist die Web-UI.")
     p.add_argument("--version", action="version", version=f"agentbox {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="BEFEHL")
 

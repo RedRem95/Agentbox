@@ -1,0 +1,39 @@
+# Roadmap
+
+What exists today (the CLI, the box image, helper plugins, named sessions, the agentbox MCP server)
+is the **MVP / feasibility test**. The real implementation starts from the principles in
+[PRINCIPLES.md](PRINCIPLES.md) and does not need to stay compatible with MVP configs or boxes.
+
+## Planned: multi-system
+
+One agentbox **server**, plus **runners** on other machines that connect to it and offer their
+machine for running boxes and helpers. Details in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+- The server decides where a box runs; the UI, the API and the CLI only ever talk to it.
+- Runners connect out to the server (works behind NAT, no inbound ports needed) and only talk to
+  the Docker daemon on their own machine.
+- agentbox moves what a box needs to resume – agent sessions and history, logins, the repos with
+  uncommitted work, helper data – to the machine where the box starts next.
+- The server always keeps a copy of what is small and irreplaceable (sessions, history, logins,
+  unpushed work); caches are rebuilt; helper data is up to the plugin.
+- Open: shared helpers across machines; placement rules (KVM, GPU, CPU, memory).
+
+## Planned: distribution
+
+- One image with four roles: `server` (with or without the web UI), `ui` (web UI only, several per
+  server), `runner`, `cli`. The box the agents work in is its own image (`agentbox-box`).
+- A single-file CLI (`agentbox`) that talks to the server through its REST API. There is no mode
+  without a server.
+
+## Planned: look and feel
+
+A cyberpunk-inspired web UI with the new logo and four accents (Signal, Neon, Acid, Ultraviolet),
+each in a light and a dark theme – see [BRAND.md](BRAND.md). The role names stay plain (server,
+ui, runner, cli); the style lives in the UI.
+
+## Prototype
+
+A clickable prototype of the web UI covers projects with all their tabs, sessions with chat,
+question cards and terminal, tasks, monitor, settings, tokens, agent and helper plugins, and the
+themes. It is the reference for [CONCEPTS.md](CONCEPTS.md); polish (borders, corner details, motion)
+is left for the real implementation.
