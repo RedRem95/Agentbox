@@ -34,6 +34,8 @@ export interface DaemonOptions {
   agentCommand?: (s: LinkSession) => string[];
   /** Demo and tests: don't install, register or write anything outside the paths. */
   dryRun?: boolean;
+  /** Fake agents: configure everything, but install no agents or browser. */
+  skipInstalls?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -169,6 +171,7 @@ export class Daemon {
     } catch (e) {
       this.log(`applying the configuration failed: ${(e as Error).message}`);
     }
+    if (this.opts.skipInstalls) return;
     // Installs take a while; one at a time, in the background.
     this.setupRunning = this.setupRunning.then(async () => {
       try {

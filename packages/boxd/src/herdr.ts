@@ -21,10 +21,12 @@ async function herdr(args: string[]): Promise<HerdrResult> {
     new Response(p.stdout).text(),
     new Response(p.stderr).text(),
   ]);
-  await p.exited;
+  const code = await p.exited;
   try {
     return JSON.parse(out) as HerdrResult;
   } catch {
+    // Some commands (send-text, send-keys) print nothing on success.
+    if (code === 0) return { result: {} };
     return { error: { code: "output", message: (err || out).trim() || "herdr failed" } };
   }
 }
@@ -90,12 +92,17 @@ export class Terminals {
         ]),
       );
       tab = r.tab as Tab;
+      this.remember(s, tab);
       const pane = (r.root_pane as { pane_id: string }).pane_id;
       const id = acpSessionId ?? s.acpSessionId;
       const cmd = id && s.tuiResume ? s.tuiResume.map((a) => a.replace("{id}", id)) : s.tui;
       check(await herdr(["pane", "send-text", pane, cmd.map(shellQuote).join(" ")]));
       check(await herdr(["pane", "send-keys", pane, "Enter"]));
     }
+    this.remember(s, tab);
+  }
+
+  private remember(s: LinkSession, tab: Tab): void {
     mkdirSync(join(this.runDir, "sessions"), { recursive: true });
     writeFileSync(this.file(s.id), JSON.stringify({ tab: tab.tab_id, name: s.name }));
   }

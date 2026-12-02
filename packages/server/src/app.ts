@@ -61,6 +61,8 @@ export interface AppOptions {
   secretKey?: Buffer;
   /** The runner. Without docker, projects can be configured but boxes don't start. */
   runner?: Partial<BoxOptions>;
+  /** Extra environment for every box (tests: AGENTBOX_FAKE_AGENTS=1). */
+  boxEnv?: Record<string, string>;
   /** What this host offers to helper plugins; default: looked up. */
   host?: { kvm: boolean; gpu: boolean };
 }
@@ -158,7 +160,7 @@ export function createApp(opts: AppOptions) {
   };
   // What a box needs from the agent side: API keys, project secrets, the desktop.
   boxes.extras = (p) => {
-    const env: Record<string, string> = { ...agents.keyEnv() };
+    const env: Record<string, string> = { ...opts.boxEnv, ...agents.keyEnv() };
     const secretEnv: Record<string, string> = {};
     for (const sec of p.secrets) {
       const v = sec.env ? vault.get(projectSecretScope(p.id), sec.name) : null;

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # End to end with real containers: a server with the built-in runner starts a box from the given
-# image with a public repository and a Postgres helper, then checks the box from the inside.
+# image with a public repository and a Postgres helper, then checks the box from the inside, and
+# runs an agent session through agentboxd (with the fake agent, so no login is needed).
 #   scripts/box-e2e.sh agentbox-box:dev
 # Needs Docker, Bun, curl and jq. Everything it creates is named "abe2e-*" and removed at the end.
 set -euo pipefail
@@ -22,7 +23,7 @@ cleanup() {
 trap cleanup EXIT
 
 AGENTBOX_PORT=$PORT AGENTBOX_ADMIN_PASSWORD=e2e-password-123 AGENTBOX_BOX_IMAGE=$IMAGE \
-  AGENTBOX_NAME_PREFIX=abe2e AGENTBOX_SSH_PORTS=2390-2399 \
+  AGENTBOX_NAME_PREFIX=abe2e AGENTBOX_SSH_PORTS=2390-2399 AGENTBOX_BOX_ENV=AGENTBOX_FAKE_AGENTS=1 \
   bun "$ROOT/packages/server/src/main.ts" server --data "$DATA" --no-ui > "$DATA/server.log" 2>&1 &
 SERVER_PID=$!
 for _ in $(seq 1 30); do curl -fsS "$B/api/v1/health" >/dev/null 2>&1 && break; sleep 1; done
@@ -59,6 +60,56 @@ docker exec -u dev abe2e-e2e bash -lc '
   agentbox-box release db | grep -q released
 '
 echo "box checks passed"
+
+# ---- agents: the box's daemon links up, a session runs over ACP, a permission becomes a question
+wait_for() {  # <jq filter on the response> <path>
+  local out=""
+  for _ in $(seq 1 60); do
+    out=$(api GET "$2")
+    [[ "$(jq -r "$1" <<<"$out")" == true ]] && { echo "$out"; return 0; }
+    sleep 1
+  done
+  echo "timed out waiting for $1 on $2: $out" >&2
+  tail -30 "$DATA/server.log" >&2
+  docker exec abe2e-e2e tail -30 /run/agentbox/agentboxd.log >&2 || true
+  return 1
+}
+SID=$(wait_for 'any(.[]; .name == "e2e")' "/api/v1/sessions?project=e2e" | jq -r '.[] | select(.name == "e2e") | .id')
+api POST "/api/v1/sessions/$SID/prompt" '{"text":"Install libvips"}' >/dev/null
+QID=$(wait_for 'any(.[]; .kind == "permission")' "/api/v1/questions?state=open" | jq -r '.[0].id')
+api POST "/api/v1/questions/$QID/answer" '{"option":"allow"}' >/dev/null
+wait_for '.state == "idle" and (.lastText | test("Done"))' "/api/v1/sessions/$SID" >/dev/null
+echo "agent session passed"
+
+docker exec -u dev abe2e-e2e bash -lc '
+  set -e
+  grep -q "agentbox:begin" ~/.claude/CLAUDE.md
+  grep -q "E2E" ~/.claude/CLAUDE.md
+  jq -e ".mcpServers.agentbox.command == \"agentboxd\"" ~/.claude.json >/dev/null
+  printf "%s\n" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"e2e\",\"version\":\"1\"}}}" \
+    "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}" \
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}" \
+    | timeout 10 agentboxd mcp | grep -q ask_user
+'
+# The terminal: the session moves into a herdr tab and back.
+api POST "/api/v1/sessions/$SID/mode" '{"mode":"terminal"}' >/dev/null
+for _ in $(seq 1 20); do
+  docker exec -u dev abe2e-e2e herdr tab list | grep -q '"label":"e2e"' && break
+  sleep 1
+done
+docker exec -u dev abe2e-e2e herdr tab list | grep -q '"label":"e2e"'
+api POST "/api/v1/sessions/$SID/mode" '{"mode":"chat"}' >/dev/null
+for _ in $(seq 1 20); do
+  docker exec -u dev abe2e-e2e herdr tab list | grep -q '"label":"e2e"' || break
+  sleep 1
+done
+if docker exec -u dev abe2e-e2e herdr tab list | grep -q '"label":"e2e"'; then
+  echo "the session's terminal tab is still open"
+  docker exec abe2e-e2e tail -20 /run/agentbox/agentboxd.log
+  docker exec abe2e-e2e ls -la /run/agentbox /run/agentbox/sessions
+  exit 1
+fi
+echo "agent checks passed"
 
 api POST /api/v1/projects/e2e/box/stop >/dev/null
 api DELETE /api/v1/projects/e2e >/dev/null

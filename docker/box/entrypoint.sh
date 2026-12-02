@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agentbox box entrypoint: settings from AGENTBOX_SPEC -> SSH -> packages and toolchains ->
-# repositories -> herdr -> ready -> sshd in the foreground.
+# repositories -> desktop -> herdr -> agentboxd -> ready -> sshd in the foreground.
 # Everything is idempotent: a restart or recreate only does what is missing.
 set -euo pipefail
 
@@ -24,7 +24,8 @@ as_dev() { runuser -u "$DEV" -- env HOME="$DEV_HOME" USER="$DEV" LOGNAME="$DEV" 
 log "project $(spec '.project.name // "?"') ($(spec '.project.id // "?"'))"
 
 # ---------------------------------------------------------------- user and volumes
-for d in "$DEV_HOME" "$TOOLS" /src; do
+mkdir -p /persist/logins
+for d in "$DEV_HOME" "$TOOLS" /src /persist/logins /run/agentbox; do
   [[ "$(stat -c %U "$d")" == "$DEV" ]] || chown "$DEV:$DEV" "$d"
 done
 chown "$DEV:$DEV" "$DONE"
@@ -36,7 +37,7 @@ echo "$DEV ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev && chmod 440 /etc/sudoer
   while IFS= read -r -d '' kv; do
     name=${kv%%=*}
     case "$name" in
-      AGENTBOX_SPEC|HOME|PATH|HOSTNAME|PWD|SHLVL|TERM|_|LANG|LC_ALL|DEBIAN_FRONTEND) continue ;;
+      AGENTBOX_SPEC|RUSTDESK_PASSWORD|HOME|PATH|HOSTNAME|PWD|SHLVL|TERM|_|LANG|LC_ALL|DEBIAN_FRONTEND) continue ;;
     esac
     [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     printf 'export %s=%q\n' "$name" "${kv#*=}"
@@ -230,10 +231,76 @@ fi
 # What agents are told about the helpers (picked up by the agents from milestone 3 on).
 spec -r '.helpers // [] | .[] | "- \(.name) (\(.plugin)\(if .shared then ", shared" else "" end)): \(.info)"' > /etc/agentbox/helpers.md
 
+# ---------------------------------------------------------------- desktop
+toml_str() { local x=${1//\\/\\\\}; x=${x//\"/\\\"}; printf '"%s"' "$x"; }
+
+install_rustdesk() {
+  command -v rustdesk >/dev/null && return 0
+  local ver arch deb
+  ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/rustdesk/rustdesk/releases/latest)
+  ver=${ver##*/}
+  case "$(dpkg --print-architecture)" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; esac
+  deb="$TOOLS/cache/rustdesk-$ver-$arch.deb"
+  as_dev mkdir -p "$TOOLS/cache"
+  if [[ ! -s "$deb" ]]; then
+    log "RustDesk $ver"
+    if ! as_dev curl -fsSL --retry 4 --retry-all-errors -o "$deb.part" \
+      "https://github.com/rustdesk/rustdesk/releases/download/$ver/rustdesk-$ver-$arch.deb"; then
+      warn "downloading RustDesk failed"
+      return 1
+    fi
+    as_dev mv "$deb.part" "$deb"
+  fi
+  # No systemd in a container: a stub keeps the package scripts from failing.
+  if ! command -v systemctl >/dev/null; then printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/systemctl; chmod +x /usr/local/bin/systemctl; fi
+  if ((APT_UPDATED == 0)); then apt-get update -qq; APT_UPDATED=1; fi
+  apt-get install -y -qq --no-install-recommends "$deb" || { warn "installing RustDesk failed"; return 1; }
+}
+
+configure_rustdesk() {
+  local dir="$DEV_HOME/.config/rustdesk" pw=${RUSTDESK_PASSWORD:-}
+  [[ ${#pw} -ge 8 ]] || { warn "no RustDesk password; RustDesk stays off"; return 1; }
+  as_dev mkdir -p "$dir"
+  printf "rendezvous_server = ''\nnat_type = 1\nserial = 0\n\n[options]\nverification-method = 'use-permanent-password'\napprove-mode = 'password'\nenable-lan-discovery = 'N'\n" > "$dir/RustDesk2.toml"
+  # RustDesk.toml keeps the ID and keys (home volume: the ID stays); only the password is set here.
+  touch "$dir/RustDesk.toml"
+  grep -v '^password = ' "$dir/RustDesk.toml" > "$dir/RustDesk.toml.tmp" || true
+  { echo "password = $(toml_str "$pw")"; cat "$dir/RustDesk.toml.tmp"; } > "$dir/RustDesk.toml"
+  rm -f "$dir/RustDesk.toml.tmp"
+  chown -R "$DEV:$DEV" "$dir"; chmod 600 "$dir"/*.toml
+}
+
+if [[ "$(spec '.desktop.enabled // false')" == true ]]; then
+  RD_ON=0
+  [[ "$(spec '.desktop.rustdesk // false')" == true ]] && RD_ON=1
+  apt_install xvfb x11-utils x11-xserver-utils openbox tint2 xterm dbus-x11 x11vnc \
+              fonts-dejavu-core libfontconfig1 libice6 libsm6 xdg-utils \
+    || warn "installing the desktop failed"
+  if ((RD_ON)); then { install_rustdesk && configure_rustdesk; } || RD_ON=0; fi
+  mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+  log "desktop on DISPLAY=:0 (RustDesk: $RD_ON)"
+  runuser -u "$DEV" -- env HOME="$DEV_HOME" USER="$DEV" PATH="$PATH" \
+    agentbox-desktop "$(spec '.desktop.resolution // "1600x900"')" "$RD_ON" >> /run/agentbox/desktop.log 2>&1 &
+fi
+# The password stays with RustDesk, not with herdr or the agents.
+unset RUSTDESK_PASSWORD
+
 # ---------------------------------------------------------------- herdr
 as_dev mkdir -p "$DEV_HOME/.config/herdr"
 runuser -u "$DEV" -- env HOME="$DEV_HOME" USER="$DEV" PATH="$PATH" \
   bash -c 'cd /src && exec herdr server >> ~/.config/herdr/agentbox-server.out 2>&1' &
+
+# ---------------------------------------------------------------- agentboxd
+# The link to the server: agents, sessions, questions, the desktop view. Restarted if it stops.
+if [[ -n "${AGENTBOX_SERVER_URL:-}" && -n "${AGENTBOX_TOKEN:-}" ]]; then
+  ( while true; do
+      runuser -u "$DEV" -- env HOME="$DEV_HOME" USER="$DEV" PATH="$PATH" agentboxd daemon \
+        >> /run/agentbox/agentboxd.log 2>&1
+      sleep 3
+    done ) &
+else
+  warn "no connection to the server (AGENTBOX_SERVER_URL): agents are off"
+fi
 
 touch /run/agentbox/ready
 log "ready"

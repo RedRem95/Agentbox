@@ -35,7 +35,7 @@ switch (cmd) {
         logins: process.env.AGENTBOX_LOGINS ?? "/persist/logins",
         run: runDir,
       },
-      ...(fake ? { agentCommand: fakeAgentCommand } : {}),
+      ...(fake ? { agentCommand: fakeAgentCommand, skipInstalls: true } : {}),
       dryRun: process.env.AGENTBOX_DRY_RUN === "1",
     });
     daemon.start();

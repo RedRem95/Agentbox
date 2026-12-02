@@ -9,6 +9,7 @@ WORKDIR /src
 COPY package.json bun.lock tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/runner/package.json packages/runner/
+COPY packages/boxd/package.json packages/boxd/
 COPY packages/server/package.json packages/server/
 COPY packages/ui/package.json packages/ui/
 COPY packages/cli/package.json packages/cli/

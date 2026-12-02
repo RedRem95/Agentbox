@@ -46,6 +46,7 @@ Runner (boxes and helpers on this machine):
   AGENTBOX_CONTAINER_NAME   this server's container, when it runs in one (default: its hostname)
   AGENTBOX_KVM_GID          group of /dev/kvm on the host, if the server can't see the device
   AGENTBOX_NAME_PREFIX      prefix of container, network and volume names (default agentbox)
+  AGENTBOX_BOX_ENV          extra environment for every box, "NAME=value" separated by spaces
 `;
 
 function flag(args: string[], name: string): string | undefined {
@@ -65,7 +66,7 @@ function uiDir(): string | null {
   return existsSync(join(dir, "index.html")) ? dir : null;
 }
 
-function parseInsteadOf(value: string | undefined): [string, string][] {
+function parsePairs(value: string | undefined): [string, string][] {
   return (value ?? "")
     .split(/\s+/)
     .filter(Boolean)
@@ -125,9 +126,10 @@ async function server(args: string[]) {
     db,
     auth,
     uiDir: dir,
-    git: { insteadOf: parseInsteadOf(process.env.AGENTBOX_GIT_INSTEAD_OF) },
+    git: { insteadOf: parsePairs(process.env.AGENTBOX_GIT_INSTEAD_OF) },
     secretKey: Vault.keyFromFile(join(dataDir, "server.key")),
     runner: runnerOptions(port),
+    boxEnv: Object.fromEntries(parsePairs(process.env.AGENTBOX_BOX_ENV)),
     // The demo pretends to have KVM, so screenshots look the same on every machine.
     ...(process.env.AGENTBOX_RUNNER === "demo" ? { host: { kvm: true, gpu: false } } : {}),
   });
