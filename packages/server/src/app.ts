@@ -124,7 +124,7 @@ export function createApp(opts: AppOptions) {
   });
   const follows = new Follows(db, projects, helpers, git);
   // A box that just started: is there a newer .agentbox.yaml?
-  boxes.onStarted = (p) => void follows.check(p);
+  boxes.onStarted = (p) => void follows.check(p).catch(() => {});
 
   const app = new OpenAPIHono<Env>({
     defaultHook: (result, c) => {
