@@ -2,6 +2,7 @@ import {
   DEFAULT_BOX,
   type Draft,
   isRepoUrl,
+  MANUAL_SOURCE,
   type ProjectCreate,
   QUICKSTART_FILE,
   type RepoInput,
@@ -20,7 +21,7 @@ type Mode = "repo" | "yaml" | "empty";
 
 const EMPTY_DRAFT: Draft = {
   project: { name: "", description: "", box: DEFAULT_BOX, repos: [] },
-  source: null,
+  source: MANUAL_SOURCE,
   origin: "yaml",
   decisions: [],
   kept: [],
@@ -243,12 +244,13 @@ function DraftForm({
     }
   }
 
+  const src = draft.source;
   const from =
-    draft.origin === "file"
-      ? `${QUICKSTART_FILE} in ${repoNameFromUrl(draft.source?.repo ?? "")} @ ${shortCommit(draft.source?.commit)}`
-      : draft.origin === "detection"
-        ? `${repoNameFromUrl(draft.source?.repo ?? "")} @ ${shortCommit(draft.source?.commit)} · detected`
-        : null;
+    src.kind !== "repo"
+      ? null
+      : draft.origin === "file"
+        ? `${QUICKSTART_FILE} in ${repoNameFromUrl(src.repo)} @ ${shortCommit(src.commit)}`
+        : `${repoNameFromUrl(src.repo)} @ ${shortCommit(src.commit)} · detected`;
 
   return (
     <Sheet
@@ -448,9 +450,7 @@ function DraftForm({
         {draft.kept.length > 0 && (
           <div className="stack" style={{ gap: 8 }}>
             <span className="label">Also in the file</span>
-            <span className="small muted">
-              {draft.source ? "Not applied yet, saved with the project" : "Not applied yet"}
-            </span>
+            <span className="small muted">Not applied yet, saved with the project</span>
             <div className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
               {draft.kept.map((k) => (
                 <KeptRow key={k.section} section={k.section} items={k.items} />

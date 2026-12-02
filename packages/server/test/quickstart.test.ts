@@ -51,6 +51,7 @@ describe("quickstart from a repository", () => {
     expect(r.status).toBe(200);
     const d = r.data;
     expect(d.origin).toBe("file");
+    expect(d.source.kind).toBe("repo");
     expect(d.source.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(d.source.file).toContain("Tile server");
     expect(d.project).toMatchObject({
@@ -95,9 +96,10 @@ describe("quickstart from a repository", () => {
     });
     expect(created.status).toBe(201);
     expect(created.data.box).toEqual({ cpus: 8, memoryGb: 16 });
-    expect(created.data.source.commit).toBe(d.source.commit);
+    expect(created.data.source).toMatchObject({ kind: "repo", commit: d.source.commit });
     const audit = await s.call("GET", "/api/v1/audit?limit=1");
     expect(audit.data[0].detail).toMatchObject({
+      origin: "repo",
       source: "https://git.example/your-org/mosaicast-core.git",
       commit: d.source.commit,
     });

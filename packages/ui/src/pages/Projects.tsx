@@ -1,9 +1,26 @@
-import { formatMemoryLabel, type Project, toolchainLabel } from "@agentbox/shared";
+import {
+  formatMemoryLabel,
+  type Project,
+  type ProjectSource,
+  QUICKSTART_FILE,
+  toolchainLabel,
+} from "@agentbox/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../api.ts";
 import { ErrorAlert, Icon, Spinner, StatusPill, shortCommit } from "../components.tsx";
 import { NewProjectSheet } from "./NewProject.tsx";
+
+function SourceLabel({ source }: { source: ProjectSource }) {
+  if (source.kind === "repo") {
+    return (
+      <span className="mono small ellipsis" title={source.repo}>
+        {source.file ? QUICKSTART_FILE : "detection"} @ {shortCommit(source.commit)}
+      </span>
+    );
+  }
+  return <span>{source.kind === "yaml" ? "Imported YAML" : "By hand"}</span>;
+}
 
 function repoSummary(p: Project): string {
   const names = p.repos.map((r) => r.name);
@@ -61,14 +78,8 @@ function ProjectCard({ p }: { p: Project }) {
         <span>
           {p.box.cpus} CPUs · {formatMemoryLabel(p.box.memoryGb)}
         </span>
-        {p.source && (
-          <>
-            <span className="muted">From</span>
-            <span className="mono small ellipsis" title={p.source.repo}>
-              {p.source.file ? ".agentbox.yaml" : "detection"} @ {shortCommit(p.source.commit)}
-            </span>
-          </>
-        )}
+        <span className="muted">From</span>
+        <SourceLabel source={p.source} />
       </div>
       <div className="actions" style={{ marginTop: "auto" }}>
         <Link

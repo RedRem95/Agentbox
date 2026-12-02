@@ -2,6 +2,7 @@ import {
   type Actor,
   DEFAULT_BASE_BRANCH,
   DEFAULT_BOX,
+  MANUAL_SOURCE,
   type Project,
   type ProjectCreate,
   type ProjectPatch,
@@ -37,6 +38,13 @@ function toRepo(r: RepoRow): Repo {
   };
 }
 
+/** Reads the stored source; rows from before `kind` existed are repository quickstarts or manual. */
+export function readSource(raw: unknown): ProjectSource {
+  if (!raw || typeof raw !== "object") return MANUAL_SOURCE;
+  if ("kind" in raw) return raw as ProjectSource;
+  return { kind: "repo", ...(raw as Omit<Extract<ProjectSource, { kind: "repo" }>, "kind">) };
+}
+
 function toProject(p: ProjectRow, rs: RepoRow[]): Project {
   return {
     id: p.id,
@@ -45,7 +53,7 @@ function toProject(p: ProjectRow, rs: RepoRow[]): Project {
     box: { cpus: p.boxCpus, memoryGb: p.boxMemoryGb },
     repos: rs.map(toRepo),
     status: "stopped",
-    source: (p.source as ProjectSource | null) ?? null,
+    source: readSource(p.source),
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
   };
@@ -122,7 +130,7 @@ export class Projects {
           description: input.description ?? "",
           boxCpus: box.cpus,
           boxMemoryGb: box.memoryGb,
-          source: input.source ?? null,
+          source: input.source ?? MANUAL_SOURCE,
         })
         .run();
       const names = new Set<string>();
@@ -141,7 +149,10 @@ export class Projects {
     record(this.db, actor, "project.create", id, {
       name: input.name,
       repos: (input.repos ?? []).map((r) => r.url),
-      ...(input.source ? { source: input.source.repo, commit: input.source.commit } : {}),
+      origin: input.source?.kind ?? "manual",
+      ...(input.source?.kind === "repo"
+        ? { source: input.source.repo, commit: input.source.commit }
+        : {}),
     });
     return this.get(id);
   }

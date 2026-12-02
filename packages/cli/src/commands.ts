@@ -68,7 +68,11 @@ function describe(p: Project): string {
         (r.toolchains.length ? `\n    ${r.toolchains.map(toolchainLabel).join(", ")}` : ""),
     ),
   ];
-  if (p.source) lines.push(`from: ${p.source.repo} @ ${p.source.commit?.slice(0, 7) ?? "?"}`);
+  if (p.source.kind === "repo") {
+    lines.push(`from: ${p.source.repo} @ ${p.source.commit?.slice(0, 7) ?? "?"}`);
+  } else {
+    lines.push(`from: ${p.source.kind === "yaml" ? "imported YAML" : "made by hand"}`);
+  }
   return lines.join("\n");
 }
 

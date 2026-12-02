@@ -12,8 +12,8 @@ files from here, so a picture exists once and is updated once.
   that matters.
 - **Content:** the four demo projects below – no tokens, hostnames or personal data.
 - **Format:** PNG, no device frames, no annotations baked in (put arrows or notes in the PR text).
-- `bun run screenshots` (`scripts/screenshots.ts`) regenerates all of them with Playwright, using
-  a temporary server and the demo projects from `scripts/lib/demo.ts`. Add new views to that
+- `bun run screenshots` (`scripts/screenshots.ts`) builds the web UI and regenerates all of them
+  with Playwright, using a temporary server and the demo projects from `scripts/lib/demo.ts`. Add new views to that
   script. CPU and memory figures are those of the machine it runs on.
 
 ## Demo projects

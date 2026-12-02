@@ -60,8 +60,7 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium
-      - run: bun run --cwd packages/ui build
-      # Takes every screenshot against demo data and fails on browser errors
+      # Builds the UI, takes every screenshot against demo data and fails on browser errors
       - name: Screenshots
         run: bun run screenshots --out "$RUNNER_TEMP/screenshots"
       - uses: actions/upload-artifact@v4

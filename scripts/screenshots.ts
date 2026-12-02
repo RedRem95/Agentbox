@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Regenerates docs/screenshots/ (conventions in docs/screenshots/README.md): starts a server on a
- * temporary database with demo data, then takes the screenshots with Playwright.
+ * Regenerates docs/screenshots/ (conventions in docs/screenshots/README.md): builds the web UI,
+ * starts a server on a temporary database with demo data, then takes the screenshots with
+ * Playwright.
  *
  *   bun run screenshots                 # all, into docs/screenshots
  *   bun run screenshots --out /tmp/x    # somewhere else (CI uses this as a UI smoke test)
@@ -41,6 +42,12 @@ async function waitFor(url: string) {
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
+  // Always from the current source: a stale packages/ui/dist would give stale screenshots.
+  const build = Bun.spawnSync(["bun", "run", "--cwd", join(ROOT, "packages/ui"), "build"], {
+    stdout: "ignore",
+    stderr: "inherit",
+  });
+  if (build.exitCode !== 0) throw new Error("building the web UI failed");
   const git = serveRepos(DEMO_REPOS);
   const data = mkdtempSync(join(tmpdir(), "agentbox-shots-"));
   const port = 18000 + Math.floor(Math.random() * 1000);

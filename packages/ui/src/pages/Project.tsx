@@ -186,7 +186,11 @@ function Overview({ p }: { p: Project }) {
         {pending.length > 0 && (
           <section className="card">
             <div className="stack">
-              <h2 className="h2">Also in {QUICKSTART_FILE}</h2>
+              <h2 className="h2">
+                {p.source.kind === "repo"
+                  ? `Also in ${QUICKSTART_FILE}`
+                  : "Also in the imported file"}
+              </h2>
               <span className="small muted">Not applied yet</span>
             </div>
             <div className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
@@ -199,7 +203,7 @@ function Overview({ p }: { p: Project }) {
 
         <section className="card">
           <h2 className="h2">Origin</h2>
-          {p.source ? (
+          {p.source.kind === "repo" && (
             <>
               <div className="kv">
                 <span className="muted">Repository</span>
@@ -217,16 +221,28 @@ function Overview({ p }: { p: Project }) {
                 </button>
               )}
             </>
-          ) : (
-            <p className="muted">Created by hand or from YAML.</p>
           )}
+          {p.source.kind === "yaml" && (
+            <>
+              <div className="kv">
+                <span className="muted">Set up from</span>
+                <span>Imported YAML</span>
+                <span className="muted">Imported</span>
+                <span>{ago(p.source.readAt)}</span>
+              </div>
+              <button type="button" className="link" onClick={() => setShowFile(true)}>
+                Show imported file
+              </button>
+            </>
+          )}
+          {p.source.kind === "manual" && <p className="muted">Created by hand.</p>}
           <p className="small muted">
             Created {ago(p.createdAt)} · changed {ago(p.updatedAt)}
           </p>
         </section>
       </div>
 
-      {showFile && p.source?.file && (
+      {showFile && p.source.kind === "repo" && p.source.file && (
         <Sheet title={QUICKSTART_FILE} onClose={() => setShowFile(false)}>
           <p className="small muted">
             As read from <span className="mono">{p.source.repo}</span> at{" "}
@@ -235,14 +251,21 @@ function Overview({ p }: { p: Project }) {
           <pre className="pre">{p.source.file}</pre>
         </Sheet>
       )}
+      {showFile && p.source.kind === "yaml" && (
+        <Sheet title="Imported file" onClose={() => setShowFile(false)}>
+          <p className="small muted">As imported {ago(p.source.readAt)}.</p>
+          <pre className="pre">{p.source.file}</pre>
+        </Sheet>
+      )}
     </div>
   );
 }
 
 function pendingOf(p: Project): PendingSection[] {
-  if (!p.source?.file) return [];
+  const file = p.source.kind === "manual" ? null : p.source.file;
+  if (!file) return [];
   try {
-    return pendingSections(parseAgentboxFile(p.source.file).file);
+    return pendingSections(parseAgentboxFile(file).file);
   } catch {
     return [];
   }

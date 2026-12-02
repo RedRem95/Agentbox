@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readSource } from "../src/projects.ts";
 import { login, makeApp } from "./helpers.ts";
 
 describe("projects", () => {
@@ -20,6 +21,7 @@ describe("projects", () => {
     expect(created.data).toMatchObject({
       id: "mosaicast",
       status: "stopped",
+      source: { kind: "manual" },
       box: { cpus: 4, memoryGb: 8 },
       repos: [
         {
@@ -162,8 +164,29 @@ describe("projects", () => {
         },
       ],
     });
-    const created = await s.call("POST", "/api/v1/projects", draft.data.project);
+    expect(draft.data.source).toMatchObject({ kind: "yaml", file: exported.data });
+    const created = await s.call("POST", "/api/v1/projects", {
+      ...draft.data.project,
+      source: draft.data.source,
+    });
     expect(created.status).toBe(201);
+    expect(created.data.source).toMatchObject({ kind: "yaml", file: exported.data });
+    const audit = await s.call("GET", "/api/v1/audit?limit=1");
+    expect(audit.data[0].detail).toMatchObject({ origin: "yaml" });
+  });
+
+  test("projects stored before sources had a kind still read", () => {
+    expect(readSource(null)).toEqual({ kind: "manual" });
+    const old = {
+      repo: "https://x.example/a.git",
+      commit: "abc",
+      file: null,
+      readAt: "2026-01-01",
+    };
+    expect(readSource(old)).toEqual({ kind: "repo", ...old });
+    expect(readSource({ kind: "yaml", file: "version: 1\n", readAt: "2026-01-01" }).kind).toBe(
+      "yaml",
+    );
   });
 
   test("broken YAML gives a readable error", async () => {

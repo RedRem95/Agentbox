@@ -166,7 +166,13 @@ export function fileToDraft(
 export async function draftFromRepo(url: string, git: GitOptions): Promise<Draft> {
   const primary = await readRepo(url, git);
   const readAt = new Date().toISOString();
-  const source = { repo: url, commit: primary.commit, file: primary.fileText, readAt };
+  const source = {
+    kind: "repo" as const,
+    repo: url,
+    commit: primary.commit,
+    file: primary.fileText,
+    readAt,
+  };
   const notes = [...primary.warnings];
   if (primary.fileError) {
     notes.unshift(`${QUICKSTART_FILE} was ignored: ${primary.fileError}`);
@@ -228,5 +234,9 @@ export function draftFromYaml(text: string): Draft {
   if (topLevel.length) {
     notes.push(`Ignored without a repository: ${topLevel.join(", ")}.`);
   }
-  return { ...fileToDraft(file, { notes }), source: null, origin: "yaml" };
+  return {
+    ...fileToDraft(file, { notes }),
+    source: { kind: "yaml", file: text, readAt: new Date().toISOString() },
+    origin: "yaml",
+  };
 }

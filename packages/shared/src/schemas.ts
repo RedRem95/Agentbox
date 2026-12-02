@@ -61,16 +61,34 @@ export const boxSchema = z.object({
 });
 export type BoxResources = z.infer<typeof boxSchema>;
 
-export const projectSourceSchema = z.object({
-  /** Repository the project was created from. */
-  repo: z.string(),
-  /** Commit the file was read at. */
-  commit: z.string().nullable(),
-  /** `.agentbox.yaml` as read, or null when the project was set up by detection only. */
-  file: z.string().nullable(),
-  readAt: z.string(),
-});
+/** Largest `.agentbox.yaml` or export kept with a project. */
+export const MAX_FILE_CHARS = 200_000;
+
+/** How a project was created. */
+export const projectSourceSchema = z
+  .discriminatedUnion("kind", [
+    z.object({
+      /** Quickstart from a repository URL. */
+      kind: z.literal("repo"),
+      repo: z.string(),
+      /** Commit the file was read at. */
+      commit: z.string().nullable(),
+      /** `.agentbox.yaml` as read, or null when the project was set up by detection only. */
+      file: z.string().max(MAX_FILE_CHARS).nullable(),
+      readAt: z.string(),
+    }),
+    z.object({
+      /** Pasted or uploaded YAML: an export or an `.agentbox.yaml`. */
+      kind: z.literal("yaml"),
+      file: z.string().max(MAX_FILE_CHARS),
+      readAt: z.string(),
+    }),
+    /** An empty project, filled in by hand. */
+    z.object({ kind: z.literal("manual") }),
+  ])
+  .meta({ id: "ProjectSource" });
 export type ProjectSource = z.infer<typeof projectSourceSchema>;
+export const MANUAL_SOURCE: ProjectSource = { kind: "manual" };
 
 export const projectStatusSchema = z.enum(["stopped", "starting", "running", "stopping", "error"]);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
@@ -83,7 +101,7 @@ export const projectSchema = z
     box: boxSchema,
     repos: z.array(repoSchema),
     status: projectStatusSchema,
-    source: projectSourceSchema.nullable(),
+    source: projectSourceSchema,
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -96,7 +114,8 @@ export const projectCreateSchema = z.object({
   description: z.string().max(500).optional(),
   box: boxSchema.optional(),
   repos: z.array(repoInputSchema).max(30).optional(),
-  source: projectSourceSchema.nullable().optional(),
+  /** Defaults to `{ kind: "manual" }`. */
+  source: projectSourceSchema.optional(),
 });
 export type ProjectCreate = z.infer<typeof projectCreateSchema>;
 
@@ -125,7 +144,7 @@ export type Decision = z.infer<typeof decisionSchema>;
 export const draftSchema = z
   .object({
     project: projectCreateSchema,
-    source: projectSourceSchema.nullable(),
+    source: projectSourceSchema,
     /** How the draft came about. */
     origin: z.enum(["file", "detection", "yaml"]),
     decisions: z.array(decisionSchema),
@@ -138,7 +157,7 @@ export type Draft = z.infer<typeof draftSchema>;
 
 export const draftRequestSchema = z.union([
   z.object({ repoUrl: repoUrlSchema }),
-  z.object({ yaml: z.string().min(1).max(200_000) }),
+  z.object({ yaml: z.string().min(1).max(MAX_FILE_CHARS) }),
 ]);
 export type DraftRequest = z.infer<typeof draftRequestSchema>;
 
