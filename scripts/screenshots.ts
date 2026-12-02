@@ -246,6 +246,10 @@ async function main() {
       });
     };
     await shoot("settings-rustdesk", {}, rustdesk);
+    await shoot("settings-rustdesk-lan", {}, async (page) => {
+      await rustdesk(page);
+      await page.getByRole("button", { name: "LAN only" }).click();
+    });
     await shoot(
       "settings-plugins",
       {},
