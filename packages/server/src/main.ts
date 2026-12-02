@@ -43,6 +43,8 @@ Runner (boxes and helpers on this machine):
   AGENTBOX_BOX_IMAGE        box image (default ghcr.io/redrem95/agentbox-box:${VERSION})
   AGENTBOX_SSH_PORTS        host ports for SSH into boxes (default 2222-2299)
   AGENTBOX_SSH_BIND         address they bind to (default 0.0.0.0)
+  AGENTBOX_RUSTDESK_PORTS   host ports for direct RustDesk connections (default 21200-21299)
+  AGENTBOX_RUSTDESK_BIND    address they bind to (default: AGENTBOX_SSH_BIND)
   AGENTBOX_BOX_SERVER_URL   how boxes reach this server (default: worked out)
   AGENTBOX_CONTAINER_NAME   this server's container, when it runs in one (default: its hostname)
   AGENTBOX_KVM_GID          group of /dev/kvm on the host, if the server can't see the device
@@ -91,7 +93,12 @@ function runnerOptions(port: number): Partial<BoxOptions> {
   }
   const inContainer = existsSync("/.dockerenv");
   const self = inContainer ? (env.AGENTBOX_CONTAINER_NAME ?? hostname()) : null;
-  const [from, to] = (env.AGENTBOX_SSH_PORTS ?? "2222-2299").split("-").map(Number);
+  const range = (v: string | undefined, def: string, bind: string) => {
+    const [from, to] = (v ?? def).split("-").map(Number);
+    const [dFrom, dTo] = def.split("-").map(Number) as [number, number];
+    return { bind, from: from || dFrom, to: to || from || dTo };
+  };
+  const sshBind = env.AGENTBOX_SSH_BIND ?? "0.0.0.0";
   return {
     docker,
     demo: mode === "demo",
@@ -101,11 +108,12 @@ function runnerOptions(port: number): Partial<BoxOptions> {
       env.AGENTBOX_BOX_SERVER_URL ??
       (self ? `http://agentbox:${port}` : `http://host.docker.internal:${port}`),
     selfContainer: env.AGENTBOX_BOX_SERVER_URL ? null : self,
-    ssh: {
-      bind: env.AGENTBOX_SSH_BIND ?? "0.0.0.0",
-      from: from || 2222,
-      to: to || from || 2299,
-    },
+    ssh: range(env.AGENTBOX_SSH_PORTS, "2222-2299", sshBind),
+    rustdesk: range(
+      env.AGENTBOX_RUSTDESK_PORTS,
+      "21200-21299",
+      env.AGENTBOX_RUSTDESK_BIND ?? sshBind,
+    ),
   };
 }
 

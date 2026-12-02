@@ -42,6 +42,8 @@ export const projects = sqliteTable("projects", {
   source: text("source", { mode: "json" }),
   /** Host port for SSH into the box; assigned on first start. */
   sshPort: integer("ssh_port").unique(),
+  /** Host port for RustDesk's direct access, while it is on. */
+  rustdeskPort: integer("rustdesk_port").unique(),
   /** JSON: the `.agentbox.yaml` the project follows, and what was read last. */
   follow: text("follow", { mode: "json" }),
   /** JSON: changes against the agent defaults, per agent. */

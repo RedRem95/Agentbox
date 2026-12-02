@@ -20,6 +20,7 @@ import {
   projectToFile,
   repoInputSchema,
   repoPatchSchema,
+  rustdeskDirect,
   setupSchema,
   stringifyAgentboxFile,
 } from "@agentbox/shared";
@@ -46,7 +47,7 @@ import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
 import { draftFromRepo, draftFromYaml } from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
-import { agentRoutes, boxScope } from "./routes-agents.ts";
+import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
 import { Settings, Vault } from "./vault.ts";
@@ -124,6 +125,7 @@ export function createApp(opts: AppOptions) {
     serverUrl: null,
     selfContainer: null,
     ssh: { bind: "0.0.0.0", from: 2222, to: 2299 },
+    rustdesk: { bind: "0.0.0.0", from: 21200, to: 21299 },
     kvmGid: kvmGid(),
     hostName: hostInfo().name,
     ...opts.runner,
@@ -168,14 +170,29 @@ export function createApp(opts: AppOptions) {
     }
     Object.assign(env, secretEnv);
     if (p.desktop.enabled) env.DISPLAY = ":0";
-    if (p.desktop.enabled && p.desktop.rustdesk) {
-      env.RUSTDESK_PASSWORD = vault.getOrCreate(boxScope(p.id), "rustdesk");
-    }
-    const rustdesk = p.desktop.enabled && p.desktop.rustdesk ? agents.rustdeskServer() : null;
+    const rd = p.desktop.enabled && p.desktop.rustdesk ? agents.rustdesk() : null;
+    if (rd) env.RUSTDESK_PASSWORD = agents.rustdeskPassword(p.id);
+    const server = rd && {
+      mode: rd.mode,
+      direct: rustdeskDirect(rd),
+      ...(rd.mode === "own"
+        ? {
+            idServer: rd.idServer,
+            relayServer: rd.relayServer,
+            key: rd.key,
+            apiServer: rd.apiServer,
+          }
+        : {}),
+    };
     return {
       env,
-      spec: { desktop: rustdesk ? { ...p.desktop, server: rustdesk } : p.desktop },
-      areas: { keys: agents.keyEnv(), secrets: secretEnv, desktop: [p.desktop, rustdesk] },
+      spec: { desktop: server ? { ...p.desktop, server } : p.desktop },
+      areas: {
+        keys: agents.keyEnv(),
+        secrets: secretEnv,
+        desktop: [p.desktop, server, env.RUSTDESK_PASSWORD ?? null],
+      },
+      rustdeskDirect: Boolean(server?.direct),
     };
   };
   // A box that just started: is there a newer .agentbox.yaml?
@@ -653,7 +670,7 @@ export function createApp(opts: AppOptions) {
     hostKvm: () => opts.host?.kvm ?? hasKvm(),
   });
 
-  agentRoutes(app, { db, agents, projects, sessions, questions, links, push, hub, vault });
+  agentRoutes(app, { db, agents, projects, sessions, questions, links, push, hub, vault, boxes });
 
   // The box's daemon (agentboxd) dials in here with its box token.
   app.get(

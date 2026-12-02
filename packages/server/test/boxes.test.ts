@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { FakeDocker, LABEL } from "@agentbox/runner";
+import { eq } from "drizzle-orm";
+import { projects as projectsTable } from "../src/db/schema.ts";
 import { login, makeApp } from "./helpers.ts";
 
 async function setup(opts: { kvm?: boolean } = {}) {
@@ -19,6 +21,14 @@ async function setup(opts: { kvm?: boolean } = {}) {
 }
 
 describe("boxes", () => {
+  test("a port outside a moved range is given a new one from the range", async () => {
+    const { s, db, project } = await setup();
+    await project("Demo");
+    db.update(projectsTable).set({ sshPort: 2400 }).where(eq(projectsTable.id, "demo")).run();
+    const started = await s.call("POST", "/api/v1/projects/demo/box/start");
+    expect(started.data.sshPort).toBe(2222);
+  });
+
   test("start, status, pending changes, recreate, stop", async () => {
     const { s, docker, project } = await setup();
     await project("Demo");
@@ -288,6 +298,7 @@ describe("monitor, logs, leases and the box API", () => {
       "GPU",
       "Box image",
       "SSH ports",
+      "RustDesk ports",
     ]);
     const logs = await s.call("GET", "/api/v1/containers/agentbox-demo-db/logs?tail=2");
     expect(logs.data).toContain("ready to accept connections");

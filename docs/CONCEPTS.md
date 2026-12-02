@@ -226,9 +226,17 @@ shown per plugin.
 
 A project can turn on a desktop in its box (Xvfb and Openbox): GUI apps started in the box and the
 agents' browser show up there. The web UI shows it in the project's Desktop tab; RustDesk can be
-turned on as well for a native client; it uses RustDesk's public servers or your own (ID and
-relay server, key, API server), set once in Settings › General. Nothing is published: the web
-view goes through the box's link to the server.
+turned on as well for a native client. The web view publishes nothing: it goes through the box's
+link to the server.
+
+RustDesk is set up once for all boxes in Settings › General:
+
+- **Servers:** RustDesk's public servers, your own (ID and relay server, key, API server), or
+  **LAN only** without any server: the app connects straight to `host:port`, which also works
+  offline. With a server, direct connections in the LAN can be turned on as well. Each box then
+  gets a host port from `AGENTBOX_RUSTDESK_PORTS`.
+- **Password:** one generated per box, or one for all boxes. It is a permanent password: a client
+  that knows it connects without anyone confirming in the box.
 
 ## Instructions and files
 

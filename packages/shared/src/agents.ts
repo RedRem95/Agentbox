@@ -290,10 +290,18 @@ const hostPort = z
   .max(253)
   .regex(/^([A-Za-z0-9.-]+(:\d{1,5})?)?$/, "Use a host name or IP, optionally with :port");
 
-/** Settings › General: the RustDesk server every box with RustDesk uses. Empty: RustDesk's public servers. */
-export const rustdeskServerSchema = z
+/**
+ * Settings › General: how boxes with RustDesk are reached.
+ * public: RustDesk's public servers; own: your server (hbbs/hbbr); lan: no server at all, only
+ * direct connections to `host:port`.
+ */
+export const rustdeskModeSchema = z.enum(["public", "own", "lan"]);
+export type RustDeskMode = z.infer<typeof rustdeskModeSchema>;
+
+export const rustdeskSettingsSchema = z
   .object({
-    /** ID server (hbbs), `host` or `host:port`. */
+    mode: rustdeskModeSchema,
+    /** ID server (hbbs), `host` or `host:port`; used with mode "own". */
     idServer: hostPort,
     /** Relay server (hbbr); empty: derived from the ID server. */
     relayServer: hostPort,
@@ -307,27 +315,59 @@ export const rustdeskServerSchema = z
       .string()
       .max(300)
       .regex(/^(https?:\/\/\S+)?$/, "Use a URL like https://rustdesk.example.com"),
+    /** Also accept direct connections on a published port (always on with mode "lan"). */
+    direct: z.boolean(),
+    /** box: a generated password per box; shared: one password for all boxes. */
+    password: z.enum(["box", "shared"]),
   })
-  .meta({ id: "RustDeskServer" });
-export type RustDeskServer = z.infer<typeof rustdeskServerSchema>;
-export const DEFAULT_RUSTDESK_SERVER: RustDeskServer = {
+  .refine((r) => r.mode !== "own" || r.idServer.trim() !== "", {
+    message: "Enter the ID server",
+    path: ["idServer"],
+  })
+  .meta({ id: "RustDeskSettings" });
+export type RustDeskSettings = z.infer<typeof rustdeskSettingsSchema>;
+export const DEFAULT_RUSTDESK: RustDeskSettings = {
+  mode: "public",
   idServer: "",
   relayServer: "",
   key: "",
   apiServer: "",
+  direct: false,
+  password: "box",
 };
+/** Whether boxes accept direct connections on a published port. */
+export const rustdeskDirect = (r: RustDeskSettings) => r.mode === "lan" || r.direct;
 
-export const desktopInfoSchema = z.object({
-  enabled: z.boolean(),
-  running: z.boolean(),
-  rustdesk: z
-    .object({
-      id: z.string().nullable(),
-      /** The ID server the box uses; null: RustDesk's public servers. */
-      server: z.string().nullable(),
-    })
-    .nullable(),
-});
+export const rustdeskSettingsInfoSchema = rustdeskSettingsSchema
+  .safeExtend({
+    /** Whether the shared password was set (it is generated otherwise). */
+    sharedPasswordSet: z.boolean(),
+    /** Host ports for direct connections, e.g. "21200–21299 on 0.0.0.0". */
+    directPorts: z.string(),
+  })
+  .meta({ id: "RustDeskSettingsInfo" });
+export type RustDeskSettingsInfo = z.infer<typeof rustdeskSettingsInfoSchema>;
+
+export const desktopInfoSchema = z
+  .object({
+    enabled: z.boolean(),
+    running: z.boolean(),
+    rustdesk: z
+      .object({
+        mode: rustdeskModeSchema,
+        /** The box's RustDesk ID (not used with mode "lan"). */
+        id: z.string().nullable(),
+        /** The ID server with mode "own". */
+        server: z.string().nullable(),
+        /** Host port for direct connections, when they are on. */
+        port: z.number().int().nullable(),
+        /** The password is the one for all boxes. */
+        sharedPassword: z.boolean(),
+      })
+      .nullable(),
+  })
+  .meta({ id: "DesktopInfo" });
+export type DesktopInfo = z.infer<typeof desktopInfoSchema>;
 
 // ---------------------------------------------------------------- sessions
 

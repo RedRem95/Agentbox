@@ -40,6 +40,12 @@ import type { Leases } from "./leases.ts";
 import type { Projects } from "./projects.ts";
 import type { Settings, Vault } from "./vault.ts";
 
+export interface PortRange {
+  bind: string;
+  from: number;
+  to: number;
+}
+
 export interface BoxOptions {
   /** null: no runner (boxes can be configured, not started). */
   docker: DockerApi | null;
@@ -50,7 +56,9 @@ export interface BoxOptions {
   serverUrl: string | null;
   /** When the server runs in a container: join each project network as "agentbox". */
   selfContainer: string | null;
-  ssh: { bind: string; from: number; to: number };
+  ssh: PortRange;
+  /** Host ports for RustDesk's direct access. */
+  rustdesk: PortRange;
   kvmGid: number | null;
   hostName: string;
   intervalMs?: number;
@@ -75,7 +83,12 @@ export interface BoxExtras {
   env: Record<string, string>;
   spec: Record<string, unknown>;
   areas: Record<string, unknown>;
+  /** Publish RustDesk's direct-access port (21118 in the box). */
+  rustdeskDirect?: boolean;
 }
+
+/** RustDesk's direct-access port inside the box. */
+export const RUSTDESK_DIRECT_PORT = 21118;
 
 const hash = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 12);
@@ -353,6 +366,9 @@ export class Boxes {
       packages: [...new Set(info.flatMap((h) => h.packages))],
       sshKeys,
     };
+    const rdPort = extras.rustdeskDirect
+      ? this.allocatePort(projectId, "rustdeskPort", this.opts.rustdesk)
+      : null;
     const row = this.db.select().from(projectsTable).where(eq(projectsTable.id, projectId)).get();
     const box = boxSpec(names, this.serverId, {
       project: p.id,
@@ -369,6 +385,9 @@ export class Boxes {
           : {}),
       },
       ssh: row?.sshPort ? { port: row.sshPort, bind: this.opts.ssh.bind } : null,
+      ports: rdPort
+        ? [{ container: RUSTDESK_DIRECT_PORT, host: rdPort, hostIp: this.opts.rustdesk.bind }]
+        : [],
     });
     box.labels[AREAS_LABEL] = JSON.stringify(this.areas(p, runs, sshKeys, extras));
     // The areas label is part of the spec: recompute the hash with it.
@@ -426,26 +445,47 @@ export class Boxes {
 
   // ---- actions
 
-  private allocateSshPort(projectId: string): void {
+  /**
+   * The project's host port from a range: kept while it is in the range, otherwise (none yet, or
+   * the range moved) the first free one. null when the range is full.
+   */
+  private allocatePort(
+    projectId: string,
+    col: "sshPort" | "rustdeskPort",
+    range: PortRange,
+  ): number | null {
     const row = this.db.select().from(projectsTable).where(eq(projectsTable.id, projectId)).get();
-    if (!row || row.sshPort) return;
+    if (!row) return null;
+    const cur = row[col];
+    if (cur && cur >= range.from && cur <= range.to) return cur;
     const used = new Set(
       this.db
-        .select({ port: projectsTable.sshPort })
+        .select({ port: projectsTable[col] })
         .from(projectsTable)
         .all()
         .map((r) => r.port),
     );
-    for (let port = this.opts.ssh.from; port <= this.opts.ssh.to; port++) {
+    for (let port = range.from; port <= range.to; port++) {
       if (!used.has(port)) {
         this.db
           .update(projectsTable)
-          .set({ sshPort: port })
+          .set({ [col]: port })
           .where(eq(projectsTable.id, projectId))
           .run();
-        return;
+        return port;
       }
     }
+    return null;
+  }
+
+  rustdeskRange(): PortRange {
+    return this.opts.rustdesk;
+  }
+
+  /** The host port for RustDesk's direct access, while it is on for the project. */
+  rustdeskPort(projectId: string): number | null {
+    if (!this.extras(this.projects.get(projectId)).rustdeskDirect) return null;
+    return this.allocatePort(projectId, "rustdeskPort", this.opts.rustdesk);
   }
 
   async setDesired(
@@ -455,7 +495,7 @@ export class Boxes {
   ): Promise<BoxStatus> {
     this.projects.get(projectId);
     this.requireDocker();
-    if (desired === "running") this.allocateSshPort(projectId);
+    if (desired === "running") this.allocatePort(projectId, "sshPort", this.opts.ssh);
     this.db
       .update(projectsTable)
       .set({ desiredState: desired })
@@ -728,6 +768,11 @@ export class Boxes {
       {
         label: "SSH ports",
         detail: `${this.opts.ssh.from}–${this.opts.ssh.to} on ${this.opts.ssh.bind}`,
+        level: "ok",
+      },
+      {
+        label: "RustDesk ports",
+        detail: `${this.opts.rustdesk.from}–${this.opts.rustdesk.to} on ${this.opts.rustdesk.bind}`,
         level: "ok",
       },
     ];

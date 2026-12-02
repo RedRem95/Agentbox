@@ -1,9 +1,10 @@
-import type { Desktop, Project, RustDeskServer } from "@agentbox/shared";
+import type { Desktop, Project, RustDeskMode, RustDeskSettings } from "@agentbox/shared";
 import RFB from "@novnc/novnc";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Switch, useToast } from "../components.tsx";
+import { Copyable } from "./Box.tsx";
 
 /** The box's desktop in the browser (noVNC over the box's link), and how to reach it with RustDesk. */
 export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
@@ -69,31 +70,38 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
           GUI apps started in the box (DISPLAY=:0) show up here; so does the agents' browser.
         </span>
       </section>
-      {p.desktop.rustdesk && (
-        <RustDeskCard
-          p={p}
-          id={info.data?.rustdesk?.id ?? null}
-          server={info.data?.rustdesk?.server ?? null}
-        />
-      )}
+      {p.desktop.rustdesk && info.data?.rustdesk && <RustDeskCard p={p} rd={info.data.rustdesk} />}
     </div>
   );
 }
 
-function RustDeskCard({ p, id, server }: { p: Project; id: string | null; server: string | null }) {
+type RustDeskInfo = NonNullable<Awaited<ReturnType<typeof api.desktop>>["rustdesk"]>;
+
+function RustDeskCard({ p, rd }: { p: Project; rd: RustDeskInfo }) {
   const [password, setPassword] = useState<string | null>(null);
   const toast = useToast();
+  const host = typeof location === "undefined" ? "localhost" : location.hostname;
   return (
     <section className="card">
       <h2 className="h2">RustDesk</h2>
-      <div className="kv">
-        <span className="muted">ID</span>
-        <span className="mono">{id ? id.replace(/(\d{3})(?=\d)/g, "$1 ") : "Not known yet"}</span>
-        <span className="muted">Password</span>
-        <span>
-          {password ? (
-            <span className="mono">{password}</span>
-          ) : (
+      {rd.mode !== "lan" &&
+        (rd.id ? (
+          <Copyable label="ID" value={rd.id} />
+        ) : (
+          <span className="small muted">The ID shows up once RustDesk runs in the box.</span>
+        ))}
+      {rd.port && (
+        <Copyable
+          label={rd.mode === "lan" ? "Address" : "Direct in the LAN"}
+          value={`${host}:${rd.port}`}
+        />
+      )}
+      {password ? (
+        <Copyable label="Password" value={password} />
+      ) : (
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="muted small">Password</span>
+          <span>
             <button
               type="button"
               className="link"
@@ -107,16 +115,23 @@ function RustDeskCard({ p, id, server }: { p: Project; id: string | null; server
             >
               Show
             </button>
-          )}
-        </span>
-      </div>
+          </span>
+        </div>
+      )}
       <div className="kv">
         <span className="muted">Server</span>
-        <span className={server ? "mono" : undefined}>{server ?? "RustDesk's public servers"}</span>
+        <span className={rd.server ? "mono" : undefined}>
+          {rd.mode === "own"
+            ? rd.server
+            : rd.mode === "lan"
+              ? "None (LAN only)"
+              : "RustDesk's public servers"}
+        </span>
       </div>
       <span className="small muted">
-        For the RustDesk app. The server is set in Settings › General. Showing the password is
-        recorded in the audit log.
+        {rd.sharedPassword ? "The password is the one for all boxes. " : ""}No confirmation in the
+        box is needed: the password is enough. Server and password are set in Settings › General;
+        showing the password is recorded in the audit log.
       </span>
     </section>
   );
@@ -194,7 +209,12 @@ export function DesktopCard({ p }: { p: Project }) {
   );
 }
 
-const RUSTDESK_FIELDS: { key: keyof RustDeskServer; label: string; hint: string; ph: string }[] = [
+const RUSTDESK_FIELDS: {
+  key: "idServer" | "relayServer" | "key" | "apiServer";
+  label: string;
+  hint: string;
+  ph: string;
+}[] = [
   {
     key: "idServer",
     label: "ID server",
@@ -211,33 +231,63 @@ const RUSTDESK_FIELDS: { key: keyof RustDeskServer; label: string; hint: string;
   },
 ];
 
-/** Settings › General: the RustDesk server boxes use. Applied with a recreate. */
-export function RustDeskServerCard() {
+const RUSTDESK_MODES: [RustDeskMode, string, string][] = [
+  ["public", "Public", "RustDesk's public servers find the boxes and relay when needed."],
+  ["own", "Own server", "Your ID and relay server (hbbs, hbbr)."],
+  ["lan", "LAN only", "No server at all: the app connects straight to host:port. Works offline."],
+];
+
+/** The settings without the read-only fields. */
+const settingsOf = (x: RustDeskSettings): RustDeskSettings => ({
+  mode: x.mode,
+  idServer: x.idServer,
+  relayServer: x.relayServer,
+  key: x.key,
+  apiServer: x.apiServer,
+  direct: x.direct,
+  password: x.password,
+});
+
+/** Settings › General: how boxes with RustDesk are reached. Applied with a recreate. */
+export function RustDeskSettingsCard() {
   const qc = useQueryClient();
   const toast = useToast();
-  const cur = useQuery({ queryKey: ["rustdeskServer"], queryFn: api.rustdeskServer });
-  const [r, setR] = useState<RustDeskServer | null>(null);
+  const cur = useQuery({ queryKey: ["rustdesk"], queryFn: api.rustdeskSettings });
+  const [r, setR] = useState<RustDeskSettings | null>(null);
+  const [pw, setPw] = useState("");
+
   useEffect(() => {
-    if (cur.data) setR(cur.data);
+    if (cur.data) setR(settingsOf(cur.data));
   }, [cur.data]);
+  const done = (x: Awaited<ReturnType<typeof api.rustdeskSettings>>) => {
+    qc.setQueryData(["rustdesk"], x);
+    void qc.invalidateQueries({ queryKey: ["box"] });
+    void qc.invalidateQueries({ queryKey: ["desktop"] });
+  };
   const save = useMutation({
-    mutationFn: api.setRustdeskServer,
+    mutationFn: api.setRustdeskSettings,
     onSuccess: (x) => {
-      qc.setQueryData(["rustdeskServer"], x);
-      void qc.invalidateQueries({ queryKey: ["box"] });
+      done(x);
       toast("Saved. Boxes with RustDesk get it when they are recreated.");
     },
     onError: (e) => toast(e.message, true),
   });
-  const dirty = r && cur.data && JSON.stringify(r) !== JSON.stringify(cur.data);
+  const savePw = useMutation({
+    mutationFn: api.setRustdeskPassword,
+    onSuccess: (x) => {
+      done(x);
+      setPw("");
+      toast("Password set. Boxes get it when they are recreated.");
+    },
+    onError: (e) => toast(e.message, true),
+  });
+  const dirty = r && cur.data && JSON.stringify(r) !== JSON.stringify(settingsOf(cur.data));
   return (
     <section className="card">
-      <h2 className="h2">RustDesk server</h2>
-      <span className="small muted">
-        Used by every box with RustDesk turned on. Leave it empty for RustDesk's public servers.
-      </span>
+      <h2 className="h2">RustDesk</h2>
+      <span className="small muted">For every box with RustDesk turned on.</span>
       <ErrorAlert error={cur.error} />
-      {r && (
+      {r && cur.data && (
         <form
           className="stack"
           style={{ gap: 14 }}
@@ -246,24 +296,121 @@ export function RustDeskServerCard() {
             save.mutate(r);
           }}
         >
-          {RUSTDESK_FIELDS.map((f) => (
-            <Field key={f.key} label={f.label} hint={f.hint}>
-              {(fid) => (
-                <input
-                  id={fid}
-                  className={f.key === "key" ? "input mono" : "input"}
-                  value={r[f.key]}
-                  placeholder={f.ph}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(e) => setR({ ...r, [f.key]: e.target.value })}
-                />
-              )}
-            </Field>
-          ))}
+          <span className="label">Servers</span>
+          <fieldset className="tabs">
+            <legend className="sr-only">Servers</legend>
+            {RUSTDESK_MODES.map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                className="tab"
+                aria-pressed={r.mode === m}
+                onClick={() => setR({ ...r, mode: m })}
+              >
+                {label}
+              </button>
+            ))}
+          </fieldset>
+          <span className="small muted">{RUSTDESK_MODES.find(([m]) => m === r.mode)?.[2]}</span>
+          {r.mode === "own" &&
+            RUSTDESK_FIELDS.map((f) => (
+              <Field key={f.key} label={f.label} hint={f.hint}>
+                {(fid) => (
+                  <input
+                    id={fid}
+                    className={f.key === "key" ? "input mono" : "input"}
+                    value={r[f.key]}
+                    placeholder={f.ph}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(e) => setR({ ...r, [f.key]: e.target.value })}
+                  />
+                )}
+              </Field>
+            ))}
+          {r.mode !== "lan" && (
+            <div className="check-row">
+              <span className="stack">
+                <strong>Also direct in the LAN</strong>
+                <span className="small muted">
+                  Each box gets a port ({cur.data.directPorts}); the app connects to host:port
+                  without the server.
+                </span>
+              </span>
+              <Switch
+                label="Also direct in the LAN"
+                checked={r.direct}
+                onChange={(direct) => setR({ ...r, direct })}
+              />
+            </div>
+          )}
+          {r.mode === "lan" && (
+            <span className="small muted">Each box gets a port: {cur.data.directPorts}.</span>
+          )}
+          <span className="label">Password</span>
+          <fieldset className="tabs">
+            <legend className="sr-only">Password</legend>
+            {(
+              [
+                ["box", "One per box"],
+                ["shared", "One for all boxes"],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                className="tab"
+                aria-pressed={r.password === m}
+                onClick={() => setR({ ...r, password: m })}
+              >
+                {label}
+              </button>
+            ))}
+          </fieldset>
+          <span className="small muted">
+            {r.password === "box"
+              ? "Each box gets its own generated password, shown in its Desktop tab."
+              : "One password for every box: the app only needs the ID or address."}
+          </span>
           <div className="actions">
             <button type="submit" className="btn btn-p" disabled={!dirty || save.isPending}>
               Save
+            </button>
+          </div>
+        </form>
+      )}
+      {r?.password === "shared" && cur.data?.password === "shared" && (
+        <form
+          className="stack"
+          style={{ gap: 14 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            savePw.mutate(pw);
+          }}
+        >
+          <Field
+            label="Password for all boxes"
+            hint={
+              cur.data.sharedPasswordSet
+                ? "Set. Enter a new one to change it."
+                : "Not set: a generated one is used, shown in each box's Desktop tab."
+            }
+          >
+            {(fid) => (
+              <input
+                id={fid}
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                value={pw}
+                onChange={(e) => setPw(e.target.value)}
+              />
+            )}
+          </Field>
+          <div className="actions">
+            <button type="submit" className="btn" disabled={pw.length < 8 || savePw.isPending}>
+              Set password
             </button>
           </div>
         </form>

@@ -5,6 +5,7 @@ import type {
   AuditEvent,
   AuthState,
   BoxStatus,
+  DesktopInfo,
   Draft,
   DraftRequest,
   Follow,
@@ -24,7 +25,8 @@ import type {
   Question,
   RepoInput,
   RepoPatch,
-  RustDeskServer,
+  RustDeskSettings,
+  RustDeskSettingsInfo,
   SecretDecl,
   Session,
   SessionEvent,
@@ -189,15 +191,12 @@ export const api = {
     value === null
       ? request<Project>("DELETE", `/api/v1/projects/${enc(id)}/secrets/${enc(name)}`)
       : request<Project>("PUT", `/api/v1/projects/${enc(id)}/secrets/${enc(name)}`, { value }),
-  desktop: (id: string) =>
-    request<{
-      enabled: boolean;
-      running: boolean;
-      rustdesk: { id: string | null; server: string | null } | null;
-    }>("GET", `/api/v1/projects/${enc(id)}/desktop`),
-  rustdeskServer: () => request<RustDeskServer>("GET", "/api/v1/settings/rustdesk"),
-  setRustdeskServer: (r: RustDeskServer) =>
-    request<RustDeskServer>("PUT", "/api/v1/settings/rustdesk", r),
+  desktop: (id: string) => request<DesktopInfo>("GET", `/api/v1/projects/${enc(id)}/desktop`),
+  rustdeskSettings: () => request<RustDeskSettingsInfo>("GET", "/api/v1/settings/rustdesk"),
+  setRustdeskSettings: (r: RustDeskSettings) =>
+    request<RustDeskSettingsInfo>("PUT", "/api/v1/settings/rustdesk", r),
+  setRustdeskPassword: (value: string) =>
+    request<RustDeskSettingsInfo>("PUT", "/api/v1/settings/rustdesk/password", { value }),
   desktopPassword: (id: string) =>
     request<{ password: string }>("POST", `/api/v1/projects/${enc(id)}/desktop/password`),
 

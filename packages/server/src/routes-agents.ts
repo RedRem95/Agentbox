@@ -11,7 +11,8 @@ import {
   promptSchema,
   pushSubscriptionSchema,
   questionSchema,
-  rustdeskServerSchema,
+  rustdeskSettingsInfoSchema,
+  rustdeskSettingsSchema,
   secretDeclSchema,
   secretValueSchema,
   sessionCreateSchema,
@@ -21,6 +22,7 @@ import {
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Agents } from "./agents.ts";
 import { record } from "./audit.ts";
+import type { Boxes } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import { body, type Env, errors, idParam, json } from "./http.ts";
@@ -40,6 +42,7 @@ export interface AgentServices {
   push: Push;
   hub: Hub;
   vault: Vault;
+  boxes: Boxes;
 }
 
 const sessionParam = z.object({
@@ -68,8 +71,7 @@ const secretParam = idParam.extend({
 });
 const ok = json(z.object({ ok: z.boolean() }), "Done");
 
-/** Vault scope of a box's own secrets (token, RustDesk password). */
-export const boxScope = (project: string) => `box:${project}`;
+export { boxScope } from "./agents.ts";
 
 /** A server-sent event stream fed by the hub; ends when the client goes away. */
 function sse(
@@ -214,15 +216,24 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
     (c) => c.json(agents.setInstructionsSettings(c.req.valid("json"), c.get("actor")), 200),
   );
 
+  const rustdeskInfo = () => {
+    const r = s.boxes.rustdeskRange();
+    return {
+      ...agents.rustdesk(),
+      sharedPasswordSet: agents.rustdeskSharedPasswordSet(),
+      directPorts: `${r.from}–${r.to} on ${r.bind}`,
+    };
+  };
+
   app.openapi(
     createRoute({
       method: "get",
       path: "/api/v1/settings/rustdesk",
       tags: ["Agents"],
-      summary: "The RustDesk server boxes with RustDesk use (empty: RustDesk's public servers)",
-      responses: { 200: json(rustdeskServerSchema, "RustDesk server"), ...errors },
+      summary: "How boxes with RustDesk are reached: servers, direct access, password",
+      responses: { 200: json(rustdeskSettingsInfoSchema, "RustDesk settings"), ...errors },
     }),
-    (c) => c.json(agents.rustdeskServer(), 200),
+    (c) => c.json(rustdeskInfo(), 200),
   );
 
   app.openapi(
@@ -230,11 +241,29 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       method: "put",
       path: "/api/v1/settings/rustdesk",
       tags: ["Agents"],
-      summary: "Change the RustDesk server; boxes with RustDesk get it with a recreate",
-      request: body(rustdeskServerSchema),
-      responses: { 200: json(rustdeskServerSchema, "RustDesk server"), ...errors },
+      summary: "Change the RustDesk settings; boxes with RustDesk get them with a recreate",
+      request: body(rustdeskSettingsSchema),
+      responses: { 200: json(rustdeskSettingsInfoSchema, "RustDesk settings"), ...errors },
     }),
-    (c) => c.json(agents.setRustdeskServer(c.req.valid("json"), c.get("actor")), 200),
+    (c) => {
+      agents.setRustdesk(c.req.valid("json"), c.get("actor"));
+      return c.json(rustdeskInfo(), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/api/v1/settings/rustdesk/password",
+      tags: ["Agents"],
+      summary: "Set the one RustDesk password for all boxes (at least 8 characters)",
+      request: body(secretValueSchema),
+      responses: { 200: json(rustdeskSettingsInfoSchema, "RustDesk settings"), ...errors },
+    }),
+    (c) => {
+      agents.setRustdeskSharedPassword(c.req.valid("json").value, c.get("actor"));
+      return c.json(rustdeskInfo(), 200);
+    },
   );
 
   // ---- per project
@@ -335,7 +364,16 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
           enabled: p.desktop.enabled,
           running: info?.desktop ?? false,
           rustdesk: p.desktop.rustdesk
-            ? { id: info?.rustdeskId ?? null, server: agents.rustdeskServer().idServer || null }
+            ? (() => {
+                const rd = agents.rustdesk();
+                return {
+                  mode: rd.mode,
+                  id: rd.mode === "lan" ? null : (info?.rustdeskId ?? null),
+                  server: rd.mode === "own" ? rd.idServer : null,
+                  port: p.desktop.enabled ? s.boxes.rustdeskPort(id) : null,
+                  sharedPassword: rd.password === "shared",
+                };
+              })()
             : null,
         },
         200,
@@ -358,7 +396,7 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
         throw new HttpError(409, "no_rustdesk", "RustDesk is off for this project");
       }
       record(s.db, c.get("actor"), "desktop.password", id);
-      return c.json({ password: s.vault.getOrCreate(boxScope(id), "rustdesk") }, 200);
+      return c.json({ password: agents.rustdeskPassword(id) }, 200);
     },
   );
 

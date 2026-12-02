@@ -239,6 +239,13 @@ async function main() {
     );
     await shoot("settings-general", {}, open("/settings", "Appearance"));
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
+    const rustdesk = async (page: Page) => {
+      await open("/settings", "Appearance")(page);
+      await page.getByRole("heading", { name: "RustDesk" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
+      });
+    };
+    await shoot("settings-rustdesk", {}, rustdesk);
     await shoot(
       "settings-plugins",
       {},
@@ -266,10 +273,13 @@ async function seedSettings(api: Call) {
     files: [{ path: "/home/dev/.npmrc", content: "fund=false\naudit=false\n" }],
   });
   await api("PUT", "/api/v1/settings/rustdesk", {
+    mode: "own",
     idServer: "rustdesk.example.com",
     relayServer: "",
     key: "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=",
     apiServer: "",
+    direct: true,
+    password: "shared",
   });
   await api("PUT", "/api/v1/projects/mosaicast/agents", {
     agents: { claude: { enabled: true, start: "both" }, codex: { enabled: true } },

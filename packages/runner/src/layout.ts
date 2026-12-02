@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { fillTemplate, type HelperPlugin, parseMemoryGb } from "@agentbox/shared";
-import type { ContainerSpec } from "./docker.ts";
+import type { ContainerSpec, PortBinding } from "./docker.ts";
 
 /**
  * How a project maps onto Docker: container, network and volume names, labels and the container
@@ -66,6 +66,8 @@ export interface BoxRun {
   memoryGb: number;
   env: Record<string, string>;
   ssh: { port: number; bind: string } | null;
+  /** More published ports (e.g. RustDesk's direct access). */
+  ports?: PortBinding[];
 }
 
 export const GB = 1024 ** 3;
@@ -116,7 +118,10 @@ export function boxSpec(names: Names, serverId: string, box: BoxRun): ContainerS
     memoryBytes: Math.round(box.memoryGb * GB),
     devices: [],
     groupAdd: [],
-    ports: box.ssh ? [{ container: 22, host: box.ssh.port, hostIp: box.ssh.bind }] : [],
+    ports: [
+      ...(box.ssh ? [{ container: 22, host: box.ssh.port, hostIp: box.ssh.bind }] : []),
+      ...(box.ports ?? []),
+    ],
     extraHosts: ["host.docker.internal:host-gateway"],
   };
   spec.labels[LABEL.spec] = specHash(spec);

@@ -12,7 +12,7 @@ import {
   type Theme,
 } from "../theme.ts";
 import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
-import { RustDeskServerCard } from "./Desktop.tsx";
+import { RustDeskSettingsCard } from "./Desktop.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
 
 function Appearance() {
@@ -242,7 +242,7 @@ function GeneralSettings() {
       <Appearance />
       <Notifications />
       <SshKeys />
-      <RustDeskServerCard />
+      <RustDeskSettingsCard />
       <section className="card">
         <h2 className="h2">Sign-in</h2>
         <div className="kv">

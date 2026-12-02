@@ -9,13 +9,13 @@ import {
   type AgentOverrides,
   type AgentSettings,
   type BoxConfig,
-  DEFAULT_RUSTDESK_SERVER,
+  DEFAULT_RUSTDESK,
   defaultAgentDefaults,
   effectiveAgent,
   type InstructionsSettings,
   type Project,
   type ProjectAgents,
-  type RustDeskServer,
+  type RustDeskSettings,
 } from "@agentbox/shared";
 import { record } from "./audit.ts";
 import type { Db } from "./db/index.ts";
@@ -46,6 +46,9 @@ const slug = (s: string) =>
  * Agent defaults (Settings › Agents), project overrides, API keys, instructions and files, and
  * the configuration a box gets over its link.
  */
+/** Vault scope of a box's own secrets (token, RustDesk password). */
+export const boxScope = (project: string) => `box:${project}`;
+
 export class Agents {
   /** Called when something changed that running boxes should get at once (null: all). */
   onChange: (project: string | null) => void = () => {};
@@ -124,22 +127,45 @@ export class Agents {
 
   // ---- instructions and files
 
-  // ---- RustDesk server (Settings › General)
+  // ---- RustDesk (Settings › General)
 
-  rustdeskServer(): RustDeskServer {
-    return {
-      ...DEFAULT_RUSTDESK_SERVER,
-      ...this.settings.get<Partial<RustDeskServer>>("rustdeskServer"),
-    };
+  rustdesk(): RustDeskSettings {
+    return { ...DEFAULT_RUSTDESK, ...this.settings.get<Partial<RustDeskSettings>>("rustdesk") };
   }
 
-  setRustdeskServer(r: RustDeskServer, actor: Actor): RustDeskServer {
-    const clean = Object.fromEntries(
-      Object.entries(r).map(([k, v]) => [k, v.trim()]),
-    ) as RustDeskServer;
-    this.settings.set("rustdeskServer", clean);
+  setRustdesk(r: RustDeskSettings, actor: Actor): RustDeskSettings {
+    const clean: RustDeskSettings = {
+      ...r,
+      idServer: r.idServer.trim(),
+      relayServer: r.relayServer.trim(),
+      key: r.key.trim(),
+      apiServer: r.apiServer.trim(),
+    };
+    this.settings.set("rustdesk", clean);
     record(this.db, actor, "settings.rustdesk", null, clean);
-    return this.rustdeskServer();
+    return this.rustdesk();
+  }
+
+  /** A box's RustDesk password: the one for all boxes, or its own. */
+  rustdeskPassword(project: string): string {
+    return this.rustdesk().password === "shared"
+      ? this.rustdeskSharedPassword()
+      : this.vault.getOrCreate(boxScope(project), "rustdesk");
+  }
+
+  /** The one password for all boxes; generated on first use unless set. */
+  rustdeskSharedPassword(): string {
+    return this.vault.getOrCreate("rustdesk", "password");
+  }
+
+  rustdeskSharedPasswordSet(): boolean {
+    return this.vault.get("rustdesk", "password") !== null;
+  }
+
+  setRustdeskSharedPassword(value: string, actor: Actor): void {
+    if (value.length < 8) throw badRequest("The password needs at least 8 characters");
+    this.vault.set("rustdesk", "password", value);
+    record(this.db, actor, "settings.rustdesk.password", null);
   }
 
   instructionsSettings(): InstructionsSettings {

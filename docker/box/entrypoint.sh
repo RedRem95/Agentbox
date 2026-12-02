@@ -263,12 +263,22 @@ configure_rustdesk() {
   as_dev mkdir -p "$dir"
   {
     printf "rendezvous_server = ''\nnat_type = 1\nserial = 0\n\n[options]\nverification-method = 'use-permanent-password'\napprove-mode = 'password'\nenable-lan-discovery = 'N'\n"
-    # The server from Settings › General; empty: RustDesk's public servers.
-    local o k
-    for k in idServer:custom-rendezvous-server relayServer:relay-server apiServer:api-server key:key; do
-      o=$(spec ".desktop.server.${k%%:*} // \"\"")
-      if [[ -n "$o" ]]; then echo "${k#*:} = $(toml_str "$o")"; fi
-    done
+    # Settings › General: public servers, own server, or LAN only (direct connections only).
+    local o k mode
+    mode=$(spec '.desktop.server.mode // "public"')
+    if [[ "$mode" == own ]]; then
+      for k in idServer:custom-rendezvous-server relayServer:relay-server apiServer:api-server key:key; do
+        o=$(spec ".desktop.server.${k%%:*} // \"\"")
+        if [[ -n "$o" ]]; then echo "${k#*:} = $(toml_str "$o")"; fi
+      done
+    elif [[ "$mode" == lan ]]; then
+      # No ID server to register with: point it at nothing so nothing leaves the network.
+      echo "custom-rendezvous-server = '127.0.0.1'"
+    fi
+    if [[ "$(spec '.desktop.server.direct // false')" == true ]]; then
+      echo "direct-server = 'Y'"
+      echo "direct-access-port = '21118'"
+    fi
   } > "$dir/RustDesk2.toml"
   # RustDesk.toml keeps the ID and keys (home volume: the ID stays); only the password is set here.
   touch "$dir/RustDesk.toml"

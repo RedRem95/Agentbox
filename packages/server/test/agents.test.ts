@@ -275,38 +275,86 @@ describe("agents and sessions", () => {
     expect(audit).not.toContain("t0ps3cret");
   });
 
-  test("RustDesk server: a global setting that boxes with RustDesk get", async () => {
+  test("RustDesk: servers, LAN-only with a published port, one password for all boxes", async () => {
     const { s } = ctx;
-    const spec = () =>
-      JSON.parse(ctx.app.services.boxes.projectSpecs("demo").box.env.AGENTBOX_SPEC ?? "{}");
-    expect((await s.call("GET", "/api/v1/settings/rustdesk")).data).toEqual({
+    const box = () => ctx.app.services.boxes.projectSpecs("demo").box;
+    const spec = () => JSON.parse(box().env.AGENTBOX_SPEC ?? "{}");
+    const base = {
+      mode: "public",
       idServer: "",
       relayServer: "",
       key: "",
       apiServer: "",
+      direct: false,
+      password: "box",
+    };
+    expect((await s.call("GET", "/api/v1/settings/rustdesk")).data).toEqual({
+      ...base,
+      sharedPasswordSet: false,
+      directPorts: "21200–21202 on 127.0.0.1",
     });
-    const bad = await s.call("PUT", "/api/v1/settings/rustdesk", {
-      idServer: "rd.example.com; rm -rf /",
-      relayServer: "",
-      key: "",
-      apiServer: "",
-    });
-    expect(bad.status).toBe(400);
-    const server = {
+    // An own server needs its ID server; host names are checked.
+    expect(
+      (await s.call("PUT", "/api/v1/settings/rustdesk", { ...base, mode: "own" })).status,
+    ).toBe(400);
+    const bad = { ...base, mode: "own", idServer: "rd.example.com; rm -rf /" };
+    expect((await s.call("PUT", "/api/v1/settings/rustdesk", bad)).status).toBe(400);
+    const own = {
+      ...base,
+      mode: "own",
       idServer: "rd.example.com",
       relayServer: "rd.example.com:21117",
       key: "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=",
       apiServer: "https://rd.example.com",
     };
-    expect((await s.call("PUT", "/api/v1/settings/rustdesk", server)).data).toEqual(server);
+    expect((await s.call("PUT", "/api/v1/settings/rustdesk", own)).status).toBe(200);
     // Not used while the project has no RustDesk.
     expect(spec().desktop.server).toBeUndefined();
     await s.call("PATCH", "/api/v1/projects/demo", {
       desktop: { enabled: true, rustdesk: true, resolution: "1600x900" },
     });
-    expect(spec().desktop.server).toEqual(server);
+    expect(spec().desktop.server).toEqual({
+      mode: "own",
+      direct: false,
+      idServer: "rd.example.com",
+      relayServer: "rd.example.com:21117",
+      key: own.key,
+      apiServer: "https://rd.example.com",
+    });
+    expect(box().ports.map((x) => x.container)).not.toContain(21118);
+    const boxPw = box().env.RUSTDESK_PASSWORD;
+    expect(boxPw?.length).toBeGreaterThan(8);
+
+    // LAN only: no server, a published port from the range, shown in the desktop info.
+    await s.call("PUT", "/api/v1/settings/rustdesk", { ...base, mode: "lan" });
+    expect(spec().desktop.server).toEqual({ mode: "lan", direct: true });
+    expect(box().ports).toContainEqual({ container: 21118, host: 21200, hostIp: "127.0.0.1" });
     const info = (await s.call("GET", "/api/v1/projects/demo/desktop")).data;
-    expect(info.rustdesk.server).toBe("rd.example.com");
+    expect(info.rustdesk).toEqual({
+      mode: "lan",
+      id: null,
+      server: null,
+      port: 21200,
+      sharedPassword: false,
+    });
+
+    // One password for all boxes.
+    expect(
+      (await s.call("PUT", "/api/v1/settings/rustdesk/password", { value: "short" })).status,
+    ).toBe(400);
+    await s.call("PUT", "/api/v1/settings/rustdesk", { ...base, mode: "lan", password: "shared" });
+    const set = await s.call("PUT", "/api/v1/settings/rustdesk/password", { value: "one-for-all" });
+    expect(set.data.sharedPasswordSet).toBe(true);
+    expect(box().env.RUSTDESK_PASSWORD).toBe("one-for-all");
+    expect((await s.call("POST", "/api/v1/projects/demo/desktop/password")).data.password).toBe(
+      "one-for-all",
+    );
+    // Back to one per box: the box's own password again.
+    await s.call("PUT", "/api/v1/settings/rustdesk", base);
+    expect(box().env.RUSTDESK_PASSWORD).toBe(boxPw);
+    expect(JSON.stringify((await s.call("GET", "/api/v1/audit")).data)).not.toContain(
+      "one-for-all",
+    );
     await s.call("PATCH", "/api/v1/projects/demo", {
       desktop: { enabled: false, rustdesk: false, resolution: "1600x900" },
     });
