@@ -226,8 +226,9 @@ shown per plugin.
 
 A project can turn on a desktop in its box (Xvfb and Openbox): GUI apps started in the box and the
 agents' browser show up there. The web UI shows it in the project's Desktop tab; RustDesk can be
-turned on as well for a native client. Nothing is published: the web view goes through the box's
-link to the server.
+turned on as well for a native client; it uses RustDesk's public servers or your own (ID and
+relay server, key, API server), set once in Settings › General. Nothing is published: the web
+view goes through the box's link to the server.
 
 ## Instructions and files
 

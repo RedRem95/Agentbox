@@ -36,7 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   installed on first use into the tools volume.
 - **Desktop** per project: Xvfb and Openbox in the box, shown in the project's Desktop tab
   (noVNC through the box's link, no port published), optionally RustDesk. The agents' browser
-  opens visibly there.
+  opens visibly there. Your own RustDesk server (ID and relay server, key, API server) is set
+  once in Settings › General for all boxes.
 - **Notifications:** web push on the devices you turn it on for (Settings › General), when an agent
   asks something.
 - **Monitor › Agents:** running agent processes, what waits for you and what failed.

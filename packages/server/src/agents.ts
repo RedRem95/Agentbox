@@ -9,11 +9,13 @@ import {
   type AgentOverrides,
   type AgentSettings,
   type BoxConfig,
+  DEFAULT_RUSTDESK_SERVER,
   defaultAgentDefaults,
   effectiveAgent,
   type InstructionsSettings,
   type Project,
   type ProjectAgents,
+  type RustDeskServer,
 } from "@agentbox/shared";
 import { record } from "./audit.ts";
 import type { Db } from "./db/index.ts";
@@ -121,6 +123,24 @@ export class Agents {
   }
 
   // ---- instructions and files
+
+  // ---- RustDesk server (Settings › General)
+
+  rustdeskServer(): RustDeskServer {
+    return {
+      ...DEFAULT_RUSTDESK_SERVER,
+      ...this.settings.get<Partial<RustDeskServer>>("rustdeskServer"),
+    };
+  }
+
+  setRustdeskServer(r: RustDeskServer, actor: Actor): RustDeskServer {
+    const clean = Object.fromEntries(
+      Object.entries(r).map(([k, v]) => [k, v.trim()]),
+    ) as RustDeskServer;
+    this.settings.set("rustdeskServer", clean);
+    record(this.db, actor, "settings.rustdesk", null, clean);
+    return this.rustdeskServer();
+  }
 
   instructionsSettings(): InstructionsSettings {
     return {

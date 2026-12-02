@@ -285,10 +285,48 @@ export const desktopSchema = z
 export type Desktop = z.infer<typeof desktopSchema>;
 export const DEFAULT_DESKTOP: Desktop = { enabled: false, rustdesk: false, resolution: "1600x900" };
 
+const hostPort = z
+  .string()
+  .max(253)
+  .regex(/^([A-Za-z0-9.-]+(:\d{1,5})?)?$/, "Use a host name or IP, optionally with :port");
+
+/** Settings › General: the RustDesk server every box with RustDesk uses. Empty: RustDesk's public servers. */
+export const rustdeskServerSchema = z
+  .object({
+    /** ID server (hbbs), `host` or `host:port`. */
+    idServer: hostPort,
+    /** Relay server (hbbr); empty: derived from the ID server. */
+    relayServer: hostPort,
+    /** The server's public key (`id_ed25519.pub`). */
+    key: z
+      .string()
+      .max(200)
+      .regex(/^[A-Za-z0-9+/=]*$/, "Paste the content of id_ed25519.pub"),
+    /** API server, for logins and the address book; empty: none. */
+    apiServer: z
+      .string()
+      .max(300)
+      .regex(/^(https?:\/\/\S+)?$/, "Use a URL like https://rustdesk.example.com"),
+  })
+  .meta({ id: "RustDeskServer" });
+export type RustDeskServer = z.infer<typeof rustdeskServerSchema>;
+export const DEFAULT_RUSTDESK_SERVER: RustDeskServer = {
+  idServer: "",
+  relayServer: "",
+  key: "",
+  apiServer: "",
+};
+
 export const desktopInfoSchema = z.object({
   enabled: z.boolean(),
   running: z.boolean(),
-  rustdesk: z.object({ id: z.string().nullable() }).nullable(),
+  rustdesk: z
+    .object({
+      id: z.string().nullable(),
+      /** The ID server the box uses; null: RustDesk's public servers. */
+      server: z.string().nullable(),
+    })
+    .nullable(),
 });
 
 // ---------------------------------------------------------------- sessions

@@ -275,6 +275,43 @@ describe("agents and sessions", () => {
     expect(audit).not.toContain("t0ps3cret");
   });
 
+  test("RustDesk server: a global setting that boxes with RustDesk get", async () => {
+    const { s } = ctx;
+    const spec = () =>
+      JSON.parse(ctx.app.services.boxes.projectSpecs("demo").box.env.AGENTBOX_SPEC ?? "{}");
+    expect((await s.call("GET", "/api/v1/settings/rustdesk")).data).toEqual({
+      idServer: "",
+      relayServer: "",
+      key: "",
+      apiServer: "",
+    });
+    const bad = await s.call("PUT", "/api/v1/settings/rustdesk", {
+      idServer: "rd.example.com; rm -rf /",
+      relayServer: "",
+      key: "",
+      apiServer: "",
+    });
+    expect(bad.status).toBe(400);
+    const server = {
+      idServer: "rd.example.com",
+      relayServer: "rd.example.com:21117",
+      key: "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=",
+      apiServer: "https://rd.example.com",
+    };
+    expect((await s.call("PUT", "/api/v1/settings/rustdesk", server)).data).toEqual(server);
+    // Not used while the project has no RustDesk.
+    expect(spec().desktop.server).toBeUndefined();
+    await s.call("PATCH", "/api/v1/projects/demo", {
+      desktop: { enabled: true, rustdesk: true, resolution: "1600x900" },
+    });
+    expect(spec().desktop.server).toEqual(server);
+    const info = (await s.call("GET", "/api/v1/projects/demo/desktop")).data;
+    expect(info.rustdesk.server).toBe("rd.example.com");
+    await s.call("PATCH", "/api/v1/projects/demo", {
+      desktop: { enabled: false, rustdesk: false, resolution: "1600x900" },
+    });
+  });
+
   test("push: subscriptions get a notification when an agent asks", async () => {
     const { s, app } = ctx;
     const sent: string[] = [];

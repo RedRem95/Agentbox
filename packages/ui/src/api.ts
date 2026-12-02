@@ -24,6 +24,7 @@ import type {
   Question,
   RepoInput,
   RepoPatch,
+  RustDeskServer,
   SecretDecl,
   Session,
   SessionEvent,
@@ -189,10 +190,14 @@ export const api = {
       ? request<Project>("DELETE", `/api/v1/projects/${enc(id)}/secrets/${enc(name)}`)
       : request<Project>("PUT", `/api/v1/projects/${enc(id)}/secrets/${enc(name)}`, { value }),
   desktop: (id: string) =>
-    request<{ enabled: boolean; running: boolean; rustdesk: { id: string | null } | null }>(
-      "GET",
-      `/api/v1/projects/${enc(id)}/desktop`,
-    ),
+    request<{
+      enabled: boolean;
+      running: boolean;
+      rustdesk: { id: string | null; server: string | null } | null;
+    }>("GET", `/api/v1/projects/${enc(id)}/desktop`),
+  rustdeskServer: () => request<RustDeskServer>("GET", "/api/v1/settings/rustdesk"),
+  setRustdeskServer: (r: RustDeskServer) =>
+    request<RustDeskServer>("PUT", "/api/v1/settings/rustdesk", r),
   desktopPassword: (id: string) =>
     request<{ password: string }>("POST", `/api/v1/projects/${enc(id)}/desktop/password`),
 

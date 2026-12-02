@@ -1,4 +1,4 @@
-import type { Desktop, Project } from "@agentbox/shared";
+import type { Desktop, Project, RustDeskServer } from "@agentbox/shared";
 import RFB from "@novnc/novnc";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -69,12 +69,18 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
           GUI apps started in the box (DISPLAY=:0) show up here; so does the agents' browser.
         </span>
       </section>
-      {p.desktop.rustdesk && <RustDeskCard p={p} id={info.data?.rustdesk?.id ?? null} />}
+      {p.desktop.rustdesk && (
+        <RustDeskCard
+          p={p}
+          id={info.data?.rustdesk?.id ?? null}
+          server={info.data?.rustdesk?.server ?? null}
+        />
+      )}
     </div>
   );
 }
 
-function RustDeskCard({ p, id }: { p: Project; id: string | null }) {
+function RustDeskCard({ p, id, server }: { p: Project; id: string | null; server: string | null }) {
   const [password, setPassword] = useState<string | null>(null);
   const toast = useToast();
   return (
@@ -104,8 +110,13 @@ function RustDeskCard({ p, id }: { p: Project; id: string | null }) {
           )}
         </span>
       </div>
+      <div className="kv">
+        <span className="muted">Server</span>
+        <span className={server ? "mono" : undefined}>{server ?? "RustDesk's public servers"}</span>
+      </div>
       <span className="small muted">
-        For the RustDesk app. Showing the password is recorded in the audit log.
+        For the RustDesk app. The server is set in Settings › General. Showing the password is
+        recorded in the audit log.
       </span>
     </section>
   );
@@ -179,6 +190,84 @@ export function DesktopCard({ p }: { p: Project }) {
           Save
         </button>
       </div>
+    </section>
+  );
+}
+
+const RUSTDESK_FIELDS: { key: keyof RustDeskServer; label: string; hint: string; ph: string }[] = [
+  {
+    key: "idServer",
+    label: "ID server",
+    hint: "hbbs, host or host:port",
+    ph: "rustdesk.example.com",
+  },
+  { key: "relayServer", label: "Relay server", hint: "hbbr; empty: the ID server", ph: "" },
+  { key: "key", label: "Key", hint: "The content of id_ed25519.pub", ph: "" },
+  {
+    key: "apiServer",
+    label: "API server",
+    hint: "For logins and the address book; optional",
+    ph: "https://rustdesk.example.com",
+  },
+];
+
+/** Settings › General: the RustDesk server boxes use. Applied with a recreate. */
+export function RustDeskServerCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const cur = useQuery({ queryKey: ["rustdeskServer"], queryFn: api.rustdeskServer });
+  const [r, setR] = useState<RustDeskServer | null>(null);
+  useEffect(() => {
+    if (cur.data) setR(cur.data);
+  }, [cur.data]);
+  const save = useMutation({
+    mutationFn: api.setRustdeskServer,
+    onSuccess: (x) => {
+      qc.setQueryData(["rustdeskServer"], x);
+      void qc.invalidateQueries({ queryKey: ["box"] });
+      toast("Saved. Boxes with RustDesk get it when they are recreated.");
+    },
+    onError: (e) => toast(e.message, true),
+  });
+  const dirty = r && cur.data && JSON.stringify(r) !== JSON.stringify(cur.data);
+  return (
+    <section className="card">
+      <h2 className="h2">RustDesk server</h2>
+      <span className="small muted">
+        Used by every box with RustDesk turned on. Leave it empty for RustDesk's public servers.
+      </span>
+      <ErrorAlert error={cur.error} />
+      {r && (
+        <form
+          className="stack"
+          style={{ gap: 14 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate(r);
+          }}
+        >
+          {RUSTDESK_FIELDS.map((f) => (
+            <Field key={f.key} label={f.label} hint={f.hint}>
+              {(fid) => (
+                <input
+                  id={fid}
+                  className={f.key === "key" ? "input mono" : "input"}
+                  value={r[f.key]}
+                  placeholder={f.ph}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setR({ ...r, [f.key]: e.target.value })}
+                />
+              )}
+            </Field>
+          ))}
+          <div className="actions">
+            <button type="submit" className="btn btn-p" disabled={!dirty || save.isPending}>
+              Save
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

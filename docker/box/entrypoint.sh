@@ -261,7 +261,15 @@ configure_rustdesk() {
   local dir="$DEV_HOME/.config/rustdesk" pw=${RUSTDESK_PASSWORD:-}
   [[ ${#pw} -ge 8 ]] || { warn "no RustDesk password; RustDesk stays off"; return 1; }
   as_dev mkdir -p "$dir"
-  printf "rendezvous_server = ''\nnat_type = 1\nserial = 0\n\n[options]\nverification-method = 'use-permanent-password'\napprove-mode = 'password'\nenable-lan-discovery = 'N'\n" > "$dir/RustDesk2.toml"
+  {
+    printf "rendezvous_server = ''\nnat_type = 1\nserial = 0\n\n[options]\nverification-method = 'use-permanent-password'\napprove-mode = 'password'\nenable-lan-discovery = 'N'\n"
+    # The server from Settings › General; empty: RustDesk's public servers.
+    local o k
+    for k in idServer:custom-rendezvous-server relayServer:relay-server apiServer:api-server key:key; do
+      o=$(spec ".desktop.server.${k%%:*} // \"\"")
+      if [[ -n "$o" ]]; then echo "${k#*:} = $(toml_str "$o")"; fi
+    done
+  } > "$dir/RustDesk2.toml"
   # RustDesk.toml keeps the ID and keys (home volume: the ID stays); only the password is set here.
   touch "$dir/RustDesk.toml"
   grep -v '^password = ' "$dir/RustDesk.toml" > "$dir/RustDesk.toml.tmp" || true

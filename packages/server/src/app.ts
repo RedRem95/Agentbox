@@ -171,10 +171,11 @@ export function createApp(opts: AppOptions) {
     if (p.desktop.enabled && p.desktop.rustdesk) {
       env.RUSTDESK_PASSWORD = vault.getOrCreate(boxScope(p.id), "rustdesk");
     }
+    const rustdesk = p.desktop.enabled && p.desktop.rustdesk ? agents.rustdeskServer() : null;
     return {
       env,
-      spec: { desktop: p.desktop },
-      areas: { keys: agents.keyEnv(), secrets: secretEnv, desktop: p.desktop },
+      spec: { desktop: rustdesk ? { ...p.desktop, server: rustdesk } : p.desktop },
+      areas: { keys: agents.keyEnv(), secrets: secretEnv, desktop: [p.desktop, rustdesk] },
     };
   };
   // A box that just started: is there a newer .agentbox.yaml?

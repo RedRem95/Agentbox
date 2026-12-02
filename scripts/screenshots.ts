@@ -265,6 +265,12 @@ async function seedSettings(api: Call) {
     instructions: DEMO_INSTRUCTIONS,
     files: [{ path: "/home/dev/.npmrc", content: "fund=false\naudit=false\n" }],
   });
+  await api("PUT", "/api/v1/settings/rustdesk", {
+    idServer: "rustdesk.example.com",
+    relayServer: "",
+    key: "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=",
+    apiServer: "",
+  });
   await api("PUT", "/api/v1/projects/mosaicast/agents", {
     agents: { claude: { enabled: true, start: "both" }, codex: { enabled: true } },
     browser: null,

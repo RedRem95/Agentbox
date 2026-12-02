@@ -11,6 +11,7 @@ import {
   promptSchema,
   pushSubscriptionSchema,
   questionSchema,
+  rustdeskServerSchema,
   secretDeclSchema,
   secretValueSchema,
   sessionCreateSchema,
@@ -213,6 +214,29 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
     (c) => c.json(agents.setInstructionsSettings(c.req.valid("json"), c.get("actor")), 200),
   );
 
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/settings/rustdesk",
+      tags: ["Agents"],
+      summary: "The RustDesk server boxes with RustDesk use (empty: RustDesk's public servers)",
+      responses: { 200: json(rustdeskServerSchema, "RustDesk server"), ...errors },
+    }),
+    (c) => c.json(agents.rustdeskServer(), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/api/v1/settings/rustdesk",
+      tags: ["Agents"],
+      summary: "Change the RustDesk server; boxes with RustDesk get it with a recreate",
+      request: body(rustdeskServerSchema),
+      responses: { 200: json(rustdeskServerSchema, "RustDesk server"), ...errors },
+    }),
+    (c) => c.json(agents.setRustdeskServer(c.req.valid("json"), c.get("actor")), 200),
+  );
+
   // ---- per project
 
   app.openapi(
@@ -310,7 +334,9 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
         {
           enabled: p.desktop.enabled,
           running: info?.desktop ?? false,
-          rustdesk: p.desktop.rustdesk ? { id: info?.rustdeskId ?? null } : null,
+          rustdesk: p.desktop.rustdesk
+            ? { id: info?.rustdeskId ?? null, server: agents.rustdeskServer().idServer || null }
+            : null,
         },
         200,
       );
