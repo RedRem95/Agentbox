@@ -29,6 +29,9 @@ with the repos side by side in `/src`, the toolchains detected from the repos, a
 agents. Home, `/src` and the agents' sessions survive restarts, image updates and recreation.
 Cloning a project copies its configuration, not its data.
 
+A project can have no repositories: the box starts with an empty `/src`, e.g. for trying something
+out or for an agent that starts a new repository.
+
 Each repository has a **base branch**: agents branch off it and open pull requests against it. The
 UI shows which branch the user's own checkout is on. A repository can be left out of task folders.
 
@@ -39,8 +42,8 @@ a form pre-filled from that file. The project is created when the user confirms.
 
 - **Format:** the project export format, without installation-specific values (runner, IDs, secret
   values, token rights). An exported project can be committed as is.
-- **Read once:** after creation the database is the source of truth. If the file changes later, the
-  project shows the diff under "Suggested by repository" to apply in full or in part.
+- **Read once:** after creation the database is the source of truth. Later changes to the file
+  show up as suggestions (see "Following the file").
 - **Without the file**, agentbox detects toolchains and versions from the repository's files, CI
   workflows and `.devcontainer/devcontainer.json`.
 - **Link:** `https://<agentbox>/projects/new?repo=<url>` opens the same form, e.g. as an "Open in
@@ -90,6 +93,38 @@ A repository is untrusted input:
 - Helpers name a helper plugin. A plugin the server doesn't have yet can be defined in
   `.agentbox/plugins/<name>.yaml`; the user reviews it before it is installed.
 - The audit log records the repository and commit a project was created from.
+
+#### Following the file
+
+A project can follow one `.agentbox.yaml`, its **settings source**: a repository of the project and
+a branch on its remote. Changes to that file, e.g. a new helper, show up under "Suggested by
+repository".
+
+- **Default:** a project created from a repository follows that repository's base branch.
+- **Settings:** Project › General picks the repository and the branch (any remote branch, e.g.
+  `release`), or turns following off. If the repository is removed from the project, following
+  stops and the project says so.
+- **Later:** a project made by hand, from YAML or from a repository without the file can start
+  following at any time. When a repository of the project gains an `.agentbox.yaml`, the project
+  offers to follow it. The first comparison has no earlier file, so every difference is a
+  suggestion.
+- **Other repositories:** their own `.agentbox.yaml` only add settings for themselves (setup
+  command, toolchains, base branch) and are checked the same way.
+- **Branch:** working branches and changes inside the box don't count until they are on the
+  followed branch.
+- **When:** on box start, when a task is created, every few hours with `git ls-remote` (no clone),
+  and with "Check now". The file is read again only when the commit and the file changed.
+- **Diff:** three versions are compared: the file as last read, the new file, and the project as
+  it is now.
+
+  | Changed in the file | Changed in the project | Shown as |
+  |---|---|---|
+  | yes | no | suggestion |
+  | yes | yes | conflict, the user picks |
+  | no | yes | nothing, the project keeps its value |
+
+- **Apply:** per section, on click. The rules of the quickstart apply: more rights or resources
+  need a tick, secrets come by name only. The audit log records the commit the change came from.
 
 ## Helpers and helper plugins
 
