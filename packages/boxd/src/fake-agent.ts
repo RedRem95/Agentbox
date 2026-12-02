@@ -157,7 +157,7 @@ export function runFakeAgent(): void {
       });
       await say(
         "agent_message_chunk",
-        `Done. I looked into "${text.slice(0, 80)}", changed what was needed and the tests pass.`,
+        "Done. I made the change and ran the tests: all green. It's in the working tree for you to review, nothing is committed yet.",
       );
       return stop();
     });

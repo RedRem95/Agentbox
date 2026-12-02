@@ -2,10 +2,11 @@ import { type ContainerInfo, formatMemoryLabel, type Monitor } from "@agentbox/s
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { api } from "../api.ts";
-import { ErrorAlert, Spinner, useToast } from "../components.tsx";
+import { ago, ErrorAlert, Spinner, useToast } from "../components.tsx";
 import { ContainerPill, LogView } from "./Box.tsx";
+import { agentName, SessionPill } from "./Sessions.tsx";
 
-export type MonitorTab = "system" | "containers";
+export type MonitorTab = "system" | "containers" | "agents";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const pct = (a: number, b: number) => `${Math.min(100, b > 0 ? (a / b) * 100 : 0)}%`;
@@ -40,7 +41,7 @@ export function MonitorPage() {
       <div className="head">
         <div>
           <h1 className="h1">Monitor</h1>
-          <p className="muted">Health of the host, the containers and the leases.</p>
+          <p className="muted">Health of the host, the containers, the agents and the leases.</p>
         </div>
       </div>
       <ErrorAlert error={m.error} />
@@ -52,6 +53,7 @@ export function MonitorPage() {
             {(
               [
                 ["containers", "Containers"],
+                ["agents", "Agents"],
                 ["system", "System"],
               ] as const
             ).map(([id, label]) => (
@@ -68,6 +70,7 @@ export function MonitorPage() {
             ))}
           </div>
           {tab === "system" && <System m={m.data} />}
+          {tab === "agents" && <Agents />}
           {tab === "containers" && (
             <Containers
               m={m.data}
@@ -392,5 +395,64 @@ function Details({ c, picked }: { c: ContainerInfo; picked: boolean }) {
         <LogView key={c.name} container={c.name} height={320} />
       )}
     </aside>
+  );
+}
+
+/** Agent processes: what runs, waits for someone, or failed. */
+function Agents() {
+  const sessions = useQuery({ queryKey: ["sessions"], queryFn: () => api.sessions() });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const list = (sessions.data ?? []).filter((s) => s.state !== "stopped" || s.openQuestions > 0);
+  const name = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? id;
+  return (
+    <section className="card">
+      <h2 className="h2">Agent processes</h2>
+      {sessions.data && list.length === 0 && (
+        <p className="muted">
+          No agent is running. Agents start with the first message to a session.
+        </p>
+      )}
+      {list.length > 0 && (
+        <div className="data-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Session</th>
+                <th>Project</th>
+                <th>Agent</th>
+                <th>State</th>
+                <th>Last activity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    <Link
+                      to="/sessions/$sessionId"
+                      params={{ sessionId: s.id }}
+                      className="link mono"
+                    >
+                      {s.name}
+                    </Link>
+                  </td>
+                  <td>{name(s.project)}</td>
+                  <td>{agentName(s.agent)}</td>
+                  <td>
+                    <SessionPill s={s} />
+                    {s.state === "error" && s.error && (
+                      <div className="small muted ellipsis" style={{ maxWidth: 320 }}>
+                        {s.error}
+                      </div>
+                    )}
+                  </td>
+                  <td className="small muted">{ago(s.lastActivityAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

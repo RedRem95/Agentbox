@@ -73,6 +73,14 @@ export class Client {
     ).json() as Promise<BoxStatus>;
   }
 
+  async get<T>(path: string): Promise<T> {
+    return (await this.call("GET", path)).json() as Promise<T>;
+  }
+
+  async post<T>(path: string, body?: unknown): Promise<T> {
+    return (await this.call("POST", path, body)).json() as Promise<T>;
+  }
+
   async exportProject(id: string): Promise<string> {
     return (await this.call("GET", `/api/v1/projects/${encodeURIComponent(id)}/export`)).text();
   }

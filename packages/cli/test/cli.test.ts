@@ -13,6 +13,7 @@ const dir = mkdtempSync(join(tmpdir(), "agentbox-cli-"));
 const configPath = join(dir, "cli.json");
 let server: ReturnType<typeof Bun.serve>;
 let url = "";
+let services: ReturnType<typeof createApp>["services"];
 
 beforeAll(async () => {
   const db = openDb(":memory:");
@@ -23,6 +24,7 @@ beforeAll(async () => {
     auth,
     runner: { docker: new FakeDocker(), image: "agentbox-box:test" },
   });
+  services = app.services;
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
   url = `http://127.0.0.1:${server.port}`;
 });
@@ -78,6 +80,38 @@ describe("cli", () => {
     const status = await cli(["project", "status", "demo"]);
     expect(status.out).toMatch(/CONTAINER\s+STATUS\s+CPU\s+MEMORY\nagentbox-demo\s+running/);
     expect((await cli(["project", "stop", "demo"])).out).toBe("demo: stopped");
+
+    // Sessions and questions
+    const s = services.sessions.create(
+      "demo",
+      { agent: "claude", cwd: "/src", name: "demo" },
+      null,
+    );
+    expect((await cli(["session", "ls"])).out).toMatch(
+      /[a-z0-9]+\s+demo\s+demo\s+claude\s+stopped/,
+    );
+    services.questions.ask("demo", {
+      session: s.id,
+      kind: "ask",
+      blocking: false,
+      text: "Which database?",
+      options: [
+        { id: "1", label: "Postgres", kind: null },
+        { id: "2", label: "SQLite", kind: null },
+      ],
+      allowText: true,
+    });
+    const qs = await cli(["question", "ls"]);
+    expect(qs.out).toContain("demo/demo: Which database?");
+    expect(qs.out).toContain("2) SQLite");
+    const id = qs.out.match(/#(\d+)/)?.[1] as string;
+    expect((await cli(["question", "answer", id, "sqlite"])).out).toBe(`#${id} answered`);
+    expect(services.questions.get(Number(id)).answer).toEqual({ option: "2", text: null });
+    expect(services.questions.get(Number(id)).answeredBy).toMatchObject({
+      name: "admin",
+      via: "cli",
+    });
+    expect((await cli(["question", "ls"])).out).toBe("No open questions.");
 
     expect((await cli(["logout"])).code).toBe(0);
     await expect(cli(["project", "ls", "--server", url])).rejects.toThrow("Not signed in");

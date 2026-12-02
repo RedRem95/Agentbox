@@ -3,10 +3,11 @@
  * Entry point of the agentbox image: `server` (API, MCP later, and the web UI unless --no-ui) or
  * `ui` (the web UI only, pointed at a server).
  */
-import { existsSync } from "node:fs";
-import { hostname } from "node:os";
+import { existsSync, mkdtempSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Daemon, fakeAgentCommand } from "@agentbox/boxd";
 import { type DockerApi, DockerClient, FakeDocker } from "@agentbox/runner";
 import { DEFAULT_PORT } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
@@ -144,6 +145,7 @@ async function server(args: string[]) {
     idleTimeout: 120,
   });
   console.log(`agentbox ${VERSION} server on http://${s.hostname}:${s.port}`);
+  if (process.env.AGENTBOX_RUNNER === "demo") demoDaemons(app, s.port ?? port);
   if (code) {
     console.log(
       `agentbox: no admin yet. Open the web UI and use this setup code: ${code}\n` +
@@ -242,4 +244,36 @@ else if (role === "--version" || role === "version") console.log(VERSION);
 else {
   console.log(USAGE);
   process.exit(role === "--help" || role === "-h" ? 0 : 2);
+}
+
+/**
+ * The demo has no real boxes: each running demo box gets an agentboxd in this process, with the
+ * fake agent, so sessions, questions and the chat work as with real ones.
+ */
+function demoDaemons(app: ReturnType<typeof createApp>, port: number) {
+  const running = new Map<string, Daemon>();
+  const dir = mkdtempSync(join(tmpdir(), "agentbox-demo-"));
+  setInterval(() => {
+    for (const p of app.services.projects.list()) {
+      const up = app.services.boxes.state(p.id) === "running";
+      const d = running.get(p.id);
+      if (up && !d) {
+        const secret = app.services.vault.get(`box:${p.id}`, "token");
+        if (!secret) continue;
+        const daemon = new Daemon({
+          serverUrl: `http://127.0.0.1:${port}`,
+          token: `${p.id}.${secret}`,
+          paths: { home: dir, tools: dir, logins: dir, run: join(dir, p.id) },
+          agentCommand: fakeAgentCommand,
+          dryRun: true,
+          log: () => {},
+        });
+        daemon.start();
+        running.set(p.id, daemon);
+      } else if (!up && d) {
+        void d.stop();
+        running.delete(p.id);
+      }
+    }
+  }, 1000);
 }

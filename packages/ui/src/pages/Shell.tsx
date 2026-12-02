@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import { api } from "../api.ts";
 import { Icon, type IconName, Logo, Wordmark } from "../components.tsx";
 import { ACCENTS, applyAppearance, currentAccent, currentTheme } from "../theme.ts";
+import { useLiveUpdates } from "./Sessions.tsx";
 
 const NAV: {
   to: "/projects" | "/sessions" | "/monitor" | "/settings";
@@ -40,6 +41,19 @@ export function Shell({ children }: { children: ReactNode }) {
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: 5 * 60_000 });
   const look = useAppearance();
+  useLiveUpdates();
+  const open = useQuery({
+    queryKey: ["questions", "open"],
+    queryFn: () => api.questions({ state: "open" }),
+    refetchInterval: 60_000,
+  });
+  const waiting = open.data?.length ?? 0;
+  const badge = (to: string) =>
+    to === "/sessions" && waiting > 0 ? (
+      <span className="nav-badge" title={`${waiting} open questions`}>
+        {waiting}
+      </span>
+    ) : null;
   const section = NAV.find((n) => path.startsWith(n.to)) ?? NAV[0];
   const accentLabel = ACCENTS.find((a) => a.id === look.accent)?.label ?? "";
   const host = meta.data?.host;
@@ -80,6 +94,7 @@ export function Shell({ children }: { children: ReactNode }) {
             >
               <Icon name={n.icon} />
               <span>{n.label}</span>
+              {badge(n.to)}
             </Link>
           ))}
         </div>
@@ -160,6 +175,7 @@ export function Shell({ children }: { children: ReactNode }) {
           >
             <Icon name={n.icon} size={22} />
             <span>{n.label}</span>
+            {badge(n.to)}
           </Link>
         ))}
       </nav>

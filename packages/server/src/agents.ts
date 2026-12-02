@@ -162,7 +162,8 @@ export class Agents {
     const out: PlannedSession[] = [];
     const repoNames = p.repos.map((r) => slug(r.name));
     if (s.start === "root" || s.start === "both" || p.repos.length === 0) {
-      const root = repoNames.includes(p.id) ? `${p.id}-root` : p.id;
+      // Only next to a repository session of the same name does the root one need a suffix.
+      const root = s.start === "both" && repoNames.includes(p.id) ? `${p.id}-root` : p.id;
       out.push({ agent: id, name: `${s.prefix}${root}${s.suffix}`, cwd: "/src" });
     }
     if (s.start === "each-repo" || s.start === "both") {

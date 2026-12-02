@@ -652,7 +652,7 @@ function themeColors() {
   return { background: v("--term-bg"), foreground: v("--term-fg"), cursor: v("--accent") };
 }
 
-function Xterm({ url }: { url: (cols: number, rows: number) => string }) {
+export function Xterm({ url }: { url: (cols: number, rows: number) => string }) {
   const host = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState(false);
   useEffect(() => {

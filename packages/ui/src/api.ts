@@ -1,4 +1,7 @@
 import type {
+  AgentDefaults,
+  AgentInfo,
+  Answer,
   AuditEvent,
   AuthState,
   BoxStatus,
@@ -8,15 +11,22 @@ import type {
   Helper,
   HelperInput,
   HelperPatch,
+  InstructionsSettings,
   Lease,
   Meta,
   Monitor,
   PluginInfo,
   Project,
+  ProjectAgents,
+  ProjectAgentsSet,
   ProjectCreate,
   ProjectPatch,
+  Question,
   RepoInput,
   RepoPatch,
+  SecretDecl,
+  Session,
+  SessionEvent,
   Suggestions,
 } from "@agentbox/shared";
 
@@ -147,4 +157,74 @@ export const api = {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     return `${proto}//${location.host}/api/v1/projects/${enc(id)}/terminal?shell=${shell}&cols=${cols}&rows=${rows}`;
   },
+  sessionTerminalUrl: (id: string, session: string, cols: number, rows: number) => {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${location.host}/api/v1/projects/${enc(id)}/terminal?session=${enc(session)}&cols=${cols}&rows=${rows}`;
+  },
+  desktopUrl: (id: string) => {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${location.host}/api/v1/projects/${enc(id)}/desktop/vnc`;
+  },
+
+  // ---- agents
+  agentDefaults: () => request<AgentDefaults>("GET", "/api/v1/settings/agents"),
+  setAgentDefaults: (d: AgentDefaults) =>
+    request<AgentDefaults>("PUT", "/api/v1/settings/agents", d),
+  agents: () => request<AgentInfo[]>("GET", "/api/v1/agents"),
+  setAgentKey: (env: string, value: string | null) =>
+    value === null
+      ? request<{ ok: boolean }>("DELETE", `/api/v1/agents/keys/${enc(env)}`)
+      : request<{ ok: boolean }>("PUT", `/api/v1/agents/keys/${enc(env)}`, { value }),
+  instructions: () => request<InstructionsSettings>("GET", "/api/v1/settings/instructions"),
+  setInstructions: (s: InstructionsSettings) =>
+    request<InstructionsSettings>("PUT", "/api/v1/settings/instructions", s),
+  projectAgents: (id: string) =>
+    request<ProjectAgents>("GET", `/api/v1/projects/${enc(id)}/agents`),
+  setProjectAgents: (id: string, s: ProjectAgentsSet) =>
+    request<ProjectAgents>("PUT", `/api/v1/projects/${enc(id)}/agents`, s),
+  setSecrets: (id: string, decls: SecretDecl[]) =>
+    request<Project>("PUT", `/api/v1/projects/${enc(id)}/secrets`, decls),
+  setSecretValue: (id: string, name: string, value: string | null) =>
+    value === null
+      ? request<Project>("DELETE", `/api/v1/projects/${enc(id)}/secrets/${enc(name)}`)
+      : request<Project>("PUT", `/api/v1/projects/${enc(id)}/secrets/${enc(name)}`, { value }),
+  desktop: (id: string) =>
+    request<{ enabled: boolean; running: boolean; rustdesk: { id: string | null } | null }>(
+      "GET",
+      `/api/v1/projects/${enc(id)}/desktop`,
+    ),
+  desktopPassword: (id: string) =>
+    request<{ password: string }>("POST", `/api/v1/projects/${enc(id)}/desktop/password`),
+
+  // ---- sessions and questions
+  sessions: (project?: string) =>
+    request<Session[]>("GET", `/api/v1/sessions${project ? `?project=${enc(project)}` : ""}`),
+  session: (sid: string) => request<Session>("GET", `/api/v1/sessions/${enc(sid)}`),
+  createSession: (id: string, s: { agent: string; cwd: string; name?: string }) =>
+    request<Session>("POST", `/api/v1/projects/${enc(id)}/sessions`, s),
+  deleteSession: (sid: string) =>
+    request<{ ok: boolean }>("DELETE", `/api/v1/sessions/${enc(sid)}`),
+  sessionEvents: (sid: string, after = 0) =>
+    request<SessionEvent[]>("GET", `/api/v1/sessions/${enc(sid)}/events?after=${after}`),
+  sessionStreamUrl: (sid: string) => `/api/v1/sessions/${enc(sid)}/stream`,
+  prompt: (sid: string, text: string) =>
+    request<Session>("POST", `/api/v1/sessions/${enc(sid)}/prompt`, { text }),
+  cancelSession: (sid: string) => request<Session>("POST", `/api/v1/sessions/${enc(sid)}/cancel`),
+  stopSession: (sid: string) => request<Session>("POST", `/api/v1/sessions/${enc(sid)}/stop`),
+  sessionMode: (sid: string, mode: "chat" | "terminal") =>
+    request<Session>("POST", `/api/v1/sessions/${enc(sid)}/mode`, { mode }),
+  questions: (q: { state?: string; project?: string; session?: string } = {}) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
+    return request<Question[]>("GET", `/api/v1/questions${qs.size ? `?${qs}` : ""}`);
+  },
+  answer: (qid: number, a: Answer) =>
+    request<Question>("POST", `/api/v1/questions/${qid}/answer`, a),
+
+  // ---- notifications
+  push: () => request<{ publicKey: string; subscriptions: number }>("GET", "/api/v1/push"),
+  subscribe: (sub: PushSubscriptionJSON) =>
+    request<{ ok: boolean }>("POST", "/api/v1/push/subscriptions", sub),
+  unsubscribe: (endpoint: string) =>
+    request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
+  testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),
 };

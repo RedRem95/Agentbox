@@ -7,9 +7,10 @@ import {
 } from "@tanstack/react-router";
 import { AuthGate } from "./pages/Auth.tsx";
 import { MonitorPage, type MonitorTab } from "./pages/Monitor.tsx";
-import { SessionsPage, SettingsPage, type SettingsTab } from "./pages/Other.tsx";
+import { SETTINGS_TABS, SettingsPage, type SettingsTab } from "./pages/Other.tsx";
 import { PROJECT_TABS, ProjectPage, type ProjectTab } from "./pages/Project.tsx";
 import { ProjectsPage } from "./pages/Projects.tsx";
+import { SessionPage, SessionsPage } from "./pages/Sessions.tsx";
 import { Shell } from "./pages/Shell.tsx";
 
 const rootRoute = createRootRoute({
@@ -64,12 +65,17 @@ const sessionsRoute = createRoute({
   path: "/sessions",
   component: SessionsPage,
 });
+export const sessionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/sessions/$sessionId",
+  component: SessionPage,
+});
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 export const monitorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/monitor",
   validateSearch: (s: Record<string, unknown>): { tab?: MonitorTab; c?: string } => ({
-    ...(s.tab === "system" || s.tab === "containers" ? { tab: s.tab } : {}),
+    ...(s.tab === "system" || s.tab === "containers" || s.tab === "agents" ? { tab: s.tab } : {}),
     ...(str(s.c) ? { c: str(s.c) } : {}),
   }),
   component: MonitorPage,
@@ -78,7 +84,9 @@ export const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
   validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab; plugin?: string } => ({
-    ...(s.tab === "plugins" ? { tab: s.tab as SettingsTab } : {}),
+    ...(SETTINGS_TABS.includes(s.tab as SettingsTab) && s.tab !== "general"
+      ? { tab: s.tab as SettingsTab }
+      : {}),
     ...(str(s.plugin) ? { plugin: str(s.plugin) } : {}),
   }),
   component: SettingsPage,
@@ -90,6 +98,7 @@ const routeTree = rootRoute.addChildren([
   newProjectRoute,
   projectRoute,
   sessionsRoute,
+  sessionRoute,
   monitorRoute,
   settingsRoute,
 ]);

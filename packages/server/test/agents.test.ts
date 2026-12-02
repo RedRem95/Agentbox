@@ -104,7 +104,7 @@ describe("agents and sessions", () => {
     expect(kinds).toContain("plan");
     // Chunks are merged into one message.
     expect(ev.filter((e) => e.kind === "agent")).toHaveLength(1);
-    expect(String(ev.find((e) => e.kind === "agent")?.data.text)).toContain("Fix the login bug");
+    expect(String(ev.find((e) => e.kind === "agent")?.data.text)).toContain("all green");
     expect(ev.find((e) => e.kind === "tool")?.data).toMatchObject({
       title: "Read README.md",
       status: "completed",
@@ -186,9 +186,10 @@ describe("agents and sessions", () => {
     ).json()) as { id: number; blocking: boolean };
     expect(asked.blocking).toBe(false);
     await ctx.s.call("POST", `/api/v1/questions/${asked.id}/answer`, { text: "Yes, to tiles" });
-    const ev = await idle(sess.id, (e) =>
-      e.some((x) => x.kind === "agent" && String(x.data.text).includes("Answer to your question")),
-    );
+    const ev = await idle(sess.id, (e) => {
+      const i = e.findLastIndex((x) => x.kind === "user" && x.data.by === "agentbox");
+      return i >= 0 && e.slice(i).some((x) => x.kind === "agent");
+    });
     const user = ev.filter((e) => e.kind === "user").at(-1);
     expect(user?.data).toMatchObject({ by: "agentbox" });
     expect(String(user?.data.text)).toContain('"Rename the table?": Yes, to tiles');

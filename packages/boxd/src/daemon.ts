@@ -190,7 +190,11 @@ export class Daemon {
   private agentFor(s: LinkSession): AgentProcess {
     let a = this.agents.get(s.id);
     if (!a) {
-      a = new AgentProcess(s, (m) => this.send(m), { command: this.command(s), env: {} });
+      a = new AgentProcess(s, (m) => this.send(m), {
+        command: this.command(s),
+        // Inside a box these are set already; the demo and tests run daemons in one process.
+        env: { AGENTBOX_SERVER_URL: this.opts.serverUrl, AGENTBOX_TOKEN: this.opts.token },
+      });
       this.agents.set(s.id, a);
       const created = a;
       void created.exited().then(() => {

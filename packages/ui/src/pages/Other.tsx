@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
-import { ago, ErrorAlert, useToast } from "../components.tsx";
+import { ago, ErrorAlert, Switch, useToast } from "../components.tsx";
 import {
   ACCENTS,
   type Accent,
@@ -11,21 +11,8 @@ import {
   currentTheme,
   type Theme,
 } from "../theme.ts";
+import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
-
-export function SessionsPage() {
-  return (
-    <div className="page">
-      <h1 className="h1">Sessions</h1>
-      <div className="empty">
-        <h2 className="h2">No sessions yet</h2>
-        <Link to="/projects" className="btn">
-          Projects
-        </Link>
-      </div>
-    </div>
-  );
-}
 
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(currentTheme());
@@ -73,7 +60,92 @@ function Appearance() {
   );
 }
 
-export type SettingsTab = "general" | "plugins";
+export type SettingsTab = "general" | "agents" | "instructions" | "plugins";
+export const SETTINGS_TABS: SettingsTab[] = ["general", "agents", "instructions", "plugins"];
+
+function urlKey(base64: string): Uint8Array<ArrayBuffer> {
+  const pad = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+function Notifications() {
+  const toast = useToast();
+  const supported = "serviceWorker" in navigator && "PushManager" in window;
+  const [sub, setSub] = useState<PushSubscription | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!supported) return;
+    void navigator.serviceWorker.getRegistration("/").then(async (r) => {
+      setSub((await r?.pushManager.getSubscription()) ?? null);
+    });
+  }, [supported]);
+  const turnOn = async () => {
+    setBusy(true);
+    try {
+      if ((await Notification.requestPermission()) !== "granted") {
+        throw new Error("The browser didn't allow notifications.");
+      }
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      const { publicKey } = await api.push();
+      const s = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlKey(publicKey),
+      });
+      await api.subscribe(s.toJSON());
+      setSub(s);
+      toast("Notifications are on for this device.");
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const turnOff = async () => {
+    if (!sub) return;
+    setBusy(true);
+    try {
+      await api.unsubscribe(sub.endpoint);
+      await sub.unsubscribe();
+      setSub(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card">
+      <h2 className="h2">Notifications</h2>
+      <span className="small muted">
+        A notification on this device when an agent asks something. Browsers need HTTPS (or
+        localhost) for this.
+      </span>
+      {!supported ? (
+        <p className="small muted">This browser can't receive notifications.</p>
+      ) : (
+        <div className="check-row">
+          <strong>On this device</strong>
+          <Switch
+            label="Notifications on this device"
+            checked={sub !== null}
+            onChange={(on) => void (busy ? null : on ? turnOn() : turnOff())}
+          />
+        </div>
+      )}
+      {sub && (
+        <div className="actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={async () => toast(`Sent to ${(await api.testPush()).sent} devices.`)}
+          >
+            Send a test
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 function SshKeys() {
   const qc = useQueryClient();
@@ -132,6 +204,8 @@ export function SettingsPage() {
         {(
           [
             ["general", "General"],
+            ["agents", "Agents"],
+            ["instructions", "Instructions & files"],
             ["plugins", "Plugins"],
           ] as const
         ).map(([id, label]) => (
@@ -150,6 +224,8 @@ export function SettingsPage() {
         ))}
       </div>
       {tab === "general" && <GeneralSettings />}
+      {tab === "agents" && <AgentsSettings />}
+      {tab === "instructions" && <InstructionsSettingsTab />}
       {tab === "plugins" && <PluginsSettings selected={plugin} />}
     </div>
   );
@@ -163,6 +239,7 @@ function GeneralSettings() {
   return (
     <div className="grid2">
       <Appearance />
+      <Notifications />
       <SshKeys />
       <section className="card">
         <h2 className="h2">Sign-in</h2>
