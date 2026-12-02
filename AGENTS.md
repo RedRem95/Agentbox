@@ -37,7 +37,11 @@ Housekeeping:
   carry it over.
 - Control plane (`packages/`: server, web UI, CLI, shared types; TypeScript on Bun): `bun install`,
   then `bun run lint`, `bun run typecheck`, `bun test`, `bun run build`. Screenshots:
-  `bun run screenshots` regenerates `docs/screenshots/` from demo data.
+  `bun run screenshots` regenerates `docs/screenshots/` from demo data. Box image:
+  `docker build -f docker/box.Dockerfile -t agentbox-box:dev .`, then `scripts/box-e2e.sh
+  agentbox-box:dev` runs a real box end to end (needs Docker).
+- Tests never touch Docker: they use `FakeDocker` from `packages/runner`. Only the e2e script and
+  the CI job of the same name start real containers.
 - MVP (`cli/`, `image/`): `cd cli && uv run --with pytest pytest`. Lint: `ruff check cli` and
   `shellcheck` on scripts.
 - User-facing changes get an entry under "Unreleased" in CHANGELOG.md.

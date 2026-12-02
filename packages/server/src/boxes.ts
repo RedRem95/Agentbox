@@ -54,6 +54,8 @@ export interface BoxOptions {
   kvmGid: number | null;
   hostName: string;
   intervalMs?: number;
+  /** Demo runner: host use comes from the containers, not from this machine. */
+  demo?: boolean;
 }
 
 const AREAS_LABEL = "agentbox.areas";
@@ -211,15 +213,9 @@ export class Boxes {
       for (const e of result.errors) this.errors.set(e.container, e.message);
       this.pending = new Set(result.pending);
       for (const a of result.actions) console.log(`agentbox: ${a}`);
-      if (this.opts.selfContainer) {
-        for (const p of this.runningProjects()) {
-          try {
-            await docker.connect(this.opts.names.network(p), this.opts.selfContainer, ["agentbox"]);
-          } catch {
-            // Not fatal: boxes just can't reach the box API.
-          }
-        }
-      }
+      // Joining a network makes Docker briefly re-plumb this container's published port, which
+      // would cut the request that is waiting for this sync. So it happens a moment later.
+      if (this.opts.selfContainer) setTimeout(() => void this.joinProjectNetworks(), 1500);
       this.actual = new Map(
         (await docker.list({ [LABEL.server]: this.serverId })).map((c) => [c.name, c]),
       );
@@ -237,6 +233,24 @@ export class Boxes {
         !wasReady.has(p)
       ) {
         this.onStarted(p);
+      }
+    }
+  }
+
+  private joined = new Set<string>();
+
+  /** The server joins each running project's network as "agentbox", for the box API. */
+  private async joinProjectNetworks(): Promise<void> {
+    const self = this.opts.selfContainer;
+    if (!self || !this.opts.docker) return;
+    for (const p of this.runningProjects()) {
+      const net = this.opts.names.network(p);
+      if (this.joined.has(net)) continue;
+      try {
+        await this.docker.connect(net, self, ["agentbox"]);
+        this.joined.add(net);
+      } catch {
+        // Not fatal: the box can't reach the box API until the next try.
       }
     }
   }
@@ -659,7 +673,8 @@ export class Boxes {
     const hostMem = facts ? facts.memoryBytes / GB : totalmem() / GB;
     this.refreshDisk();
     const disk = this.disk?.usage ?? null;
-    const gpu = (facts?.runtimes ?? []).includes("nvidia") || existsSync("/dev/dri");
+    const gpu =
+      (facts?.runtimes ?? []).includes("nvidia") || (!this.opts.demo && existsSync("/dev/dri"));
     const image = this.enabled
       ? await this.docker.hasImage(this.opts.image).catch(() => false)
       : false;
@@ -706,8 +721,13 @@ export class Boxes {
         name: this.opts.hostName,
         cpus: hostCpus,
         memoryGb: r1(hostMem),
-        cpuUsed: r1(this.cpu.busy ?? running.reduce((n, c) => n + (c.cpu ?? 0), 0)),
-        memoryUsedGb: r1(memoryUsedGb() ?? running.reduce((n, c) => n + (c.memoryGb ?? 0), 0)),
+        cpuUsed: r1(
+          (this.opts.demo ? null : this.cpu.busy) ?? running.reduce((n, c) => n + (c.cpu ?? 0), 0),
+        ),
+        memoryUsedGb: r1(
+          (this.opts.demo ? null : memoryUsedGb()) ??
+            running.reduce((n, c) => n + (c.memoryGb ?? 0), 0),
+        ),
         cpuAllocated: r1(running.reduce((n, c) => n + c.limits.cpus, 0)),
         memoryAllocatedGb: r1(running.reduce((n, c) => n + c.limits.memoryGb, 0)),
         disk: disk

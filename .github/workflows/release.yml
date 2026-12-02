@@ -104,6 +104,31 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - id: box-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}-box
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+          labels: |
+            org.opencontainers.image.title=agentbox-box
+            org.opencontainers.image.description=The container coding agents work in, started by the agentbox server
+            org.opencontainers.image.licenses=MIT
+
+      - name: Build and push the box image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/box.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.box-meta.outputs.tags }}
+          labels: ${{ steps.box-meta.outputs.labels }}
+          cache-from: type=gha,scope=box
+          cache-to: type=gha,mode=max,scope=box
+
       - name: Attach versioned wrapper
         run: |
           mkdir -p dist

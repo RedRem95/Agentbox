@@ -13,7 +13,7 @@ const pct = (a: number, b: number) => `${Math.min(100, b > 0 ? (a / b) * 100 : 0
 const KIND: Record<ContainerInfo["kind"], string> = {
   box: "Box",
   helper: "Helper",
-  "shared-helper": "Shared helper",
+  "shared-helper": "Shared",
 };
 
 function uptime(iso: string | null): string {
@@ -255,7 +255,9 @@ function Containers({
                 <span style={c.restarts ? { color: "var(--warn-ink)" } : undefined}>
                   {c.restarts}
                 </span>
-                <span className="small accent-text">{c.lease ? c.lease.holder : ""}</span>
+                <span className="small accent-text" title={c.lease?.holder}>
+                  {c.lease ? c.lease.holder : ""}
+                </span>
               </div>
             ))}
           </div>
@@ -286,12 +288,13 @@ function Containers({
           </div>
         </div>
       </section>
-      {sel && <Details c={sel} />}
+      {sel && <Details c={sel} picked={Boolean(selected)} />}
     </div>
   );
 }
 
-function Details({ c }: { c: ContainerInfo }) {
+/** On phones only once a container was picked; on wider screens the first one by default. */
+function Details({ c, picked }: { c: ContainerInfo; picked: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const restart = useMutation({
@@ -312,7 +315,10 @@ function Details({ c }: { c: ContainerInfo }) {
   });
   const project = c.projects[0];
   return (
-    <aside aria-label="Container details" className="aside first-m card">
+    <aside
+      aria-label="Container details"
+      className={`aside first-m card ${picked ? "" : "desk-only"}`}
+    >
       <div className="meter-head" style={{ alignItems: "flex-start" }}>
         <div className="stack" style={{ gap: 2 }}>
           <h2 className="h2 mono wrap-any" style={{ fontSize: 15 }}>

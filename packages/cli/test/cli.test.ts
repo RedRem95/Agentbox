@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FakeDocker } from "@agentbox/runner";
 import { createApp } from "../../server/src/app.ts";
 import { Auth } from "../../server/src/auth.ts";
 import { openDb } from "../../server/src/db/index.ts";
@@ -17,7 +18,11 @@ beforeAll(async () => {
   const db = openDb(":memory:");
   const auth = new Auth(db);
   await auth.bootstrap({ username: "admin", password: "correct-horse-battery" });
-  const app = createApp({ db, auth });
+  const app = createApp({
+    db,
+    auth,
+    runner: { docker: new FakeDocker(), image: "agentbox-box:test" },
+  });
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
   url = `http://127.0.0.1:${server.port}`;
 });
@@ -68,6 +73,11 @@ describe("cli", () => {
     expect((await cli(["project", "show", "demo"])).out).toContain("Node 22");
     expect(JSON.parse((await cli(["project", "show", "demo", "--json"])).out).id).toBe("demo");
     expect((await cli(["project", "export", "demo"])).out).toContain("version: 1");
+
+    expect((await cli(["project", "start", "demo"])).out).toBe("demo: running");
+    const status = await cli(["project", "status", "demo"]);
+    expect(status.out).toMatch(/CONTAINER\s+STATUS\s+CPU\s+MEMORY\nagentbox-demo\s+running/);
+    expect((await cli(["project", "stop", "demo"])).out).toBe("demo: stopped");
 
     expect((await cli(["logout"])).code).toBe(0);
     await expect(cli(["project", "ls", "--server", url])).rejects.toThrow("Not signed in");

@@ -968,7 +968,7 @@ code.inline {
   min-width: 0;
 }
 .split > .aside {
-  flex: 0 0 380px;
+  flex: 0 0 340px;
   min-width: 0;
 }
 .table {
@@ -977,7 +977,7 @@ code.inline {
 }
 .table > div {
   display: grid;
-  grid-template-columns: minmax(180px, 2.2fr) 1fr 1.2fr 1.1fr 0.8fr 1.1fr 0.6fr 1.4fr;
+  grid-template-columns: minmax(160px, 1.9fr) 0.6fr 0.9fr 1.1fr 0.7fr 1.2fr 0.9fr 1.3fr;
   gap: 10px;
   align-items: center;
   padding: 10px 14px;
@@ -992,6 +992,14 @@ code.inline {
 }
 .table > div[data-selected="true"] {
   background: var(--accent-row);
+}
+.table > div > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.table > div:first-child > span {
+  overflow: visible;
 }
 .table button.mono {
   text-align: left;
@@ -1035,6 +1043,11 @@ code.inline {
 .card-accent {
   border-color: var(--accent-line);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+.suggestion-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 10px;
 }
 .check.suggestion {
   background: var(--surface-2);
@@ -1099,7 +1112,8 @@ select.input {
     color: var(--accent-text);
     background: none;
   }
-  .desk {
+  .desk,
+  .desk-only {
     display: none;
   }
   .mob {

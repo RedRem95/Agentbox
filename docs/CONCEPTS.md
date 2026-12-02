@@ -143,8 +143,12 @@ A plugin definition describes:
 - **packages** to install in the box (e.g. a client tool)
 - **per-task** resources (e.g. one database per task) and whether its data is **synced** when a box
   moves to another machine
-- whether agents may read its logs and restart it
+- whether agents may read its logs and restart it (`agent_control`)
 - the text the agents are told about it
+
+Devices are limited to `/dev/kvm` and `/dev/dri`. Inside a box, agents reach their helpers by name
+(`db`, `phone`) and manage them with `agentbox-box` (list, logs, restart, lease, release); the
+server decides what is allowed.
 
 Example – a user adds MongoDB, which agentbox doesn't ship:
 
@@ -170,6 +174,7 @@ capabilities:
   box_packages: [mongosh]
   per_task: { database: "task_{task}" }
   sync: true
+  agent_control: true
 agent_info: >-
   MongoDB at {host}:27017. The connection string is in $MONGODB_URI; the MCP server "mongodb" can
   query it.

@@ -1,4 +1,5 @@
 import {
+  formatMemoryLabel,
   type HelperPlugin,
   type PluginInfo,
   parseHelperPlugin,
@@ -158,7 +159,7 @@ function PluginDetails({ p, onEdit }: { p: PluginInfo; onEdit: () => void }) {
             </span>
             <span className="muted">Defaults</span>
             <span className="mono small">
-              cpus {p.defaults.cpus} · memory {p.defaults.memoryGb} GB
+              cpus {p.defaults.cpus} · memory {formatMemoryLabel(p.defaults.memoryGb)}
             </span>
           </div>
         </div>

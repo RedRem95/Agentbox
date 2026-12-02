@@ -1,12 +1,14 @@
 # syntax=docker/dockerfile:1
 # The agentbox control plane: one image, started as `server` (default), `ui` or `cli`.
-# The box the agents work in is a separate image (the MVP's Dockerfile in the repository root,
-# later agentbox-box).
+# The box the agents work in is a separate image: docker/box.Dockerfile (agentbox-box).
+# The server's built-in runner needs the Docker socket: mount /var/run/docker.sock and add its
+# group (--group-add $(stat -c %g /var/run/docker.sock)).
 
 FROM oven/bun:1.4.5 AS build
 WORKDIR /src
 COPY package.json bun.lock tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
+COPY packages/runner/package.json packages/runner/
 COPY packages/server/package.json packages/server/
 COPY packages/ui/package.json packages/ui/
 COPY packages/cli/package.json packages/cli/

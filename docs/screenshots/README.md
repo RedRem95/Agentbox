@@ -14,7 +14,7 @@ files from here, so a picture exists once and is updated once.
 - **Format:** PNG, no device frames, no annotations baked in (put arrows or notes in the PR text).
 - `bun run screenshots` (`scripts/screenshots.ts`) builds the web UI and regenerates all of them
   with Playwright, using a temporary server and the demo projects from `scripts/lib/demo.ts`. Add new views to that
-  script. CPU and memory figures are those of the machine it runs on.
+  script. The server box in the sidebar shows the CPUs and memory of the machine it runs on.
 
 ## Demo projects
 
@@ -24,14 +24,16 @@ change one, update this table.
 
 | Project | Created from | Repositories | Agents | Shows |
 |---|---|---|---|---|
-| Mosaicast | quickstart, `mosaicast/mosaicast-core` | 7: core, plugin SDK, four plugins, edge proxy | `claude`, `start: both` (one in `/src`, one per repo) | many repos, mixed base branches, helper, files, tasks, bigger box |
-| Jourfold | quickstart, `travelrepo-org/jourfold` | 2: jourfold, travelrepo | `claude`, `start: root` (one for both) | Android emulators as helpers, bigger box |
-| agentbox | quickstart, `RedRem95/Agentbox` | 1 | `claude` and `codex` in `/src` | the simplest case, default box |
-| Greenhouse | by hand, one repository at a time | 4: firmware, dashboard, home-assistant, esphome | – | no `.agentbox.yaml`, https/ssh/scp URLs on a self-hosted forge, branches `production` and `dev`, a reference repo kept out of tasks, small box |
+| Mosaicast | quickstart, `mosaicast/mosaicast-core` | 7: core, plugin SDK, four plugins, edge proxy | `claude`, `start: both` (one in `/src`, one per repo) | many repos, mixed base branches, a Postgres helper from the file, files, tasks, bigger box; running, used for the terminal |
+| Jourfold | quickstart, `travelrepo-org/jourfold` | 2: jourfold, travelrepo | `claude`, `start: root` (one for both) | Android emulators: a shared `phone` with a lease, an exclusive `tablet`; bigger box; running |
+| agentbox | quickstart, `RedRem95/Agentbox` | 1 | `claude` and `codex` in `/src` | the simplest case, default box; its file changes after creation, so the overview shows "Suggested by repository" |
+| Greenhouse | by hand, one repository at a time | 4: firmware, dashboard, home-assistant, esphome | – | no `.agentbox.yaml`, https/ssh/scp URLs on a self-hosted forge, branches `production` and `dev`, a reference repo kept out of tasks, small box, a helper from the user's own plugin (`mosquitto`); stopped |
 
 The first three are real public repositories. They have no `.agentbox.yaml` upstream; the files in
 `demo.ts` are written for the demo, and a local git server serves them in place of github.com with
 fixed commits, so screenshots don't change between runs. Greenhouse is made up and never cloned.
+The server runs with `AGENTBOX_RUNNER=demo`: containers are made up (`FakeDocker`), with stable
+CPU and memory figures, so no Docker is needed.
 
 ## When to update
 

@@ -14,6 +14,8 @@ Usage:
   agentbox project ls [--json]                  list projects
   agentbox project show <id> [--json]           one project
   agentbox project export <id>                  the project as YAML (.agentbox.yaml format)
+  agentbox project start|stop|recreate <id>     the project's box and helpers
+  agentbox project status <id> [--json]         state of the box and its containers
 
 Environment:
   AGENTBOX_SERVER   server URL (default from login, else http://localhost:${DEFAULT_PORT})
@@ -133,8 +135,33 @@ export async function run(argv: string[], io: Io): Promise<number> {
         return 0;
       }
       const id = pargs[0];
-      if ((sub === "show" || sub === "export") && !id)
+      const needsId = ["show", "export", "start", "stop", "recreate", "status"];
+      if (sub && needsId.includes(sub) && !id)
         throw new CliError(`agentbox project ${sub} <id>`, 2);
+      if (id && (sub === "start" || sub === "stop" || sub === "recreate" || sub === "status")) {
+        const st = await c.box(id, sub === "status" ? undefined : sub);
+        if (json) {
+          io.out(JSON.stringify(st, null, 2));
+          return 0;
+        }
+        io.out(`${id}: ${st.state}${st.detail ? ` – ${st.detail}` : ""}`);
+        if (st.pending.length)
+          io.out(`Saved changes to ${st.pending.join(", ")}: recreate to use them.`);
+        if (sub === "status") {
+          io.out(
+            table([
+              ["CONTAINER", "STATUS", "CPU", "MEMORY"],
+              ...st.containers.map((x) => [
+                x.name,
+                x.status,
+                x.cpu === null ? "-" : `${x.cpu}/${x.limits.cpus}`,
+                x.memoryGb === null ? "-" : `${x.memoryGb}/${x.limits.memoryGb} GB`,
+              ]),
+            ]),
+          );
+        }
+        return 0;
+      }
       if (sub === "show" && id) {
         const p = await c.project(id);
         io.out(json ? JSON.stringify(p, null, 2) : describe(p));

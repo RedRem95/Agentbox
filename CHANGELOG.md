@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – boxes, helpers and monitor (milestone 2)
+
+- **Boxes:** Start, Stop and Recreate in the web UI. Saved changes to a running box show as
+  pending until a recreate. Home, `/src`, toolchains and SSH host keys live in volumes and survive
+  a recreate.
+- **Box image** `agentbox-box` (`docker/box.Dockerfile`): installs the project's toolchains on first
+  start, clones the repositories and runs their setup command once, runs herdr and sshd.
+- **Built-in runner:** the server talks to Docker over its socket, no Compose. Each project gets
+  its own network; everything carries the server's label, nothing else is touched.
+- **Helpers** from **helper plugins** (builtin: postgres, android-emulator, playwright; your own in
+  Settings › Plugins, also drafted from an image). A helper belongs to one project or is shared by
+  several. Passwords are generated per helper and stored encrypted.
+- **Leases** on helpers, and a box API for the agents in a box (`agentbox-box helpers|logs|restart|lease|release`).
+  Logs and restarts only where the plugin allows it.
+- **Monitor:** host, containers with CPU, memory, restarts and leases, health checks, live logs.
+- **Terminal** in the browser (shell or herdr), **SSH** with keys from Settings › SSH keys.
+- **Quickstart** applies `helpers:` from `.agentbox.yaml`. Shared helpers and plugins the
+  repository brings in `.agentbox/plugins/` need a tick. Exports carry the helpers.
+- **Following `.agentbox.yaml`:** a project follows the file on a branch of one of its
+  repositories; changes show under "Suggested by repository" and are applied per section.
+- **CLI:** `project start|stop|recreate|status`.
+
 ### Added – the real implementation (milestone 1)
 
 - **Server and web UI** (TypeScript on Bun, `packages/`): SQLite database, REST API with
@@ -24,7 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - **New CLI** (`packages/cli`, single file): `login`, `logout`, `project ls|show|export`. The MVP
   CLI stays for now.
 
-The new server can't start boxes yet; the MVP CLI below still does.
+The MVP CLI below still works; agents (milestone 3) only run with it so far.
 
 ### Changed
 

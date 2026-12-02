@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck -S warning agentbox image/*.sh docker/*.sh .github/scripts/*.sh
+        run: shellcheck -S warning agentbox image/*.sh docker/*.sh docker/box/*.sh scripts/*.sh .github/scripts/*.sh
       - uses: astral-sh/setup-uv@v7
       - name: ruff
         run: uvx ruff check cli
@@ -94,6 +94,33 @@ jobs:
           curl -fsS localhost:8420/ | grep -q '<div id="root">'
           curl -fsS localhost:8420/openapi.json | grep -q '"/api/v1/projects"'
           docker logs abx
+
+  box-image:
+    name: Box image and end-to-end run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/box.Dockerfile
+          load: true
+          tags: agentbox-box:ci
+          cache-from: type=gha,scope=box
+          cache-to: type=gha,mode=max,scope=box
+      - name: Smoke test
+        run: |
+          docker run --rm --entrypoint herdr agentbox-box:ci --version
+          docker run --rm --entrypoint agentbox-box agentbox-box:ci --help | grep -q lease
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      # A real box with a repository and a Postgres helper, started by the server's runner
+      - name: End to end
+        run: scripts/box-e2e.sh agentbox-box:ci
 
   test:
     name: Tests (Python ${{ matrix.python }})

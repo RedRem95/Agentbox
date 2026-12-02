@@ -123,6 +123,7 @@ export function ProjectPage() {
         ))}
       </div>
       <BoxBanner id={p.id} box={box.data} />
+      {tab === "overview" && <SuggestionsCard p={p} />}
       {tab === "overview" && <Overview p={p} box={box.data} />}
       {tab === "repos" && <Repositories p={p} />}
       {tab === "helpers" && <HelpersTab p={p} box={box.data} />}
@@ -186,7 +187,6 @@ function Overview({ p, box }: { p: Project; box: BoxStatus | undefined }) {
       </div>
 
       <div className="col">
-        <SuggestionsCard p={p} />
         <ConnectCard p={p} box={box} />
         {pending.length > 0 && (
           <section className="card">

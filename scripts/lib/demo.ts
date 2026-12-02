@@ -5,13 +5,14 @@
  * - Mosaicast: quickstart, seven repositories, an agent per repository plus one across all
  * - Jourfold: quickstart, two repositories, one agent for both
  * - agentbox: quickstart, one repository
- * - Greenhouse: made by hand, mixed hosts and URL styles, a reference repo kept out of tasks
+ * - Greenhouse: made by hand, mixed hosts and URL styles, a reference repo kept out of tasks, a
+ *   helper from the user's own plugin
  *
  * The first three are modelled on real public repositories. None of them has an `.agentbox.yaml`
  * upstream; the files below are written for the demo. The local git server serves these contents
  * in place of github.com, with fixed commits. Greenhouse is made up and never cloned.
  */
-import type { ProjectCreate, RepoInput } from "../../packages/shared/src/index.ts";
+import type { HelperInput, ProjectCreate, RepoInput } from "../../packages/shared/src/index.ts";
 import type { RepoFiles } from "./git-http.ts";
 
 const readme = (title: string, text: string) => `# ${title}\n\n${text}\n`;
@@ -73,7 +74,7 @@ repos:
     toolchains: [dotnet@10.0.100]
 box: { cpus: 6, memory: 12g }
 helpers:
-  phone: { plugin: android-emulator }
+  phone: { plugin: android-emulator, shared: true }
   tablet: { plugin: android-emulator }
 agents:
   claude: { enabled: true, start: root }
@@ -91,6 +92,34 @@ agents:
   codex: { enabled: true, start: root }
 browser: true
 `;
+
+/** A later commit to agentbox's file: the project shows it under "Suggested by repository". */
+export const AGENTBOX_UPDATE = AGENTBOX.replace(
+  "toolchains: [bun, python@3.12, uv]",
+  "toolchains: [bun, python@3.12, uv, node@24]",
+).replace("browser: true", "browser: true\nhelpers:\n  e2e: { plugin: playwright }");
+
+/** A plugin of the user's own, for Greenhouse. */
+export const MOSQUITTO = `name: mosquitto
+description: Eclipse Mosquitto MQTT broker for sensors and Home Assistant
+shareable: true
+defaults: { cpus: 0.5, memory: 256m }
+service:
+  image: eclipse-mosquitto:2
+  command: mosquitto -c /mosquitto-no-auth.conf
+volumes: { data: /mosquitto/data }
+capabilities:
+  env: { MQTT_URL: "mqtt://{host}:1883" }
+  box_packages: [mosquitto-clients]
+  agent_control: true
+agent_info: >-
+  MQTT broker at {host}:1883 (also $MQTT_URL), no login. mosquitto_sub and mosquitto_pub are
+  installed in the box.
+`;
+
+/** Public key shown in Settings › SSH keys. */
+export const DEMO_SSH_KEY =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRlbW8ta2V5LWZvci1zY3JlZW5zaG90cy1vbmx5 you@laptop";
 
 export const DEMO_REPOS: Record<string, RepoFiles> = {
   "mosaicast/mosaicast-core": {
@@ -150,12 +179,13 @@ export const JOURFOLD_URL = `${GITHUB}travelrepo-org/jourfold.git`;
 export const AGENTBOX_URL = `${GITHUB}RedRem95/Agentbox.git`;
 
 /** Made by hand in the UI: project first, then one repository at a time. */
-export const GREENHOUSE: { project: ProjectCreate; repos: RepoInput[] } = {
+export const GREENHOUSE: { project: ProjectCreate; repos: RepoInput[]; helpers: HelperInput[] } = {
   project: {
     name: "Greenhouse",
     description: "Sensors, watering and a dashboard for the garden greenhouse",
     box: { cpus: 2, memoryGb: 4 },
   },
+  helpers: [{ name: "mqtt", plugin: "mosquitto" }],
   repos: [
     {
       url: "https://git.example.org/garden/greenhouse-firmware.git",

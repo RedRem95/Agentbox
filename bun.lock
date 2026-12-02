@@ -21,6 +21,9 @@
       "dependencies": {
         "@agentbox/shared": "workspace:*",
       },
+      "devDependencies": {
+        "@agentbox/runner": "workspace:*",
+      },
     },
     "packages/runner": {
       "name": "@agentbox/runner",

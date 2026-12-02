@@ -61,7 +61,39 @@ export class FakeDocker implements DockerApi {
   /** Fixed clock for stable output. */
   now = () => new Date().toISOString();
   /** Answers for the fake terminal: the line typed → output. */
-  shell: (container: string, line: string) => string = () => "";
+  shell: (container: string, line: string) => string = (name, line) => this.demoShell(name, line);
+
+  private demoShell(name: string, line: string): string {
+    const spec = (() => {
+      try {
+        return JSON.parse(this.containers.get(name)?.spec.env.AGENTBOX_SPEC ?? "{}") as {
+          repos?: { name: string }[];
+          helpers?: { name: string; plugin: string }[];
+        };
+      } catch {
+        return {};
+      }
+    })();
+    const cmd = line.trim();
+    if (cmd === "ls") return (spec.repos ?? []).map((r) => `\x1b[1;34m${r.name}\x1b[0m`).join("  ");
+    if (cmd === "agentbox-box helpers") {
+      const rows = [
+        ["HELPER", "PLUGIN", "STATE", "LEASE"],
+        ...(spec.helpers ?? []).map((h) => [h.name, h.plugin, "running", "-"]),
+      ];
+      const w = rows[0]?.map((_, i) => Math.max(...rows.map((r) => (r[i] ?? "").length))) ?? [];
+      return rows
+        .map((r) =>
+          r
+            .map((c, i) => c.padEnd(w[i] ?? 0))
+            .join("  ")
+            .trimEnd(),
+        )
+        .join("\n");
+    }
+    if (cmd === "") return "";
+    return `${cmd.split(" ")[0]}: done`;
+  }
 
   async facts(): Promise<HostFacts> {
     return { version: "29.0.4", cpus: 16, memoryBytes: 64 * 1024 ** 3, runtimes: ["runc"] };
@@ -152,10 +184,16 @@ export class FakeDocker implements DockerApi {
       c.state.labels[LABEL.kind] === "box"
         ? "box"
         : ((c.state.labels[LABEL.plugin] ?? "").split("@")[0] ?? "");
+    let spec: { toolchains?: string[]; repos?: { name: string }[] } = {};
+    try {
+      spec = JSON.parse(c.spec.env.AGENTBOX_SPEC ?? "{}");
+    } catch {
+      // not a box
+    }
     const lines = (LOGS[kind] ?? ["started"]).map((l) =>
       l
-        .replace("{toolchains}", c.spec.env.AGENTBOX_TOOLCHAINS ?? "none")
-        .replace("{repos}", c.spec.env.AGENTBOX_REPOS ?? "repositories"),
+        .replace("{toolchains}", spec.toolchains?.join(", ") || "none")
+        .replace("{repos}", spec.repos?.map((r) => r.name).join(", ") || "nothing"),
     );
     yield `${lines.slice(-opts.tail).join("\n")}\n`;
   }

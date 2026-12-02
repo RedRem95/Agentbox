@@ -11,13 +11,17 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
+import { applyDecisions } from "../packages/shared/src/index.ts";
 import {
+  AGENTBOX_UPDATE,
   AGENTBOX_URL,
   DEMO_REPOS,
+  DEMO_SSH_KEY,
   GITHUB,
   GREENHOUSE,
   JOURFOLD_URL,
   MOSAICAST_URL,
+  MOSQUITTO,
 } from "./lib/demo.ts";
 import { serveRepos } from "./lib/git-http.ts";
 
@@ -63,6 +67,8 @@ async function main() {
         AGENTBOX_HOST_NAME: "nas-01",
         AGENTBOX_ADMIN_PASSWORD: PASSWORD,
         AGENTBOX_GIT_INSTEAD_OF: `${GITHUB}=${git.url}`,
+        // Made-up containers: boxes "run" without Docker, the same on every machine.
+        AGENTBOX_RUNNER: "demo",
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -75,7 +81,9 @@ async function main() {
     const api = await apiClient(base);
     await createFromRepo(api, JOURFOLD_URL);
     await createFromRepo(api, AGENTBOX_URL);
+    await api("PUT", "/api/v1/plugins/mosquitto", { yaml: MOSQUITTO });
     await createByHand(api, GREENHOUSE);
+    await api("PUT", "/api/v1/settings/ssh-keys", { keys: DEMO_SSH_KEY });
     browser = await chromium.launch();
 
     const shoot = async (
@@ -144,6 +152,20 @@ async function main() {
 
     // The quickstart above shows Mosaicast as a new project; now create it like a user would.
     await createFromRepo(api, MOSAICAST_URL);
+    for (const p of ["mosaicast", "jourfold", "agentbox"]) {
+      await api("POST", `/api/v1/projects/${p}/box/start`);
+    }
+    await api("POST", "/api/v1/leases", {
+      project: "jourfold",
+      helper: "phone",
+      holder: "claude@jourfold",
+      purpose: "UI tests on the phone",
+      minutes: 45,
+    });
+    // agentbox's file changes upstream: the overview suggests the changes.
+    git.update("RedRem95/Agentbox", { ".agentbox.yaml": AGENTBOX_UPDATE });
+    await api("POST", "/api/v1/projects/agentbox/follow/check");
+
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
     await shoot("projects-list", { phone: true }, open("/projects", "Jourfold"));
@@ -156,12 +178,43 @@ async function main() {
       open("/projects/mosaicast?tab=repos", "Base branch"),
     );
     await shoot("project-overview-one-agent", {}, open("/projects/jourfold", "Origin"));
-    await shoot("project-overview-one-repo", {}, open("/projects/agentbox", "Origin"));
+    await shoot(
+      "project-overview-one-repo",
+      {},
+      open("/projects/agentbox", "Suggested by repository"),
+    );
+    await shoot(
+      "project-overview-one-repo",
+      { phone: true },
+      open("/projects/agentbox", "Suggested by repository"),
+    );
     await shoot("project-overview-manual", {}, open("/projects/greenhouse", "Origin"));
     await shoot("project-repos-manual", {}, open("/projects/greenhouse?tab=repos", "Base branch"));
+    await shoot("project-helpers", {}, open("/projects/jourfold?tab=helpers", "Leased by"));
+    await shoot(
+      "project-helpers",
+      { phone: true },
+      open("/projects/jourfold?tab=helpers", "Leased by"),
+    );
+    const terminal = async (page: Page) => {
+      await open("/projects/mosaicast?tab=terminal", "dev@mosaicast")(page);
+      await page.locator(".term").click();
+      await page.keyboard.type("ls\r");
+      await page.keyboard.type("agentbox-box helpers\r");
+      await page.getByText("HELPER").first().waitFor();
+    };
+    await shoot("project-terminal", {}, terminal);
     await shoot("project-general", {}, open("/projects/jourfold?tab=general", "Copy or remove"));
+    await shoot("monitor-containers", {}, open("/monitor", "Recent logs"));
+    await shoot("monitor-containers", { phone: true }, open("/monitor", "agentbox-shared-phone"));
+    await shoot("monitor-system", {}, open("/monitor?tab=system", "Checks"));
     await shoot("settings-general", {}, open("/settings", "Appearance"));
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
+    await shoot(
+      "settings-plugins",
+      {},
+      open("/settings?tab=plugins&plugin=mosquitto", "What agents are told"),
+    );
   } finally {
     await browser?.close();
     server.kill();
@@ -199,14 +252,21 @@ async function apiClient(base: string): Promise<Call> {
 /** Quickstart through the API, accepting every decision. */
 async function createFromRepo(call: Call, repoUrl: string) {
   const draft = await call("POST", "/api/v1/drafts", { repoUrl });
-  const accepted = Object.assign({}, ...draft.decisions.map((d: { apply: object }) => d.apply));
-  await call("POST", "/api/v1/projects", { ...draft.project, ...accepted, source: draft.source });
+  await call(
+    "POST",
+    "/api/v1/projects",
+    applyDecisions(
+      { ...draft.project, source: draft.source },
+      draft.decisions.map((d: { apply: object }) => d.apply),
+    ),
+  );
 }
 
 /** The way the UI does it: an empty project, then one repository at a time. */
 async function createByHand(call: Call, demo: typeof GREENHOUSE) {
   const { id } = await call("POST", "/api/v1/projects", demo.project);
   for (const repo of demo.repos) await call("POST", `/api/v1/projects/${id}/repos`, repo);
+  for (const helper of demo.helpers) await call("POST", `/api/v1/projects/${id}/helpers`, helper);
 }
 
 await main();

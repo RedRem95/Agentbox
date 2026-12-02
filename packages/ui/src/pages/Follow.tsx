@@ -78,47 +78,49 @@ export function SuggestionsCard({ p }: { p: Project }) {
           {QUICKSTART_FILE}
         </span>
       </div>
-      {s.sections.map((sec) => (
-        <label key={sec.key} className="check suggestion">
-          <input
-            type="checkbox"
-            checked={!skip.has(sec.key)}
-            onChange={(e) => {
-              const next = new Set(skip);
-              if (e.target.checked) next.delete(sec.key);
-              else next.add(sec.key);
-              setSkip(next);
-            }}
-          />
-          <span className="stack" style={{ gap: 4, minWidth: 0 }}>
-            <span style={{ fontWeight: 600, color: "var(--ink)" }}>
-              {sec.title}
-              {sec.conflict && (
-                <span className="pill pill-warn" style={{ marginLeft: 8 }}>
-                  You changed this too
-                </span>
-              )}
-            </span>
-            {sec.items.map((i) => (
-              <span key={i.label} className="small">
-                {i.label}
-                {i.current !== null && i.next !== null && (
-                  <>
-                    : <span className="muted">{i.current}</span> →{" "}
-                    <span className="mono">{i.next}</span>
-                  </>
-                )}
-                {i.current === null && i.next !== null && (
-                  <>
-                    {" "}
-                    <span className="mono muted">({i.next})</span>
-                  </>
+      <div className="suggestion-grid">
+        {s.sections.map((sec) => (
+          <label key={sec.key} className="check suggestion">
+            <input
+              type="checkbox"
+              checked={!skip.has(sec.key)}
+              onChange={(e) => {
+                const next = new Set(skip);
+                if (e.target.checked) next.delete(sec.key);
+                else next.add(sec.key);
+                setSkip(next);
+              }}
+            />
+            <span className="stack" style={{ gap: 4, minWidth: 0 }}>
+              <span style={{ fontWeight: 600, color: "var(--ink)" }}>
+                {sec.title}
+                {sec.conflict && (
+                  <span className="pill pill-warn" style={{ marginLeft: 8 }}>
+                    You changed this too
+                  </span>
                 )}
               </span>
-            ))}
-          </span>
-        </label>
-      ))}
+              {sec.items.map((i) => (
+                <span key={i.label} className="small">
+                  {i.label}
+                  {i.current !== null && i.next !== null && (
+                    <>
+                      : <span className="muted">{i.current}</span> →{" "}
+                      <span className="mono">{i.next}</span>
+                    </>
+                  )}
+                  {i.current === null && i.next !== null && (
+                    <>
+                      {" "}
+                      <span className="mono muted">({i.next})</span>
+                    </>
+                  )}
+                </span>
+              ))}
+            </span>
+          </label>
+        ))}
+      </div>
       {s.sections.length === 0 && <p className="muted small">Nothing to apply.</p>}
       {s.kept.length > 0 && (
         <span className="small muted">

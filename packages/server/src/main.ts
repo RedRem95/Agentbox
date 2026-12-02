@@ -92,6 +92,8 @@ function runnerOptions(port: number): Partial<BoxOptions> {
   const [from, to] = (env.AGENTBOX_SSH_PORTS ?? "2222-2299").split("-").map(Number);
   return {
     docker,
+    demo: mode === "demo",
+    ...(mode === "demo" ? { kvmGid: 993 } : {}),
     ...(env.AGENTBOX_BOX_IMAGE ? { image: env.AGENTBOX_BOX_IMAGE } : {}),
     serverUrl:
       env.AGENTBOX_BOX_SERVER_URL ??
@@ -126,6 +128,8 @@ async function server(args: string[]) {
     git: { insteadOf: parseInsteadOf(process.env.AGENTBOX_GIT_INSTEAD_OF) },
     secretKey: Vault.keyFromFile(join(dataDir, "server.key")),
     runner: runnerOptions(port),
+    // The demo pretends to have KVM, so screenshots look the same on every machine.
+    ...(process.env.AGENTBOX_RUNNER === "demo" ? { host: { kvm: true, gpu: false } } : {}),
   });
   app.services.boxes.start();
   app.services.follows.start();

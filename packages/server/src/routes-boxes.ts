@@ -393,6 +393,35 @@ export function boxRoutes(app: OpenAPIHono<Env>, s: BoxServices): void {
 
   app.openapi(
     createRoute({
+      method: "post",
+      path: "/api/v1/leases",
+      tags: ["Leases"],
+      summary: "Reserve a helper of a project (holder: who has it, e.g. your name)",
+      request: body(leaseRequestSchema.extend({ project: z.string().min(1).max(40) })),
+      responses: { 200: json(leaseSchema, "Lease"), ...errors },
+    }),
+    (c) => {
+      const input = c.req.valid("json");
+      const h = helpers.get(input.project, input.helper);
+      return c.json(
+        leases.acquire(
+          {
+            container: h.container,
+            helper: h.name,
+            holder: input.holder,
+            purpose: input.purpose,
+            minutes: input.minutes,
+            project: input.project,
+          },
+          c.get("actor"),
+        ),
+        200,
+      );
+    },
+  );
+
+  app.openapi(
+    createRoute({
       method: "delete",
       path: "/api/v1/leases/{leaseId}",
       tags: ["Leases"],
