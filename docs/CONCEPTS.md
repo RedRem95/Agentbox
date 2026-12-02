@@ -32,6 +32,65 @@ Cloning a project copies its configuration, not its data.
 Each repository has a **base branch**: agents branch off it and open pull requests against it. The
 UI shows which branch the user's own checkout is on. A repository can be left out of task folders.
 
+### Quickstart from a repository (`.agentbox.yaml`)
+
+A repository can carry an `.agentbox.yaml` in its root. Projects › `+` › repository URL then opens
+a form pre-filled from that file. The project is created when the user confirms.
+
+- **Format:** the project export format, without installation-specific values (runner, IDs, secret
+  values, token rights). An exported project can be committed as is.
+- **Read once:** after creation the database is the source of truth. If the file changes later, the
+  project shows the diff under "Suggested by repository" to apply in full or in part.
+- **Without the file**, agentbox detects toolchains and versions from the repository's files, CI
+  workflows and `.devcontainer/devcontainer.json`.
+- **Link:** `https://<agentbox>/projects/new?repo=<url>` opens the same form, e.g. as an "Open in
+  agentbox" link in a README.
+- **Private repositories** are read with the Git credentials stored in agentbox (e.g. the GitHub
+  login), never with credentials from the link or the file.
+- **Several repositories:** the file can list more repositories. Their own `.agentbox.yaml` add
+  per-repository settings (setup command, toolchains); project-wide settings come from the first
+  repository. The form shows conflicts.
+
+What the file may describe:
+
+```yaml
+# .agentbox.yaml – read by agentbox when you create a project from this repository
+version: 1
+project:
+  name: mosaicast
+  description: Tile server with plugins
+repos:                        # further repositories of the project, next to this one in /src
+  - url: https://github.com/your-org/mosaicast-web.git
+    base_branch: develop
+base_branch: main             # of this repository
+setup: uv sync                # runs once after the first clone
+toolchains: [python@3.12, uv, node@22, pnpm]
+box: { memory: 8g, cpus: 4 }
+helpers:
+  db: { plugin: postgres }
+  phone: { plugin: android-emulator, shared: true }
+agents:
+  claude: { enabled: true, start: both }   # root (/src), each-repo or both
+  codex: { enabled: true, start: root }
+browser: true
+instructions: .agentbox/instructions.md   # project instructions, a path in this repository
+files:
+  - { path: /src/mosaicast-core/.env.example, from: .agentbox/env.example }
+secrets:                      # declared here, values are entered by the user
+  - { name: tile-api-key, description: API key for the tile provider, env: TILE_API_KEY }
+tasks: { isolation: worktree, per_task_database: true }
+```
+
+A repository is untrusted input:
+
+- The file declares secrets; the user enters their values in the form.
+- Settings that give the box more rights are listed under "Needs your decision" and start
+  unticked: devices, privileged containers, agents restarting helpers, shared helpers, resources
+  above the defaults, plugin sources for agent plugins.
+- Helpers name a helper plugin. A plugin the server doesn't have yet can be defined in
+  `.agentbox/plugins/<name>.yaml`; the user reviews it before it is installed.
+- The audit log records the repository and commit a project was created from.
+
 ## Helpers and helper plugins
 
 Helpers are containers next to the box: emulators, databases, browsers, mail catchers. Each comes

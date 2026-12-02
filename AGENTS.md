@@ -22,6 +22,9 @@ Screenshots:
 - `docs/screenshots/` is the one folder for screenshots used by the README and the documentation
   (conventions in [its README](docs/screenshots/README.md)). Every PR checks whether they need
   updating and updates them in the same PR.
+- Screenshots and examples use the four demo projects in `scripts/lib/demo.ts` (Mosaicast,
+  Jourfold, agentbox, Greenhouse). [docs/screenshots/README.md](docs/screenshots/README.md) says
+  which case each one covers.
 - When you work on the UI, **show screenshots in the chat** to communicate changes, options and
   ideas instead of only describing them. Use Playwright to take them.
 
@@ -32,6 +35,10 @@ Housekeeping:
   API and MCP descriptions, the text agents get. Only the conversation with the maintainer may be
   in another language. The German CLI output is an MVP leftover; the real implementation does not
   carry it over.
-- Tests: `cd cli && uv run --with pytest pytest`. Lint: `ruff check cli` and `shellcheck` on scripts.
+- Control plane (`packages/`: server, web UI, CLI, shared types; TypeScript on Bun): `bun install`,
+  then `bun run lint`, `bun run typecheck`, `bun test`, `bun run build`. Screenshots:
+  `bun run screenshots` regenerates `docs/screenshots/` from demo data.
+- MVP (`cli/`, `image/`): `cd cli && uv run --with pytest pytest`. Lint: `ruff check cli` and
+  `shellcheck` on scripts.
 - User-facing changes get an entry under "Unreleased" in CHANGELOG.md.
 - The version lives only in `cli/agentbox_cli/__init__.py`.

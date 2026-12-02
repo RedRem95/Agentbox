@@ -1,0 +1,170 @@
+import { formatMemoryLabel } from "@agentbox/shared";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { type ReactNode, useState } from "react";
+import { api } from "../api.ts";
+import { Icon, type IconName, Logo, Wordmark } from "../components.tsx";
+import { ACCENTS, applyAppearance, currentAccent, currentTheme } from "../theme.ts";
+
+const NAV: {
+  to: "/projects" | "/sessions" | "/monitor" | "/settings";
+  label: string;
+  icon: IconName;
+}[] = [
+  { to: "/projects", label: "Projects", icon: "projects" },
+  { to: "/sessions", label: "Sessions", icon: "sessions" },
+  { to: "/monitor", label: "Monitor", icon: "monitor" },
+  { to: "/settings", label: "Settings", icon: "settings" },
+];
+
+function useAppearance() {
+  const [state, setState] = useState({ theme: currentTheme(), accent: currentAccent() });
+  return {
+    ...state,
+    toggleTheme() {
+      const theme = state.theme === "dark" ? "light" : "dark";
+      applyAppearance(theme, state.accent);
+      setState({ ...state, theme });
+    },
+    cycleAccent() {
+      const i = ACCENTS.findIndex((a) => a.id === state.accent);
+      const accent = ACCENTS[(i + 1) % ACCENTS.length]?.id ?? "signal";
+      applyAppearance(state.theme, accent);
+      setState({ ...state, accent });
+    },
+  };
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: 5 * 60_000 });
+  const look = useAppearance();
+  const section = NAV.find((n) => path.startsWith(n.to)) ?? NAV[0];
+  const accentLabel = ACCENTS.find((a) => a.id === look.accent)?.label ?? "";
+  const host = meta.data?.host;
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <Logo size={26} />
+          <Wordmark size={17} cursor={false} />
+          <span className="kicker ellipsis">{`// ${section?.label ?? ""}`}</span>
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={look.toggleTheme}
+          aria-label={look.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        >
+          <Icon name={look.theme === "dark" ? "sun" : "moon"} />
+        </button>
+      </header>
+
+      <nav aria-label="Main" className="side">
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px" }}>
+          <Logo />
+          <div className="stack" style={{ gap: 5 }}>
+            <Wordmark />
+            <span className="kicker">{`control // ${host?.name ?? "server"}`}</span>
+          </div>
+        </div>
+        <div className="nav-list">
+          {NAV.map((n) => (
+            <Link
+              key={n.to}
+              to={n.to}
+              className="nav-item"
+              aria-current={path.startsWith(n.to) ? "page" : undefined}
+            >
+              <Icon name={n.icon} />
+              <span>{n.label}</span>
+            </Link>
+          ))}
+        </div>
+        <div className="nav-list">
+          <span className="kicker" style={{ padding: "0 10px 6px" }}>
+            {"// projects"}
+          </span>
+          {projects.data?.map((p) => (
+            <Link
+              key={p.id}
+              to="/projects/$projectId"
+              params={{ projectId: p.id }}
+              className="side-project"
+              aria-current={path === `/projects/${p.id}` ? "page" : undefined}
+            >
+              <span className={`dot ${p.status === "running" ? "dot-ok" : ""}`} />
+              <span className="ellipsis">{p.name}</span>
+            </Link>
+          ))}
+          {projects.data?.length === 0 && (
+            <span className="muted small" style={{ padding: "0 10px" }}>
+              None yet
+            </span>
+          )}
+        </div>
+        <div className="side-foot">
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ flex: 1, justifyContent: "flex-start", gap: 8, padding: "0 12px" }}
+              onClick={look.toggleTheme}
+            >
+              <Icon name={look.theme === "dark" ? "sun" : "moon"} size={16} />
+              {look.theme === "dark" ? "Light" : "Dark"}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={look.cycleAccent}
+              aria-label={`Accent: ${accentLabel}. Switch accent`}
+              title={`Accent: ${accentLabel}`}
+            >
+              <span
+                style={{
+                  width: 14,
+                  height: 14,
+                  background: "var(--accent)",
+                  boxShadow: "4px 4px 0 var(--hot)",
+                }}
+              />
+            </button>
+          </div>
+          <div className="server-box">
+            <span className="kicker" style={{ color: "var(--accent-text)" }}>
+              {`// server ${host?.name ?? ""}`}
+            </span>
+            {host && (
+              <span>
+                {host.cpus} cores · {formatMemoryLabel(host.memoryGb)} ·{" "}
+                {host.kvm ? "KVM" : "no KVM"}
+              </span>
+            )}
+            <span className="mono" style={{ fontSize: 11 }}>
+              agentbox {meta.data?.version ?? ""}
+            </span>
+          </div>
+        </div>
+      </nav>
+
+      <nav aria-label="Main" className="tabbar">
+        {NAV.map((n) => (
+          <Link
+            key={n.to}
+            to={n.to}
+            className="nav-item"
+            aria-current={path.startsWith(n.to) ? "page" : undefined}
+          >
+            <Icon name={n.icon} size={22} />
+            <span>{n.label}</span>
+          </Link>
+        ))}
+      </nav>
+
+      <main className="main">{children}</main>
+    </div>
+  );
+}

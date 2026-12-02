@@ -23,3 +23,17 @@ updates:
     schedule:
       interval: weekly
     versioning-strategy: increase-if-necessary
+
+  # The control plane (server, web UI, CLI): one group so the lockfile is updated once.
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      bun:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly

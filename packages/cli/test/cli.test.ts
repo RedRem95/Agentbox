@@ -1,0 +1,83 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../../server/src/app.ts";
+import { Auth } from "../../server/src/auth.ts";
+import { openDb } from "../../server/src/db/index.ts";
+import { CliError } from "../src/client.ts";
+import { run } from "../src/commands.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "agentbox-cli-"));
+const configPath = join(dir, "cli.json");
+let server: ReturnType<typeof Bun.serve>;
+let url = "";
+
+beforeAll(async () => {
+  const db = openDb(":memory:");
+  const auth = new Auth(db);
+  await auth.bootstrap({ username: "admin", password: "correct-horse-battery" });
+  const app = createApp({ db, auth });
+  server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
+  url = `http://127.0.0.1:${server.port}`;
+});
+afterAll(() => {
+  server.stop(true);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function cli(args: string[], env: Record<string, string> = {}) {
+  const out: string[] = [];
+  const code = await run(args, {
+    out: (s) => out.push(s),
+    err: (s) => out.push(s),
+    prompt: async () => "",
+    env,
+    configPath,
+  });
+  return { code, out: out.join("\n") };
+}
+
+describe("cli", () => {
+  test("needs a sign-in", async () => {
+    await expect(cli(["project", "ls", "--server", url])).rejects.toThrow(CliError);
+  });
+
+  test("login stores a token readable only by the user, then lists projects", async () => {
+    const r = await cli(["login", "--server", url, "--user", "admin"], {
+      AGENTBOX_PASSWORD: "correct-horse-battery",
+    });
+    expect(r.code).toBe(0);
+    expect(statSync(configPath).mode & 0o777).toBe(0o600);
+
+    expect((await cli(["project", "ls"])).out).toContain("No projects yet");
+
+    await fetch(`${url}/api/v1/projects`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${(await Bun.file(configPath).json()).token}`,
+      },
+      body: JSON.stringify({
+        name: "Demo",
+        repos: [{ url: "https://github.com/your-org/demo.git", toolchains: ["node@22"] }],
+      }),
+    });
+    const ls = await cli(["project", "ls"]);
+    expect(ls.out).toMatch(/ID\s+NAME\s+STATUS\s+REPOS\ndemo\s+Demo\s+stopped\s+demo/);
+    expect((await cli(["project", "show", "demo"])).out).toContain("Node 22");
+    expect(JSON.parse((await cli(["project", "show", "demo", "--json"])).out).id).toBe("demo");
+    expect((await cli(["project", "export", "demo"])).out).toContain("version: 1");
+
+    expect((await cli(["logout"])).code).toBe(0);
+    await expect(cli(["project", "ls", "--server", url])).rejects.toThrow("Not signed in");
+  });
+
+  test("wrong password and unknown commands", async () => {
+    await expect(
+      cli(["login", "--server", url, "--user", "admin"], { AGENTBOX_PASSWORD: "nope" }),
+    ).rejects.toThrow("Wrong user name or password");
+    await expect(cli(["frobnicate"])).rejects.toThrow("Unknown command");
+    expect((await cli(["--help"])).code).toBe(0);
+  });
+});

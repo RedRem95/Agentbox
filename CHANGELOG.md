@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – the real implementation (milestone 1)
+
+- **Server and web UI** (TypeScript on Bun, `packages/`): SQLite database, REST API with
+  `/openapi.json`, web UI for desktop and phone in four accents, dark and light.
+- **Sign-in:** the first start prints a one-time setup code for creating the admin account (or set
+  `AGENTBOX_ADMIN_PASSWORD`).
+- **Projects:** create, edit, clone, delete; repositories with base branch, setup command,
+  toolchains and "in tasks"; box resources; YAML export and import.
+- **Quickstart:** a repository URL pre-fills the project from `.agentbox.yaml` or from detected
+  toolchains. Requests for more resources need a tick. `/projects/new?repo=<url>` opens the form.
+  The project overview lists the sections of the file that are not applied yet.
+- **Origin:** every project records how it was made: from a repository, from imported YAML or by
+  hand. Imported YAML is kept with the project like a repository's `.agentbox.yaml`.
+- **Audit log** of every change, with user and client.
+- **One image** (`docker/agentbox.Dockerfile`) with the roles `server`, `ui` and `cli`.
+- **New CLI** (`packages/cli`, single file): `login`, `logout`, `project ls|show|export`. The MVP
+  CLI stays for now.
+
+The new server can't start boxes yet; the MVP CLI below still does.
+
 ### Changed
 
 - **Direction: agentbox is web UI first.** The web UI (in development) is the main way to use

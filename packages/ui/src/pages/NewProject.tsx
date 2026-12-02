@@ -1,0 +1,490 @@
+import {
+  DEFAULT_BOX,
+  type Draft,
+  isRepoUrl,
+  MANUAL_SOURCE,
+  type ProjectCreate,
+  QUICKSTART_FILE,
+  type RepoInput,
+  repoKey,
+  repoNameFromUrl,
+  slugify,
+  toolchainLabel,
+} from "@agentbox/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { api } from "../api.ts";
+import { ErrorAlert, Field, Icon, Sheet, Spinner, shortCommit, useToast } from "../components.tsx";
+
+type Mode = "repo" | "yaml" | "empty";
+
+const EMPTY_DRAFT: Draft = {
+  project: { name: "", description: "", box: DEFAULT_BOX, repos: [] },
+  source: MANUAL_SOURCE,
+  origin: "yaml",
+  decisions: [],
+  kept: [],
+  notes: [],
+};
+
+export function NewProjectSheet({ onClose }: { onClose: () => void }) {
+  const search = useSearch({ from: "/projects/new" });
+  const [mode, setMode] = useState<Mode>("repo");
+  const [url, setUrl] = useState(search.repo ?? "");
+  const [yaml, setYaml] = useState("");
+  const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState<unknown>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const autoRead = useRef(false);
+
+  async function read(req: { repoUrl: string } | { yaml: string }) {
+    setReading(true);
+    setReadError(null);
+    try {
+      setDraft(await api.draft(req));
+    } catch (e) {
+      setReadError(e);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  // Quickstart link: /projects/new?repo=<url> fills the form. Reading creates nothing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per link, read() is stable enough
+  useEffect(() => {
+    if (search.repo && !autoRead.current && isRepoUrl(search.repo)) {
+      autoRead.current = true;
+      void read({ repoUrl: search.repo });
+    }
+  }, [search.repo]);
+
+  function pickMode(m: Mode) {
+    setMode(m);
+    setReadError(null);
+    setDraft(m === "empty" ? EMPTY_DRAFT : null);
+  }
+
+  const urlValid = isRepoUrl(url.trim());
+
+  if (draft) {
+    return <DraftForm draft={draft} onBack={() => setDraft(null)} onClose={onClose} />;
+  }
+
+  return (
+    <Sheet title="New project" onClose={onClose}>
+      <fieldset className="tabs">
+        <legend className="sr-only">How to start</legend>
+        {(
+          [
+            ["repo", "From repository"],
+            ["yaml", "Import YAML"],
+            ["empty", "Empty"],
+          ] as const
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            className="tab"
+            aria-pressed={mode === m}
+            onClick={() => pickMode(m)}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
+
+      {mode === "repo" && (
+        <form
+          className="stack"
+          style={{ gap: 14 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (urlValid) void read({ repoUrl: url.trim() });
+          }}
+        >
+          <Field
+            label="Repository URL"
+            hint={
+              <>
+                Reads <code className="inline">{QUICKSTART_FILE}</code> or detects the toolchains
+              </>
+            }
+          >
+            {(id) => (
+              <input
+                id={id}
+                className="input mono"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://github.com/you/repo.git"
+                autoComplete="off"
+                spellCheck={false}
+                style={{ fontSize: 13 }}
+              />
+            )}
+          </Field>
+          <ErrorAlert error={readError} />
+          <div className="actions">
+            <button type="submit" className="btn btn-p" disabled={!urlValid || reading}>
+              {reading && <Spinner />} {reading ? "Reading repository" : "Read repository"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {mode === "yaml" && (
+        <form
+          className="stack"
+          style={{ gap: 14 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (yaml.trim()) void read({ yaml });
+          }}
+        >
+          <Field label="Project YAML" hint="A project export or an .agentbox.yaml">
+            {(id) => (
+              <textarea
+                id={id}
+                className="area"
+                value={yaml}
+                onChange={(e) => setYaml(e.target.value)}
+                placeholder={
+                  "version: 1\nproject:\n  name: my-project\nrepos:\n  - url: https://github.com/you/repo.git"
+                }
+                style={{ minHeight: 220 }}
+                spellCheck={false}
+              />
+            )}
+          </Field>
+          <label className="small muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            or choose a file
+            <input
+              type="file"
+              accept=".yaml,.yml,text/yaml"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) setYaml(await f.text());
+              }}
+            />
+          </label>
+          <ErrorAlert error={readError} />
+          <div className="actions">
+            <button type="submit" className="btn btn-p" disabled={!yaml.trim() || reading}>
+              {reading && <Spinner />} Read YAML
+            </button>
+          </div>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+function DraftForm({
+  draft,
+  onBack,
+  onClose,
+}: {
+  draft: Draft;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [name, setName] = useState(draft.project.name);
+  const [id, setId] = useState(draft.project.id ?? "");
+  const [idTouched, setIdTouched] = useState(false);
+  const [description, setDescription] = useState(draft.project.description ?? "");
+  const [repos, setRepos] = useState<RepoInput[]>(draft.project.repos ?? []);
+  const [cpus, setCpus] = useState(String(draft.project.box?.cpus ?? DEFAULT_BOX.cpus));
+  const [mem, setMem] = useState(String(draft.project.box?.memoryGb ?? DEFAULT_BOX.memoryGb));
+  const [accepted, setAccepted] = useState<Set<string>>(new Set());
+  const [newUrl, setNewUrl] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  const effectiveId = idTouched ? id : id || slugify(name);
+  const newUrlValid =
+    isRepoUrl(newUrl.trim()) && !repos.some((r) => repoKey(r.url) === repoKey(newUrl.trim()));
+
+  function toggleDecision(key: string, on: boolean) {
+    const d = draft.decisions.find((x) => x.key === key);
+    const next = new Set(accepted);
+    if (on) next.add(key);
+    else next.delete(key);
+    setAccepted(next);
+    if (d?.apply.box) {
+      const box = on ? d.apply.box : (draft.project.box ?? DEFAULT_BOX);
+      setCpus(String(box.cpus));
+      setMem(String(box.memoryGb));
+    }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const body: ProjectCreate = {
+      name: name.trim(),
+      ...(idTouched && id ? { id } : {}),
+      description,
+      box: { cpus: Number(cpus), memoryGb: Number(mem) },
+      repos,
+      source: draft.source,
+    };
+    try {
+      const p = await api.createProject(body);
+      await qc.invalidateQueries({ queryKey: ["projects"] });
+      toast(`Project ${p.name} created`);
+      navigate({ to: "/projects/$projectId", params: { projectId: p.id } });
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+
+  const src = draft.source;
+  const from =
+    src.kind !== "repo"
+      ? null
+      : draft.origin === "file"
+        ? `${QUICKSTART_FILE} in ${repoNameFromUrl(src.repo)} @ ${shortCommit(src.commit)}`
+        : `${repoNameFromUrl(src.repo)} @ ${shortCommit(src.commit)} · detected`;
+
+  return (
+    <Sheet
+      title="New project"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onBack}>
+            Back
+          </button>
+          <button
+            type="submit"
+            form="new-project"
+            className="btn btn-p"
+            disabled={busy || !name.trim()}
+          >
+            {busy && <Spinner />} Create project
+          </button>
+        </>
+      }
+    >
+      <form id="new-project" className="stack" style={{ gap: 18 }} onSubmit={submit}>
+        {from && (
+          <div className="alert alert-info">
+            <span className="kicker" style={{ color: "inherit" }}>
+              {"// pre-filled from"}
+            </span>
+            <div className="mono small wrap-any" style={{ marginTop: 4 }}>
+              {from}
+            </div>
+          </div>
+        )}
+
+        <Field label="Name">
+          {(fid) => (
+            <input
+              id={fid}
+              className="input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. travelrepo"
+              required
+            />
+          )}
+        </Field>
+        <Field label="ID" hint="Can't be changed later">
+          {(fid) => (
+            <input
+              id={fid}
+              className="input mono"
+              value={effectiveId}
+              onChange={(e) => {
+                setIdTouched(true);
+                setId(e.target.value.toLowerCase());
+              }}
+              pattern="[a-z0-9][a-z0-9-]{0,39}"
+              style={{ fontSize: 13 }}
+            />
+          )}
+        </Field>
+        <Field label="Description">
+          {(fid) => (
+            <input
+              id={fid}
+              className="input"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Optional"
+            />
+          )}
+        </Field>
+
+        <div className="stack" style={{ gap: 8 }}>
+          <span className="label">Repositories</span>
+          {repos.map((r, i) => (
+            <div key={r.url} className="repo-item">
+              <span className="stack" style={{ flex: 1, gap: 4 }}>
+                <span style={{ fontWeight: 600 }}>
+                  {r.name ?? repoNameFromUrl(r.url)}{" "}
+                  <span className="muted small" style={{ fontWeight: 400 }}>
+                    {r.baseBranch ? `· ${r.baseBranch}` : ""}
+                  </span>
+                </span>
+                <span className="mono muted small wrap-any">{r.url}</span>
+                {(!!r.toolchains?.length || r.setup) && (
+                  <span className="chips">
+                    {r.toolchains?.map((t) => (
+                      <span key={t} className="chip">
+                        {toolchainLabel(t)}
+                      </span>
+                    ))}
+                    {r.setup && (
+                      <span className="chip mono" title="Runs once after the first clone">
+                        $ {r.setup}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ color: "var(--bad)", border: 0 }}
+                aria-label={`Remove ${r.url}`}
+                onClick={() => setRepos(repos.filter((_, j) => j !== i))}
+              >
+                <Icon name="close" size={16} stroke={2} />
+              </button>
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: 8 }}>
+            <label htmlFor="np-url" className="sr-only">
+              Repository URL
+            </label>
+            <input
+              id="np-url"
+              className="input mono"
+              value={newUrl}
+              onChange={(e) => setNewUrl(e.target.value)}
+              placeholder="git@github.com:you/repo.git"
+              style={{ flex: 1, minWidth: 0, fontSize: 13 }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (newUrlValid) {
+                    setRepos([...repos, { url: newUrl.trim() }]);
+                    setNewUrl("");
+                  }
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn"
+              disabled={!newUrlValid}
+              onClick={() => {
+                setRepos([...repos, { url: newUrl.trim() }]);
+                setNewUrl("");
+              }}
+            >
+              Add
+            </button>
+          </div>
+        </div>
+
+        <div className="fields">
+          <Field label="Box CPUs">
+            {(fid) => (
+              <input
+                id={fid}
+                className="input"
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={cpus}
+                onChange={(e) => setCpus(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Box memory (GB)">
+            {(fid) => (
+              <input
+                id={fid}
+                className="input"
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={mem}
+                onChange={(e) => setMem(e.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+
+        {draft.decisions.length > 0 && (
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="label">Needs your decision</span>
+            <span className="small muted">Requested by the repository</span>
+            {draft.decisions.map((d) => (
+              <label key={d.key} className="check">
+                <input
+                  type="checkbox"
+                  checked={accepted.has(d.key)}
+                  onChange={(e) => toggleDecision(d.key, e.target.checked)}
+                />
+                <span className="stack" style={{ gap: 2 }}>
+                  <span style={{ fontWeight: 600, color: "var(--ink)" }}>{d.title}</span>
+                  <span className="small" style={{ color: "var(--warn-ink)" }}>
+                    {d.detail}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+
+        {draft.kept.length > 0 && (
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="label">Also in the file</span>
+            <span className="small muted">Not applied yet, saved with the project</span>
+            <div className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              {draft.kept.map((k) => (
+                <KeptRow key={k.section} section={k.section} items={k.items} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {draft.notes.length > 0 && (
+          <div className="alert alert-warn">
+            <ul>
+              {draft.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <ErrorAlert error={error} />
+      </form>
+    </Sheet>
+  );
+}
+
+function KeptRow({ section, items }: { section: string; items: string[] }) {
+  return (
+    <>
+      <span className="muted">{section}</span>
+      <span className="chips">
+        {items.map((i) => (
+          <span key={i} className="chip mono">
+            {i}
+          </span>
+        ))}
+      </span>
+    </>
+  );
+}

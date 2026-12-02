@@ -1,0 +1,152 @@
+import { hostname } from "node:os";
+import { DEFAULT_PORT, formatMemoryLabel, type Project, toolchainLabel } from "@agentbox/shared";
+import { VERSION } from "@agentbox/shared/version";
+import { CliError, Client } from "./client.ts";
+import { type CliConfig, clearConfig, loadConfig, saveConfig } from "./config.ts";
+
+export { VERSION };
+
+export const USAGE = `agentbox – command line client for an agentbox server
+
+Usage:
+  agentbox login [--server URL] [--user NAME]   sign in (password from AGENTBOX_PASSWORD or a prompt)
+  agentbox logout
+  agentbox project ls [--json]                  list projects
+  agentbox project show <id> [--json]           one project
+  agentbox project export <id>                  the project as YAML (.agentbox.yaml format)
+
+Environment:
+  AGENTBOX_SERVER   server URL (default from login, else http://localhost:${DEFAULT_PORT})
+  AGENTBOX_TOKEN    token to use instead of the stored one
+`;
+
+export interface Io {
+  out(s: string): void;
+  err(s: string): void;
+  prompt(question: string, hidden: boolean): Promise<string>;
+  env: Record<string, string | undefined>;
+  configPath?: string;
+}
+
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  if (i === -1) return undefined;
+  const v = args[i + 1];
+  if (!v || v.startsWith("--")) throw new CliError(`${name} needs a value`, 2);
+  args.splice(i, 2);
+  return v;
+}
+
+function bool(args: string[], name: string): boolean {
+  const i = args.indexOf(name);
+  if (i === -1) return false;
+  args.splice(i, 1);
+  return true;
+}
+
+function table(rows: string[][]): string {
+  const widths = rows[0]?.map((_, c) => Math.max(...rows.map((r) => (r[c] ?? "").length))) ?? [];
+  return rows
+    .map((r) =>
+      r
+        .map((cell, c) => (c === r.length - 1 ? cell : cell.padEnd(widths[c] ?? 0)))
+        .join("  ")
+        .trimEnd(),
+    )
+    .join("\n");
+}
+
+function describe(p: Project): string {
+  const lines = [
+    `${p.name} (${p.id}) – ${p.status}`,
+    ...(p.description ? [p.description] : []),
+    `box: ${p.box.cpus} CPUs, ${formatMemoryLabel(p.box.memoryGb)}`,
+    "repositories:",
+    ...p.repos.map(
+      (r) =>
+        `  ${r.name}  ${r.url}  base ${r.baseBranch}${r.inTasks ? "" : "  (not in tasks)"}` +
+        (r.toolchains.length ? `\n    ${r.toolchains.map(toolchainLabel).join(", ")}` : ""),
+    ),
+  ];
+  if (p.source.kind === "repo") {
+    lines.push(`from: ${p.source.repo} @ ${p.source.commit?.slice(0, 7) ?? "?"}`);
+  } else {
+    lines.push(`from: ${p.source.kind === "yaml" ? "imported YAML" : "made by hand"}`);
+  }
+  return lines.join("\n");
+}
+
+export async function run(argv: string[], io: Io): Promise<number> {
+  const args = [...argv];
+  const cfg: CliConfig = loadConfig(io.configPath);
+  const server = (
+    flag(args, "--server") ??
+    io.env.AGENTBOX_SERVER ??
+    cfg.server ??
+    `http://localhost:${DEFAULT_PORT}`
+  ).replace(/\/+$/, "");
+  const token = io.env.AGENTBOX_TOKEN ?? cfg.token;
+  const [cmd, sub, ...rest] = args;
+
+  switch (cmd) {
+    case undefined:
+    case "help":
+    case "--help":
+    case "-h":
+      io.out(USAGE);
+      return cmd === undefined ? 2 : 0;
+    case "version":
+    case "--version":
+      io.out(VERSION);
+      return 0;
+    case "login": {
+      const loginArgs = [sub, ...rest].filter((a): a is string => a !== undefined);
+      const user =
+        flag(loginArgs, "--user") ?? io.env.AGENTBOX_USER ?? (await io.prompt("User: ", false));
+      const password = io.env.AGENTBOX_PASSWORD ?? (await io.prompt("Password: ", true));
+      const t = await new Client(server).login(user, password, `cli on ${hostname()}`);
+      saveConfig({ server, token: t, user }, io.configPath);
+      io.out(`Signed in to ${server} as ${user}.`);
+      return 0;
+    }
+    case "logout":
+      if (token) await new Client(server, token).logout().catch(() => {});
+      clearConfig(io.configPath);
+      io.out("Signed out.");
+      return 0;
+    case "project":
+    case "projects": {
+      const c = new Client(server, token);
+      const pargs = rest;
+      const json = bool(pargs, "--json");
+      if (sub === "ls" || sub === "list" || (sub === undefined && cmd === "projects")) {
+        const ps = await c.projects();
+        if (json) io.out(JSON.stringify(ps, null, 2));
+        else if (!ps.length) io.out("No projects yet.");
+        else
+          io.out(
+            table([
+              ["ID", "NAME", "STATUS", "REPOS"],
+              ...ps.map((p) => [p.id, p.name, p.status, p.repos.map((r) => r.name).join(", ")]),
+            ]),
+          );
+        return 0;
+      }
+      const id = pargs[0];
+      if ((sub === "show" || sub === "export") && !id)
+        throw new CliError(`agentbox project ${sub} <id>`, 2);
+      if (sub === "show" && id) {
+        const p = await c.project(id);
+        io.out(json ? JSON.stringify(p, null, 2) : describe(p));
+        return 0;
+      }
+      if (sub === "export" && id) {
+        io.out((await c.exportProject(id)).trimEnd());
+        return 0;
+      }
+      throw new CliError(`Unknown command: project ${sub ?? ""}\n\n${USAGE}`, 2);
+    }
+    default:
+      throw new CliError(`Unknown command: ${cmd}\n\n${USAGE}`, 2);
+  }
+}

@@ -38,7 +38,8 @@ once.
 ## Data
 
 - **The server's database is the source of truth.** SQLite by default (one file in a volume),
-  PostgreSQL optional. YAML stays as import/export ("project as code"), not as storage.
+  PostgreSQL optional. YAML is the import/export format ("project as code"), also used for a
+  repository's `.agentbox.yaml` (see CONCEPTS.md).
 - **Desired state and actual state are separate.** The server stores what should be ("box X runs
   on runner Y with these helpers"); runners reconcile and report back. This keeps working when a
   runner is briefly offline.
@@ -75,9 +76,32 @@ Secret, Snapshot, Event.
 - **Placement:** runners report capabilities (KVM, GPU, CPU, memory); projects state requirements.
   Shared helpers are scoped to a runner at first.
 
-## Stack (proposal)
+## Stack
 
-One language across server, UI, runner and CLI: TypeScript. The UI needs it anyway, server and UI
-share types, the MCP SDK is official, the OpenAPI document is generated from the code, and the CLI
-compiles to a single file (`bun build --compile`). The alternative – Python (FastAPI) for the
-server, Go for CLI and runner – reuses more MVP code but means two or three languages.
+One language across server, UI, runner and CLI: **TypeScript on Bun**.
+
+| Part | Choice |
+|---|---|
+| Runtime, tests, bundling | Bun (`bun test`, `bun build --compile` for the single-file CLI) |
+| Server | Hono with zod-openapi: request/response schemas are shared with UI and CLI, the OpenAPI document is generated from them |
+| Database | Drizzle ORM; SQLite (`bun:sqlite`) by default, PostgreSQL later |
+| Web UI | React, Vite, TanStack Router and Query; design tokens as CSS variables; xterm.js for terminals |
+| MCP / ACP | the official TypeScript SDKs |
+| Docker | the Docker Engine API over the socket (no Compose); terminals use its attach/exec streams |
+
+Code layout:
+
+| Path | What |
+|---|---|
+| `packages/shared` | API schemas (zod), the project YAML / `.agentbox.yaml` format, helpers used everywhere |
+| `packages/server` | roles `server` and `ui`: API, database (`drizzle/` holds the migrations), auth, quickstart |
+| `packages/ui` | the web UI (React); design tokens in `src/styles/tokens.css` |
+| `packages/cli` | the CLI, compiled to one file |
+| `docker/agentbox.Dockerfile` | the control-plane image |
+| `scripts/` | screenshots and demo data |
+
+Reasons: the UI is TypeScript anyway, types are shared end to end, MCP and ACP have official
+TypeScript SDKs, and Bun compiles the CLI to one file. Bun-specific APIs are limited to SQLite and
+compile, so a move to Node stays cheap. Considered and dropped: Node (more tooling), Python server
+with Go CLI and runner, Go throughout (several languages, generated types, no official ACP SDK).
+The runner can be rewritten in Go later if it is too heavy for small machines.
