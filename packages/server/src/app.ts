@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { cpus, hostname, totalmem } from "node:os";
 import { join } from "node:path";
+import { Names } from "@agentbox/runner";
 import {
   type Actor,
   apiErrorSchema,
@@ -10,6 +12,7 @@ import {
   draftRequestSchema,
   draftSchema,
   metaSchema,
+  parseHelperPlugin,
   projectCloneSchema,
   projectCreateSchema,
   projectPatchSchema,
@@ -23,17 +26,25 @@ import {
 import { VERSION } from "@agentbox/shared/version";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Hono, Env as HonoEnv } from "hono";
-import { getConnInfo } from "hono/bun";
+import { getConnInfo, upgradeWebSocket } from "hono/bun";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import { listAudit, record } from "./audit.ts";
-import { type Auth, SESSION_COOKIE, type SignedIn, sessionMaxAge } from "./auth.ts";
+import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
+import { Boxes, type BoxOptions } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
+import { Follows } from "./follow.ts";
+import { Helpers } from "./helpers.ts";
+import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
+import { Leases } from "./leases.ts";
+import { Plugins } from "./plugins.ts";
 import { Projects } from "./projects.ts";
 import { detect } from "./quickstart/detect.ts";
 import { draftFromRepo, draftFromYaml } from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
+import { boxRoutes, followRoutes } from "./routes-boxes.ts";
+import { Settings, Vault } from "./vault.ts";
 
 export interface AppOptions {
   db: Db;
@@ -41,35 +52,13 @@ export interface AppOptions {
   git?: GitOptions;
   /** Folder with the built web UI; null serves the API only (`--no-ui`). */
   uiDir?: string | null;
+  /** Key for generated secrets (32 bytes). Tests get a random one. */
+  secretKey?: Buffer;
+  /** The runner. Without docker, projects can be configured but boxes don't start. */
+  runner?: Partial<BoxOptions>;
+  /** What this host offers to helper plugins; default: looked up. */
+  host?: { kvm: boolean; gpu: boolean };
 }
-
-type Env = { Variables: { signedIn: SignedIn | null; actor: Actor } };
-
-const errorBody = (code: string, message: string) => ({ error: { code, message } });
-const json = <T extends z.ZodType>(schema: T, description: string) => ({
-  content: { "application/json": { schema } },
-  description,
-});
-const body = <T extends z.ZodType>(schema: T) => ({
-  body: { content: { "application/json": { schema } }, required: true },
-});
-const errors = {
-  400: json(apiErrorSchema, "Invalid request"),
-  401: json(apiErrorSchema, "Not signed in"),
-  404: json(apiErrorSchema, "Not found"),
-};
-const idParam = z.object({
-  id: z
-    .string()
-    .regex(/^[a-z0-9][a-z0-9-]{0,39}$/)
-    .openapi({ param: { name: "id", in: "path" } }),
-});
-const repoParam = idParam.extend({
-  repoId: z.coerce
-    .number()
-    .int()
-    .openapi({ param: { name: "repoId", in: "path" } }),
-});
 
 const PUBLIC_PATHS = new Set([
   "/api/v1/health",
@@ -79,8 +68,22 @@ const PUBLIC_PATHS = new Set([
 ]);
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+function hasKvm(): boolean {
+  return process.platform === "linux" && existsSync("/dev/kvm");
+}
+
+/** Group of /dev/kvm (emulators need it), from the device or AGENTBOX_KVM_GID. */
+function kvmGid(): number | null {
+  if (process.env.AGENTBOX_KVM_GID) return Number(process.env.AGENTBOX_KVM_GID);
+  try {
+    return hasKvm() ? statSync("/dev/kvm").gid : null;
+  } catch {
+    return null;
+  }
+}
+
 function hostInfo() {
-  const kvm = process.platform === "linux" && existsSync("/dev/kvm");
+  const kvm = hasKvm();
   return {
     name: process.env.AGENTBOX_HOST_NAME || hostname(),
     cpus: cpus().length,
@@ -95,6 +98,33 @@ export function createApp(opts: AppOptions) {
   const { db, auth } = opts;
   const projects = new Projects(db);
   const git = opts.git ?? {};
+  const settings = new Settings(db);
+  const vault = new Vault(db, opts.secretKey ?? randomBytes(32));
+  const names = opts.runner?.names ?? new Names(process.env.AGENTBOX_NAME_PREFIX || "agentbox");
+  const plugins = new Plugins(
+    db,
+    () =>
+      opts.host ?? {
+        kvm: hasKvm(),
+        gpu: existsSync("/dev/dri") || existsSync("/dev/nvidia0"),
+      },
+  );
+  const helpers = new Helpers(db, plugins, vault, names);
+  const leases = new Leases(db);
+  const boxes = new Boxes(db, projects, helpers, leases, settings, vault, {
+    docker: null,
+    image: `ghcr.io/redrem95/agentbox-box:${VERSION}`,
+    serverUrl: null,
+    selfContainer: null,
+    ssh: { bind: "0.0.0.0", from: 2222, to: 2299 },
+    kvmGid: kvmGid(),
+    hostName: hostInfo().name,
+    ...opts.runner,
+    names,
+  });
+  const follows = new Follows(db, projects, helpers, git);
+  // A box that just started: is there a newer .agentbox.yaml?
+  boxes.onStarted = (p) => void follows.check(p);
 
   const app = new OpenAPIHono<Env>({
     defaultHook: (result, c) => {
@@ -130,6 +160,16 @@ export function createApp(opts: AppOptions) {
   // Who is calling: session cookie (web UI) or bearer token (CLI).
   app.use("/api/*", async (c, next) => {
     const bearer = c.req.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+    c.set("boxProject", null);
+    // Agents in a box: only the box API, with the box's own token.
+    if (c.req.path.startsWith("/api/v1/box/")) {
+      const project = bearer ? boxes.resolveBoxToken(bearer) : null;
+      if (!project) return c.json(errorBody("unauthorized", "Box token required"), 401);
+      c.set("boxProject", project);
+      c.set("signedIn", null);
+      c.set("actor", { kind: "token", name: `box:${project}`, via: "api" });
+      return next();
+    }
     const cookie = getCookie(c, SESSION_COOKIE);
     const signedIn = auth.resolve(bearer ?? cookie);
     c.set("signedIn", signedIn);
@@ -321,7 +361,33 @@ export function createApp(opts: AppOptions) {
       request: body(projectCreateSchema),
       responses: { 201: json(projectSchema, "Created"), ...errors },
     }),
-    (c) => c.json(projects.create(c.req.valid("json"), c.get("actor")), 201),
+    (c) => {
+      const { helpers: wanted = [], plugins: bring = [], ...input } = c.req.valid("json");
+      const actor = c.get("actor");
+      // Plugins from the repository: installed only if there is none of that name yet.
+      for (const { yaml } of bring) {
+        let name: string;
+        try {
+          name = parseHelperPlugin(yaml).name;
+        } catch (e) {
+          throw new HttpError(
+            400,
+            "bad_request",
+            `A plugin from the repository: ${(e as Error).message}`,
+          );
+        }
+        if (!plugins.get(name)) plugins.save(name, yaml, actor);
+      }
+      const p = projects.create(input, actor);
+      try {
+        for (const h of wanted) helpers.add(p.id, h, actor);
+      } catch (e) {
+        projects.remove(p.id, actor);
+        helpers.pruneShared();
+        throw e;
+      }
+      return c.json(projects.get(p.id), 201);
+    },
   );
 
   app.openapi(
@@ -358,8 +424,11 @@ export function createApp(opts: AppOptions) {
       request: { params: idParam },
       responses: { 204: { description: "Deleted" }, ...errors },
     }),
-    (c) => {
-      projects.remove(c.req.valid("param").id, c.get("actor"));
+    async (c) => {
+      const id = c.req.valid("param").id;
+      projects.remove(id, c.get("actor"));
+      helpers.pruneShared();
+      await boxes.purge(id).catch((e) => console.error(`agentbox: cleaning up ${id}:`, e));
       return c.body(null, 204);
     },
   );
@@ -375,10 +444,23 @@ export function createApp(opts: AppOptions) {
     }),
     (c) => {
       const input = c.req.valid("json");
-      return c.json(
-        projects.clone(c.req.valid("param").id, input.name, input.id, c.get("actor")),
-        201,
-      );
+      const from = c.req.valid("param").id;
+      const copy = projects.clone(from, input.name, input.id, c.get("actor"));
+      for (const h of helpers.list(from)) {
+        helpers.add(
+          copy.id,
+          {
+            name: h.name,
+            plugin: h.plugin,
+            shared: h.shared,
+            cpus: h.cpus,
+            memoryGb: h.memoryGb,
+            env: h.env,
+          },
+          c.get("actor"),
+        );
+      }
+      return c.json(copy, 201);
     },
   );
 
@@ -397,7 +479,7 @@ export function createApp(opts: AppOptions) {
     (c) => {
       const p = projects.get(c.req.valid("param").id);
       c.header("content-disposition", `attachment; filename="${p.id}.agentbox.yaml"`);
-      return c.body(stringifyAgentboxFile(projectToFile(p)), 200, {
+      return c.body(stringifyAgentboxFile(projectToFile(p, helpers.list(p.id))), 200, {
         "content-type": "application/yaml; charset=utf-8",
       });
     },
@@ -488,10 +570,81 @@ export function createApp(opts: AppOptions) {
     async (c) => {
       const input = c.req.valid("json");
       const draft =
-        "repoUrl" in input ? await draftFromRepo(input.repoUrl, git) : draftFromYaml(input.yaml);
+        "repoUrl" in input
+          ? await draftFromRepo(input.repoUrl, git, plugins)
+          : draftFromYaml(input.yaml, plugins);
       draft.project.id = projects.suggestId(draft.project.name);
       return c.json(draft, 200);
     },
+  );
+
+  // ---- boxes, helpers, plugins, monitor
+  followRoutes(app, follows);
+  boxRoutes(app, {
+    boxes,
+    helpers,
+    plugins,
+    leases,
+    settings,
+    hostKvm: () => opts.host?.kvm ?? hasKvm(),
+  });
+
+  // Terminal into a running box over a WebSocket. Text frames are JSON: {"t":"in","d":"..."} or
+  // {"t":"resize","cols":80,"rows":24}; the box's output comes back as binary frames.
+  app.get(
+    "/api/v1/projects/:id/terminal",
+    async (c, next) => {
+      // Browsers send cookies with WebSocket requests from any site: only our own origin.
+      const origin = c.req.header("origin");
+      const host = c.req.header("x-forwarded-host") ?? c.req.header("host");
+      if (origin && new URL(origin).host !== host) {
+        return c.json(errorBody("forbidden_origin", "Request from a foreign origin"), 403);
+      }
+      if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+        return c.json(errorBody("bad_request", "WebSocket expected"), 400);
+      }
+      projects.get(c.req.param("id"));
+      await next();
+    },
+    upgradeWebSocket((c) => {
+      const id = c.req.param("id") as string;
+      const shell = c.req.query("shell") === "herdr" ? "herdr" : "bash";
+      const cols = Math.min(500, Math.max(10, Number(c.req.query("cols")) || 100));
+      const rows = Math.min(200, Math.max(5, Number(c.req.query("rows")) || 30));
+      const actor = c.get("actor");
+      let session: Awaited<ReturnType<typeof boxes.terminal>> | null = null;
+      return {
+        async onOpen(_e, ws) {
+          try {
+            session = await boxes.terminal(id, shell, { cols, rows });
+            record(db, actor, "box.terminal", id, { shell });
+            session.onData((chunk) => ws.send(new Uint8Array(chunk)));
+            session.onExit(() => ws.close(1000, "exited"));
+          } catch (e) {
+            ws.send(new TextEncoder().encode(`\r\n${(e as Error).message}\r\n`));
+            ws.close(1011, "unavailable");
+          }
+        },
+        onMessage(e) {
+          if (!session) return;
+          try {
+            const msg = JSON.parse(String(e.data)) as {
+              t: string;
+              d?: string;
+              cols?: number;
+              rows?: number;
+            };
+            if (msg.t === "in" && typeof msg.d === "string") session.write(msg.d);
+            if (msg.t === "resize" && msg.cols && msg.rows) void session.resize(msg.cols, msg.rows);
+          } catch {
+            // ignore malformed frames
+          }
+        },
+        onClose() {
+          session?.close();
+        },
+      };
+    }),
   );
 
   // ---- audit
@@ -526,7 +679,9 @@ export function createApp(opts: AppOptions) {
   app.all("/api/*", (c) => c.json(errorBody("not_found", "No such API endpoint"), 404));
 
   if (opts.uiDir) mountUi(app, opts.uiDir);
-  return app;
+  return Object.assign(app, {
+    services: { projects, helpers, plugins, leases, boxes, settings, vault, follows },
+  });
 }
 
 /** Serves the built web UI; every non-file path gets index.html (client-side routing). */

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { helperInputSchema } from "./boxes.ts";
 import { isRepoUrl } from "./repo-url.ts";
 
 /** Project IDs are folder and container names: lower case, digits and dashes. */
@@ -116,8 +117,42 @@ export const projectCreateSchema = z.object({
   repos: z.array(repoInputSchema).max(30).optional(),
   /** Defaults to `{ kind: "manual" }`. */
   source: projectSourceSchema.optional(),
+  helpers: z.array(helperInputSchema).max(30).optional(),
+  /** Helper plugins to install first (from the repository's .agentbox/plugins/). Existing ones stay. */
+  plugins: z
+    .array(z.object({ yaml: z.string().min(1).max(100_000) }))
+    .max(20)
+    .optional(),
 });
 export type ProjectCreate = z.infer<typeof projectCreateSchema>;
+
+/**
+ * Merges accepted decisions into a project: `box` replaces, `helpers` replace by name or are
+ * added, `plugins` are added.
+ */
+export function applyDecisions(
+  project: ProjectCreate,
+  apply: Partial<ProjectCreate>[],
+): ProjectCreate {
+  const out: ProjectCreate = {
+    ...project,
+    helpers: [...(project.helpers ?? [])],
+    plugins: [...(project.plugins ?? [])],
+  };
+  for (const a of apply) {
+    const { helpers, plugins, ...rest } = a;
+    Object.assign(out, rest);
+    for (const h of helpers ?? []) {
+      const i = out.helpers?.findIndex((x) => x.name === h.name) ?? -1;
+      if (i >= 0 && out.helpers) out.helpers[i] = h;
+      else out.helpers?.push(h);
+    }
+    out.plugins?.push(...(plugins ?? []));
+  }
+  if (!out.helpers?.length) delete out.helpers;
+  if (!out.plugins?.length) delete out.plugins;
+  return out;
+}
 
 export const projectPatchSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),

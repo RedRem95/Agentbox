@@ -6,7 +6,10 @@ import {
   type Decision,
   type Draft,
   formatMemoryLabel,
+  type HelperInput,
+  type HelperPlugin,
   parseAgentboxFile,
+  parseHelperPlugin,
   parseMemoryGb,
   pendingSections,
   QUICKSTART_FILE,
@@ -15,11 +18,22 @@ import {
   repoNameFromUrl,
 } from "@agentbox/shared";
 import { badRequest } from "../errors.ts";
+import type { Plugins } from "../plugins.ts";
 import { type Detection, detect } from "./detect.ts";
 import { type GitOptions, openRepo } from "./git.ts";
 
+/** Helper plugins a repository brings in `.agentbox/plugins/<name>.yaml`. */
+const PLUGIN_DIR = ".agentbox/plugins/";
+
+interface RepoPlugin {
+  yaml: string;
+  plugin: HelperPlugin | null;
+  error: string | null;
+}
+
 interface ReadRepo {
   url: string;
+  plugins: Map<string, RepoPlugin>;
   commit: string;
   defaultBranch: string | null;
   fileText: string | null;
@@ -44,8 +58,25 @@ async function readRepo(url: string, git: GitOptions): Promise<ReadRepo> {
         fileError = e.message;
       }
     }
+    const plugins = new Map<string, RepoPlugin>();
+    const files = repo.paths
+      .filter(
+        (p) => p.startsWith(PLUGIN_DIR) && /^[a-z0-9-]+\.ya?ml$/.test(p.slice(PLUGIN_DIR.length)),
+      )
+      .slice(0, 20);
+    for (const path of files) {
+      const yaml = await repo.read(path);
+      if (yaml === null) continue;
+      const name = path.slice(PLUGIN_DIR.length).replace(/\.ya?ml$/, "");
+      try {
+        plugins.set(name, { yaml, plugin: parseHelperPlugin(yaml), error: null });
+      } catch (e) {
+        plugins.set(name, { yaml, plugin: null, error: (e as Error).message });
+      }
+    }
     return {
       url,
+      plugins,
       commit: repo.commit,
       defaultBranch: repo.defaultBranch,
       fileText,
@@ -104,13 +135,86 @@ function boxDecision(
 }
 
 /**
+ * Helpers the file asks for. Each one is added unless its plugin is unknown here or the host
+ * can't run it; sharing a helper and installing a plugin from the repository need a tick.
+ */
+function helpersOf(
+  file: AgentboxFile,
+  plugins: Plugins | undefined,
+  repoPlugins: Map<string, RepoPlugin>,
+  notes: string[],
+): { helpers: HelperInput[]; decisions: Decision[] } {
+  const helpers: HelperInput[] = [];
+  const decisions: Decision[] = [];
+  for (const [name, h] of Object.entries(file.helpers ?? {})) {
+    if (!/^[a-z0-9][a-z0-9-]{0,29}$/.test(name)) {
+      notes.push(`Helper "${name}" left out: use lower-case letters, digits and dashes.`);
+      continue;
+    }
+    const known = plugins?.get(h.plugin)?.plugin ?? null;
+    const fromRepo = known ? null : (repoPlugins.get(h.plugin) ?? null);
+    const plugin = known ?? fromRepo?.plugin ?? null;
+    if (!plugin) {
+      notes.push(
+        fromRepo?.error
+          ? `Helper ${name} left out: ${PLUGIN_DIR}${h.plugin}.yaml is not valid (${fromRepo.error}).`
+          : `Helper ${name} left out: there is no plugin "${h.plugin}" here. Add it in Settings › Plugins.`,
+      );
+      continue;
+    }
+    const reason = plugins?.unavailable(plugin);
+    if (reason) {
+      notes.push(`Helper ${name} left out: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}.`);
+      continue;
+    }
+    const memoryGb = h.memory !== undefined ? parseMemoryGb(h.memory) : null;
+    const input: HelperInput = {
+      name,
+      plugin: h.plugin,
+      ...(h.cpus ? { cpus: h.cpus } : {}),
+      ...(memoryGb ? { memoryGb } : {}),
+      ...(h.env ? { env: h.env } : {}),
+    };
+    if (fromRepo) {
+      decisions.push({
+        key: `plugin:${h.plugin}`,
+        title: `Install the helper plugin ${h.plugin} from the repository`,
+        detail: `Runs the image ${plugin.service.image}${plugin.service.devices.length ? ` with ${plugin.service.devices.join(", ")}` : ""}. Without it, the helper ${name} is left out.`,
+        apply: { plugins: [{ yaml: fromRepo.yaml }], helpers: [input] },
+      });
+    } else {
+      helpers.push(input);
+    }
+    if (h.shared && plugin.shareable) {
+      decisions.push({
+        key: `shared:${name}`,
+        title: `Share the helper ${name} with other projects`,
+        detail:
+          "One container for every project with a shared helper of this name. Unticked: one only for this project.",
+        apply: { helpers: [{ ...input, shared: true }] },
+      });
+    } else if (h.shared) {
+      notes.push(
+        `Helper ${name}: the plugin ${h.plugin} can't be shared, so it is only for this project.`,
+      );
+    }
+  }
+  return { helpers, decisions };
+}
+
+/**
  * Builds the pre-filled project form from a parsed file. `primary` is the repository the file
  * came from (absent for a pasted export); `others` are the further repositories it lists, as far as
  * they could be read.
  */
 export function fileToDraft(
   file: AgentboxFile,
-  opts: { primary?: ReadRepo; others?: Map<string, ReadRepo>; notes?: string[] },
+  opts: {
+    primary?: ReadRepo;
+    others?: Map<string, ReadRepo>;
+    notes?: string[];
+    plugins?: Plugins;
+  },
 ): Pick<Draft, "project" | "decisions" | "kept" | "notes"> {
   const notes = [...(opts.notes ?? [])];
   const repos: RepoInput[] = [];
@@ -154,16 +258,27 @@ export function fileToDraft(
   }
   const { box, decision } = boxDecision(file, notes);
   const name = file.project?.name ?? (primary ? repoNameFromUrl(primary.url) : "New project");
+  const helpers = helpersOf(file, opts.plugins, primary?.plugins ?? new Map(), notes);
   return {
-    project: { name, description: file.project?.description ?? "", box, repos },
-    decisions: decision ? [decision] : [],
+    project: {
+      name,
+      description: file.project?.description ?? "",
+      box,
+      repos,
+      ...(helpers.helpers.length ? { helpers: helpers.helpers } : {}),
+    },
+    decisions: [...(decision ? [decision] : []), ...helpers.decisions],
     kept: pendingSections(file),
     notes,
   };
 }
 
 /** Draft from a repository URL: its `.agentbox.yaml` if there is one, detection otherwise. */
-export async function draftFromRepo(url: string, git: GitOptions): Promise<Draft> {
+export async function draftFromRepo(
+  url: string,
+  git: GitOptions,
+  plugins?: Plugins,
+): Promise<Draft> {
   const primary = await readRepo(url, git);
   const readAt = new Date().toISOString();
   const source = {
@@ -213,14 +328,14 @@ export async function draftFromRepo(url: string, git: GitOptions): Promise<Draft
     }),
   );
   return {
-    ...fileToDraft(primary.file, { primary, others, notes }),
+    ...fileToDraft(primary.file, { primary, others, notes, plugins }),
     source,
     origin: "file",
   };
 }
 
 /** Draft from pasted or uploaded YAML (an export or an `.agentbox.yaml`). */
-export function draftFromYaml(text: string): Draft {
+export function draftFromYaml(text: string, plugins?: Plugins): Draft {
   let parsed: ReturnType<typeof parseAgentboxFile>;
   try {
     parsed = parseAgentboxFile(text);
@@ -235,7 +350,7 @@ export function draftFromYaml(text: string): Draft {
     notes.push(`Ignored without a repository: ${topLevel.join(", ")}.`);
   }
   return {
-    ...fileToDraft(file, { notes }),
+    ...fileToDraft(file, { notes, plugins }),
     source: { kind: "yaml", file: text, readAt: new Date().toISOString() },
     origin: "yaml",
   };

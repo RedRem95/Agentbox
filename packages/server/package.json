@@ -12,6 +12,7 @@
     "drizzle-kit": "^0.31.11"
   },
   "dependencies": {
+    "@agentbox/runner": "workspace:*",
     "@agentbox/shared": "workspace:*",
     "@hono/zod-openapi": "^1.6.3",
     "drizzle-orm": "^0.45.4",

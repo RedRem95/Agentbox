@@ -818,6 +818,232 @@ code.inline {
   gap: 18px;
 }
 
+/* ---- boxes, helpers, monitor */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.banner .btn {
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+.alert-info.banner:has(.spinner) {
+  justify-content: flex-start;
+}
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+.line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 13px;
+}
+.accent-text {
+  color: var(--accent-text);
+}
+.copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 2px;
+  background: var(--code-bg);
+  font-size: 12.5px;
+}
+.copy-row code {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.copy-row .icon-btn {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.row-actions {
+  display: flex;
+  gap: 14px;
+}
+.chip-hot {
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+  font-weight: 600;
+}
+.opts {
+  display: grid;
+  gap: 8px;
+}
+.opts-2 {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.opt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  min-width: 0;
+}
+.opt[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.opt:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.opt-title {
+  font-weight: 600;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pre.log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  min-height: 120px;
+}
+.term-card {
+  gap: 12px;
+}
+.term {
+  height: min(62vh, 620px);
+  min-height: 280px;
+  padding: 8px;
+  border-radius: 2px;
+  background: var(--term-bg);
+  border: 1px solid var(--term-line);
+  overflow: hidden;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  text-align: left;
+  color: var(--ink);
+}
+.tile-value {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+}
+.tile-warn .tile-value {
+  color: var(--warn-ink);
+}
+.split {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.split > .grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.split > .aside {
+  flex: 0 0 380px;
+  min-width: 0;
+}
+.table {
+  display: grid;
+  font-size: 13px;
+}
+.table > div {
+  display: grid;
+  grid-template-columns: minmax(180px, 2.2fr) 1fr 1.2fr 1.1fr 0.8fr 1.1fr 0.6fr 1.4fr;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-soft);
+}
+.table > div:first-child {
+  border-top: 0;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.table > div[data-selected="true"] {
+  background: var(--accent-row);
+}
+.table button.mono {
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.check-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.dot-warn {
+  background: var(--warn);
+}
+.dot-bad {
+  background: var(--bad);
+}
+.plugin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  .split {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .split > .aside {
+    flex: 1 1 auto;
+  }
+  .split > .first-m {
+    order: -1;
+  }
+}
+
+.card-accent {
+  border-color: var(--accent-line);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.check.suggestion {
+  background: var(--surface-2);
+  border-color: var(--border-soft);
+}
+select.input {
+  appearance: auto;
+}
+
 /* ---- phones */
 .desk {
   display: block;

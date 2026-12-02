@@ -5,6 +5,8 @@ import { HttpError } from "../errors.ts";
 import type { RepoFiles } from "./detect.ts";
 
 export interface GitOptions {
+  /** Branch to read instead of the default branch. */
+  branch?: string;
   /** Protocols git may use. Defaults to https, http and ssh. */
   allowProtocols?: string[];
   /** `url.<to>.insteadOf <from>` rewrites, e.g. for a mirror. */
@@ -26,8 +28,7 @@ const MAX_READ_BYTES = 1_000_000;
  * from any git configuration and credentials of the host. Only the files that are asked for are
  * read, and none of them is executed.
  */
-export async function openRepo(url: string, opts: GitOptions = {}): Promise<RepoSnapshot> {
-  const dir = await mkdtemp(join(tmpdir(), "agentbox-repo-"));
+function gitEnv(dir: string, opts: GitOptions): Record<string, string> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: dir,
@@ -44,33 +45,74 @@ export async function openRepo(url: string, opts: GitOptions = {}): Promise<Repo
     env[`GIT_CONFIG_KEY_${i}`] = `url.${to}.insteadOf`;
     env[`GIT_CONFIG_VALUE_${i}`] = from;
   });
+  return env;
+}
+
+async function run(args: string[], cwd: string, env: Record<string, string>, timeoutMs: number) {
+  const proc = Bun.spawn(["git", ...args], {
+    cwd,
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: timeoutMs,
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) {
+    const reason = err.trim().split("\n").filter(Boolean).pop() ?? `git exited with ${code}`;
+    throw new Error(proc.signalCode ? "Timed out" : reason);
+  }
+  return out;
+}
+
+/** The commit a branch points to on the remote, without cloning. null if there is no such branch. */
+export async function lsRemote(
+  url: string,
+  branch: string,
+  opts: GitOptions = {},
+): Promise<string | null> {
+  const dir = await mkdtemp(join(tmpdir(), "agentbox-ls-"));
+  try {
+    const out = await run(
+      ["ls-remote", "--", url, `refs/heads/${branch}`],
+      dir,
+      gitEnv(dir, opts),
+      opts.timeoutMs ?? 30_000,
+    );
+    return out.split(/\s/)[0] || null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+export async function openRepo(url: string, opts: GitOptions = {}): Promise<RepoSnapshot> {
+  const dir = await mkdtemp(join(tmpdir(), "agentbox-repo-"));
+  const env = gitEnv(dir, opts);
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const work = join(dir, "repo");
 
-  async function git(args: string[], cwd = work): Promise<string> {
-    const proc = Bun.spawn(["git", ...args], {
-      cwd,
-      env,
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: timeoutMs,
-    });
-    const [out, err, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    if (code !== 0) {
-      const reason = err.trim().split("\n").filter(Boolean).pop() ?? `git exited with ${code}`;
-      throw new Error(proc.signalCode ? "Timed out" : reason);
-    }
-    return out;
-  }
+  const git = (args: string[], cwd = work) => run(args, cwd, env, timeoutMs);
 
   const close = () => rm(dir, { recursive: true, force: true });
   try {
-    await git(["clone", "--quiet", "--depth", "1", "--no-checkout", "--", url, work], dir);
+    await git(
+      [
+        "clone",
+        "--quiet",
+        "--depth",
+        "1",
+        "--no-checkout",
+        ...(opts.branch ? ["--branch", opts.branch] : []),
+        "--",
+        url,
+        work,
+      ],
+      dir,
+    );
     const commit = (await git(["rev-parse", "HEAD"])).trim();
     const branch = (
       await git(["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")

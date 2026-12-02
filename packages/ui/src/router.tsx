@@ -6,8 +6,9 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { AuthGate } from "./pages/Auth.tsx";
-import { MonitorPage, SessionsPage, SettingsPage } from "./pages/Other.tsx";
-import { ProjectPage, type ProjectTab } from "./pages/Project.tsx";
+import { MonitorPage, type MonitorTab } from "./pages/Monitor.tsx";
+import { SessionsPage, SettingsPage, type SettingsTab } from "./pages/Other.tsx";
+import { PROJECT_TABS, ProjectPage, type ProjectTab } from "./pages/Project.tsx";
 import { ProjectsPage } from "./pages/Projects.tsx";
 import { Shell } from "./pages/Shell.tsx";
 
@@ -49,7 +50,7 @@ export const newProjectRoute = createRoute({
   component: () => <ProjectsPage creating />,
 });
 
-const TABS: ProjectTab[] = ["overview", "repos", "general"];
+const TABS: ProjectTab[] = PROJECT_TABS.map((t) => t.id);
 export const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects/$projectId",
@@ -63,14 +64,23 @@ const sessionsRoute = createRoute({
   path: "/sessions",
   component: SessionsPage,
 });
-const monitorRoute = createRoute({
+const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+export const monitorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/monitor",
+  validateSearch: (s: Record<string, unknown>): { tab?: MonitorTab; c?: string } => ({
+    ...(s.tab === "system" || s.tab === "containers" ? { tab: s.tab } : {}),
+    ...(str(s.c) ? { c: str(s.c) } : {}),
+  }),
   component: MonitorPage,
 });
-const settingsRoute = createRoute({
+export const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
+  validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab; plugin?: string } => ({
+    ...(s.tab === "plugins" ? { tab: s.tab as SettingsTab } : {}),
+    ...(str(s.plugin) ? { plugin: str(s.plugin) } : {}),
+  }),
   component: SettingsPage,
 });
 

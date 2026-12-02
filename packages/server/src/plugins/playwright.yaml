@@ -1,0 +1,15 @@
+name: playwright
+description: Playwright browser server (Chromium, Firefox, WebKit) to drive from the box
+shareable: true
+defaults: { cpus: 2, memory: 2g }
+service:
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  command: npx -y playwright@1.65.1 run-server --port 3000 --host 0.0.0.0
+  shm_size: 1g
+capabilities:
+  env:
+    PW_TEST_CONNECT_WS_ENDPOINT: "ws://{host}:3000/"
+  agent_control: true
+agent_info: >-
+  A Playwright browser server at ws://{host}:3000/ (also in $PW_TEST_CONNECT_WS_ENDPOINT). Tests
+  connect to it with `chromium.connect(...)`; for an app in the box use the box's host name `box`.

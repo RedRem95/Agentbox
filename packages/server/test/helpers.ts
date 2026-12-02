@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { type DockerApi, FakeDocker } from "@agentbox/runner";
 import { createApp } from "../src/app.ts";
 import { Auth } from "../src/auth.ts";
 import { openDb } from "../src/db/index.ts";
@@ -8,7 +9,9 @@ import { openDb } from "../src/db/index.ts";
 export const PASSWORD = "correct-horse-battery";
 
 /** A server on an in-memory database with an admin "admin" and git rewrites to local repos. */
-export async function makeApp(opts: { admin?: boolean; reposDir?: string } = {}) {
+export async function makeApp(
+  opts: { admin?: boolean; reposDir?: string; docker?: DockerApi | null; kvm?: boolean } = {},
+) {
   const db = openDb(":memory:");
   const auth = new Auth(db);
   await auth.bootstrap(
@@ -20,8 +23,22 @@ export async function makeApp(opts: { admin?: boolean; reposDir?: string } = {})
         insteadOf: [["https://git.example/", `file://${opts.reposDir}/`]] as [string, string][],
       }
     : {};
-  const app = createApp({ db, auth, git });
-  return { app, db, auth };
+  const docker = opts.docker === undefined ? new FakeDocker() : opts.docker;
+  const app = createApp({
+    db,
+    auth,
+    git,
+    host: { kvm: opts.kvm ?? false, gpu: false },
+    runner: {
+      docker,
+      image: "agentbox-box:test",
+      serverUrl: "http://agentbox:8420",
+      ssh: { bind: "127.0.0.1", from: 2222, to: 2224 },
+      kvmGid: 993,
+      hostName: "test-host",
+    },
+  });
+  return { app, db, auth, docker };
 }
 
 export async function login(app: Awaited<ReturnType<typeof makeApp>>["app"]) {
@@ -79,6 +96,32 @@ export function makeRepos(repos: Record<string, Record<string, string>>) {
     run(["commit", "-q", "-m", "init"]);
     mkdirSync(join(root, "your-org"), { recursive: true });
     run(["clone", "-q", "--bare", work, join(root, "your-org", `${name}.git`)], root);
+    run(["remote", "add", "origin", join(root, "your-org", `${name}.git`)]);
   }
-  return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  /** Commits changed files and pushes them (to the current branch, or another one). */
+  const update = (name: string, files: Record<string, string>, branch?: string) => {
+    const work = join(root, `${name}-work`);
+    const git = (args: string[]) => {
+      const r = Bun.spawnSync(["git", ...args], {
+        cwd: work,
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.com",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.com",
+        },
+      });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    };
+    if (branch) git(["checkout", "-q", "-B", branch]);
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      writeFileSync(join(work, path), content);
+    }
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "update"]);
+    git(["push", "-q", "origin", "HEAD"]);
+  };
+  return { root, update, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
