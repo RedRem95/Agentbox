@@ -1,4 +1,5 @@
 import {
+  applyDecisions,
   DEFAULT_BOX,
   type Draft,
   isRepoUrl,
@@ -221,6 +222,21 @@ function DraftForm({
     }
   }
 
+  /** Helpers from the file plus what accepted decisions add (shared, plugins from the repo). */
+  function helperPart(): Pick<ProjectCreate, "helpers" | "plugins"> {
+    const merged = applyDecisions(
+      { name: "x", helpers: draft.project.helpers },
+      draft.decisions
+        .filter((d) => accepted.has(d.key))
+        .map((d) => ({ helpers: d.apply.helpers, plugins: d.apply.plugins })),
+    );
+    return {
+      ...(merged.helpers ? { helpers: merged.helpers } : {}),
+      ...(merged.plugins ? { plugins: merged.plugins } : {}),
+    };
+  }
+  const helperList = helperPart().helpers ?? [];
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -232,6 +248,7 @@ function DraftForm({
       box: { cpus: Number(cpus), memoryGb: Number(mem) },
       repos,
       source: draft.source,
+      ...helperPart(),
     };
     try {
       const p = await api.createProject(body);
@@ -424,6 +441,20 @@ function DraftForm({
             )}
           </Field>
         </div>
+
+        {helperList.length > 0 && (
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="label">Helpers</span>
+            <div className="chips">
+              {helperList.map((h) => (
+                <span key={h.name} className={`chip ${h.shared ? "chip-hot" : ""}`}>
+                  {h.name} · {h.plugin}
+                  {h.shared ? " · shared" : ""}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {draft.decisions.length > 0 && (
           <div className="stack" style={{ gap: 8 }}>

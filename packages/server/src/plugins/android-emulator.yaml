@@ -1,0 +1,30 @@
+name: android-emulator
+description: Android emulator (docker-android), connected to the box over adb
+shareable: true
+requires: [kvm]
+defaults: { cpus: 2, memory: 4608m }
+service:
+  image: budtmo/docker-android:emulator_14.0
+  # docker-android removes root from /etc/passwd on every start, which breaks the next start of
+  # the same container. This puts it back and runs the start script as androidusr, with the
+  # host's KVM group.
+  user: "0:0"
+  entrypoint: >-
+    grep -q '^root:' /etc/passwd || sed -i '1i root:x:0:0:root:/root:/bin/bash' /etc/passwd;
+    u=$(id -u androidusr 2>/dev/null || echo 1300); g=$(id -g androidusr 2>/dev/null || echo 1301);
+    G=$(id -G androidusr 2>/dev/null | tr ' ' ',' || echo $g);
+    exec setpriv --reuid=$u --regid=$g --groups=$G${KVM_GID:+,$KVM_GID}
+    env HOME=/home/androidusr USER=androidusr LOGNAME=androidusr "$APP_PATH/mixins/scripts/run.sh"
+  environment:
+    EMULATOR_DEVICE: Samsung Galaxy S10
+    EMULATOR_ADDITIONAL_ARGS: "-cores {cpus}"
+    KVM_GID: "{kvm_gid}"
+  devices: [/dev/kvm]
+volumes: { data: /home/androidusr }
+capabilities:
+  adb: 5555
+  mcp: { name: mobile, command: [npx, -y, "@mobilenext/mobile-mcp@latest"] }
+  agent_control: true
+agent_info: >-
+  Android emulator {host}. Reach it with adb (`adb devices` lists it as {host}:5555); for a dev
+  server in the box use `adb reverse`. The MCP server "mobile" can see and tap the screen.

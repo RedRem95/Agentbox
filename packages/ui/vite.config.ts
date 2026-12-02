@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": server, "/openapi.json": server },
+    proxy: { "/api": { target: server, ws: true }, "/openapi.json": server },
   },
   build: { outDir: "dist", emptyOutDir: true, sourcemap: true },
 });

@@ -40,6 +40,10 @@ export const projects = sqliteTable("projects", {
     .default("stopped"),
   /** JSON: where the project came from (repository, commit, .agentbox.yaml). */
   source: text("source", { mode: "json" }),
+  /** Host port for SSH into the box; assigned on first start. */
+  sshPort: integer("ssh_port").unique(),
+  /** JSON: the `.agentbox.yaml` the project follows, and what was read last. */
+  follow: text("follow", { mode: "json" }),
   createdAt: text("created_at").notNull().default(now),
   updatedAt: text("updated_at").notNull().default(now),
 });
@@ -79,4 +83,73 @@ export const auditEvents = sqliteTable(
     detail: text("detail", { mode: "json" }),
   },
   (t) => [index("audit_events_at").on(t.at)],
+);
+
+/** Server-wide values: server ID, SSH keys for the boxes. */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value", { mode: "json" }).notNull(),
+});
+
+/** Your helper plugins, and your copies of builtin ones (same name wins). */
+export const helperPlugins = sqliteTable("helper_plugins", {
+  name: text("name").primaryKey(),
+  yaml: text("yaml").notNull(),
+  revision: integer("revision").notNull().default(1),
+  updatedAt: text("updated_at").notNull().default(now),
+});
+
+/** Helpers of a project. Shared ones take plugin, limits and environment from shared_helpers. */
+export const helpers = sqliteTable(
+  "helpers",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    name: text("name").notNull(),
+    plugin: text("plugin").notNull(),
+    shared: integer("shared", { mode: "boolean" }).notNull().default(false),
+    cpus: real("cpus").notNull(),
+    memoryGb: real("memory_gb").notNull(),
+    env: text("env", { mode: "json" }).$type<Record<string, string>>().notNull(),
+    createdAt: text("created_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("helpers_project_name").on(t.projectId, t.name)],
+);
+
+/** Shared helpers: one container for every project that has a shared helper of this name. */
+export const sharedHelpers = sqliteTable("shared_helpers", {
+  name: text("name").primaryKey(),
+  plugin: text("plugin").notNull(),
+  cpus: real("cpus").notNull(),
+  memoryGb: real("memory_gb").notNull(),
+  env: text("env", { mode: "json" }).$type<Record<string, string>>().notNull(),
+});
+
+/** Generated secrets (helper passwords, box tokens), encrypted with the server key. */
+export const secrets = sqliteTable(
+  "secrets",
+  {
+    scope: text("scope").notNull(),
+    name: text("name").notNull(),
+    value: text("value").notNull(),
+  },
+  (t) => [uniqueIndex("secrets_scope_name").on(t.scope, t.name)],
+);
+
+/** Who holds a shared helper right now. */
+export const leases = sqliteTable(
+  "leases",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    container: text("container").notNull(),
+    helper: text("helper").notNull(),
+    holder: text("holder").notNull(),
+    purpose: text("purpose").notNull().default(""),
+    project: text("project"),
+    acquiredAt: text("acquired_at").notNull().default(now),
+    expiresAt: text("expires_at").notNull(),
+  },
+  (t) => [uniqueIndex("leases_container").on(t.container)],
 );

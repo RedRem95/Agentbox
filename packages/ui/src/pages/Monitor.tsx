@@ -1,0 +1,396 @@
+import { type ContainerInfo, formatMemoryLabel, type Monitor } from "@agentbox/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { api } from "../api.ts";
+import { ErrorAlert, Spinner, useToast } from "../components.tsx";
+import { ContainerPill, LogView } from "./Box.tsx";
+
+export type MonitorTab = "system" | "containers";
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const pct = (a: number, b: number) => `${Math.min(100, b > 0 ? (a / b) * 100 : 0)}%`;
+
+const KIND: Record<ContainerInfo["kind"], string> = {
+  box: "Box",
+  helper: "Helper",
+  "shared-helper": "Shared",
+};
+
+function uptime(iso: string | null): string {
+  if (!iso) return "–";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min`;
+  if (s < 86_400) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86_400)} days`;
+}
+
+function limits(c: ContainerInfo) {
+  return `${r1(c.limits.cpus)} CPU · ${formatMemoryLabel(c.limits.memoryGb)}`;
+}
+
+export function MonitorPage() {
+  const { tab = "containers", c: selected } = useSearch({ from: "/monitor" });
+  const navigate = useNavigate();
+  const m = useQuery({ queryKey: ["monitor"], queryFn: api.monitor, refetchInterval: 5000 });
+  const go = (search: { tab?: MonitorTab; c?: string }) =>
+    navigate({ to: "/monitor", search, replace: true });
+
+  return (
+    <div className="page">
+      <div className="head">
+        <div>
+          <h1 className="h1">Monitor</h1>
+          <p className="muted">Health of the host, the containers and the leases.</p>
+        </div>
+      </div>
+      <ErrorAlert error={m.error} />
+      {m.isPending && <Spinner />}
+      {m.data && (
+        <>
+          <Tiles m={m.data} onPick={(t) => go({ tab: t })} />
+          <div role="tablist" aria-label="Monitor sections" className="ptabs">
+            {(
+              [
+                ["containers", "Containers"],
+                ["system", "System"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                className="ptab"
+                onClick={() => go({ tab: id })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === "system" && <System m={m.data} />}
+          {tab === "containers" && (
+            <Containers
+              m={m.data}
+              selected={selected}
+              onSelect={(c) => go({ tab: "containers", c })}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Tiles({ m, onPick }: { m: Monitor; onPick: (t: MonitorTab) => void }) {
+  const running = m.containers.filter((c) => c.status === "running" || c.status === "starting");
+  const troubled = m.containers.filter(
+    (c) => c.status === "restarting" || c.status === "dead" || c.oomKilled,
+  );
+  return (
+    <div className="tiles">
+      <button type="button" className="card tile" onClick={() => onPick("system")}>
+        <span className="small muted">Host</span>
+        <span className="tile-value">{r1(m.host.cpuUsed)} cores busy</span>
+        <span className="small muted">
+          {r1(m.host.memoryUsedGb)} of {r1(m.host.memoryGb)} GB memory
+        </span>
+      </button>
+      <button
+        type="button"
+        className={`card tile ${troubled.length ? "tile-warn" : ""}`}
+        onClick={() => onPick("containers")}
+      >
+        <span className="small muted">Containers</span>
+        <span className="tile-value">
+          {running.length} / {m.containers.length}
+        </span>
+        <span className="small muted">
+          {troubled.length ? `${troubled.length} with a problem` : "all healthy"}
+        </span>
+      </button>
+      <button type="button" className="card tile" onClick={() => onPick("containers")}>
+        <span className="small muted">Leases</span>
+        <span className="tile-value">{m.leases.length}</span>
+        <span className="small muted">
+          {m.leases.length ? m.leases.map((l) => l.helper).join(", ") : "no helper is reserved"}
+        </span>
+      </button>
+      <button
+        type="button"
+        className={`card tile ${m.docker.ok ? "" : "tile-warn"}`}
+        onClick={() => onPick("system")}
+      >
+        <span className="small muted">Docker</span>
+        <span className="tile-value">{m.docker.ok ? (m.docker.version ?? "ok") : "offline"}</span>
+        <span className="small muted">{checksText(m)}</span>
+      </button>
+    </div>
+  );
+}
+
+function checksText(m: Monitor): string {
+  const n = m.checks.filter((c) => c.level === "warn" || c.level === "error").length;
+  return n === 0 ? "all checks pass" : n === 1 ? "1 check needs a look" : `${n} checks need a look`;
+}
+
+function System({ m }: { m: Monitor }) {
+  const h = m.host;
+  const disk = h.disk;
+  const diskTotal = disk ? disk.imagesGb + disk.volumesGb + disk.buildCacheGb : 0;
+  return (
+    <div className="grid2">
+      <section className="card">
+        <h2 className="h2">Host {h.name}</h2>
+        <Meter
+          label="CPU"
+          text={`${r1(h.cpuUsed)} of ${h.cpus} cores busy`}
+          w={pct(h.cpuUsed, h.cpus)}
+          sub={`${r1(h.cpuAllocated)} cores allocated as limits`}
+        />
+        <Meter
+          label="Memory"
+          text={`${r1(h.memoryUsedGb)} of ${r1(h.memoryGb)} GB used`}
+          w={pct(h.memoryUsedGb, h.memoryGb)}
+          sub={`${r1(h.memoryAllocatedGb)} GB allocated as limits`}
+        />
+        {disk && (
+          <div className="meter">
+            <div className="meter-head">
+              <span>Docker disk use</span>
+              <span className="muted">{r1(diskTotal)} GB</span>
+            </div>
+            <span className="small muted">
+              Images {disk.imagesGb} GB · volumes {disk.volumesGb} GB · build cache{" "}
+              {disk.buildCacheGb} GB
+            </span>
+          </div>
+        )}
+      </section>
+      <section className="card">
+        <h2 className="h2">Checks</h2>
+        {m.checks.map((c) => (
+          <div key={c.label} className="check-row">
+            <span
+              className={`dot ${c.level === "ok" ? "dot-ok" : c.level === "warn" ? "dot-warn" : c.level === "error" ? "dot-bad" : ""}`}
+            />
+            <span className="stack" style={{ gap: 2 }}>
+              <span>{c.label}</span>
+              <span className="small muted">{c.detail}</span>
+            </span>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function Meter({ label, text, w, sub }: { label: string; text: string; w: string; sub: string }) {
+  return (
+    <div className="meter">
+      <div className="meter-head">
+        <span>{label}</span>
+        <span className="muted">{text}</span>
+      </div>
+      <div className="bar">
+        <div style={{ width: w }} />
+      </div>
+      <span className="small muted">{sub}</span>
+    </div>
+  );
+}
+
+function Containers({
+  m,
+  selected,
+  onSelect,
+}: {
+  m: Monitor;
+  selected: string | undefined;
+  onSelect: (name: string) => void;
+}) {
+  if (!m.containers.length) {
+    return (
+      <div className="empty">
+        <span className="muted">
+          No boxes or helpers yet. Start a project to see its containers here.
+        </span>
+        <Link to="/projects" className="btn">
+          Projects
+        </Link>
+      </div>
+    );
+  }
+  const sel = m.containers.find((c) => c.name === selected) ?? m.containers[0];
+  const users = (c: ContainerInfo) => c.projects.join(", ");
+  const cpu = (c: ContainerInfo) => (c.cpu === null ? "–" : `${r1(c.cpu)} / ${r1(c.limits.cpus)}`);
+  const mem = (c: ContainerInfo) =>
+    c.memoryGb === null ? "–" : `${r1(c.memoryGb)} / ${formatMemoryLabel(c.limits.memoryGb)}`;
+  return (
+    <div className="split">
+      <section aria-label="Containers" className="grow">
+        <div className="desk card" style={{ padding: 0 }}>
+          <div className="table">
+            <div>
+              <span>Container</span>
+              <span>Kind</span>
+              <span>Project</span>
+              <span>Status</span>
+              <span>CPU</span>
+              <span>Memory</span>
+              <span>Restarts</span>
+              <span>Lease</span>
+            </div>
+            {m.containers.map((c) => (
+              <div key={c.name} data-selected={c.name === sel?.name}>
+                <button type="button" className="mono" onClick={() => onSelect(c.name)}>
+                  {c.name}
+                </button>
+                <span>{KIND[c.kind]}</span>
+                <span className="muted">{users(c)}</span>
+                <span>
+                  <ContainerPill c={c} />
+                </span>
+                <span>{cpu(c)}</span>
+                <span>{mem(c)}</span>
+                <span style={c.restarts ? { color: "var(--warn-ink)" } : undefined}>
+                  {c.restarts}
+                </span>
+                <span className="small accent-text" title={c.lease?.holder}>
+                  {c.lease ? c.lease.holder : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mob">
+          <div className="stack" style={{ gap: 8 }}>
+            {m.containers.map((c) => (
+              <button
+                key={c.name}
+                type="button"
+                className="card"
+                style={{ textAlign: "left", gap: 6, padding: "12px 14px", color: "var(--ink)" }}
+                aria-pressed={c.name === sel?.name}
+                onClick={() => onSelect(c.name)}
+              >
+                <span className="meter-head">
+                  <span className="mono wrap-any" style={{ fontSize: 13 }}>
+                    {c.name}
+                  </span>
+                  <ContainerPill c={c} />
+                </span>
+                <span className="small muted">
+                  {KIND[c.kind]} · {users(c)} · CPU {cpu(c)} · {mem(c)}
+                </span>
+                {c.lease && <span className="small accent-text">Leased by {c.lease.holder}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+      {sel && <Details c={sel} picked={Boolean(selected)} />}
+    </div>
+  );
+}
+
+/** On phones only once a container was picked; on wider screens the first one by default. */
+function Details({ c, picked }: { c: ContainerInfo; picked: boolean }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const restart = useMutation({
+    mutationFn: () => api.restartContainer(c.name),
+    onSuccess: () => {
+      toast(`${c.name} restarted`);
+      void qc.invalidateQueries({ queryKey: ["monitor"] });
+    },
+    onError: (e) => toast(e.message, true),
+  });
+  const release = useMutation({
+    mutationFn: (id: number) => api.releaseLease(id),
+    onSuccess: () => {
+      toast("Lease released");
+      void qc.invalidateQueries({ queryKey: ["monitor"] });
+    },
+    onError: (e) => toast(e.message, true),
+  });
+  const project = c.projects[0];
+  return (
+    <aside
+      aria-label="Container details"
+      className={`aside first-m card ${picked ? "" : "desk-only"}`}
+    >
+      <div className="meter-head" style={{ alignItems: "flex-start" }}>
+        <div className="stack" style={{ gap: 2 }}>
+          <h2 className="h2 mono wrap-any" style={{ fontSize: 15 }}>
+            {c.name}
+          </h2>
+          <span className="small muted">
+            {KIND[c.kind]}
+            {c.plugin ? ` · ${c.plugin}` : ""}
+          </span>
+        </div>
+        <ContainerPill c={c} />
+      </div>
+      <div className="kv">
+        <span className="muted">Image</span>
+        <span className="mono small wrap-any">{c.image}</span>
+        <span className="muted">Used by</span>
+        <span>{c.projects.join(", ")}</span>
+        <span className="muted">Limits</span>
+        <span>{limits(c)}</span>
+        <span className="muted">Uptime</span>
+        <span>{c.status === "running" ? uptime(c.startedAt) : "–"}</span>
+        {c.error && (
+          <>
+            <span className="muted">Problem</span>
+            <span style={{ color: "var(--bad)" }}>{c.error}</span>
+          </>
+        )}
+      </div>
+      {c.pending && <div className="alert alert-info">Saved changes wait for a recreate.</div>}
+      {c.lease && (
+        <div className="alert alert-info stack">
+          <span>Leased by {c.lease.holder}</span>
+          <span className="small">
+            {c.lease.purpose ? `${c.lease.purpose} · ` : ""}until{" "}
+            {new Date(c.lease.expiresAt).toLocaleTimeString()}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() => c.lease && release.mutate(c.lease.id)}
+          >
+            Release lease
+          </button>
+        </div>
+      )}
+      <div className="actions">
+        <button
+          type="button"
+          className="btn"
+          disabled={c.status !== "running" || restart.isPending}
+          onClick={() => restart.mutate()}
+        >
+          Restart
+        </button>
+        {project && (
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: project }}
+            search={{ tab: c.kind === "box" ? "overview" : "helpers" }}
+            className="btn"
+          >
+            Configure
+          </Link>
+        )}
+      </div>
+      <span className="small muted">Recent logs</span>
+      {c.status === "missing" ? (
+        <p className="muted small">Not created yet.</p>
+      ) : (
+        <LogView key={c.name} container={c.name} height={320} />
+      )}
+    </aside>
+  );
+}

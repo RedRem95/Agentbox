@@ -1,0 +1,28 @@
+name: postgres
+description: PostgreSQL 17 for development and tests
+shareable: true
+defaults: { cpus: 1, memory: 1g }
+secrets: { password: generate }
+service:
+  image: postgres:17
+  environment:
+    POSTGRES_USER: agentbox
+    POSTGRES_PASSWORD: "{secret.password}"
+    POSTGRES_DB: agentbox
+volumes: { data: /var/lib/postgresql/data }
+capabilities:
+  env:
+    DATABASE_URL: "postgres://agentbox:{secret.password}@{host}:5432/agentbox"
+    PGHOST: "{host}"
+    PGUSER: agentbox
+    PGPASSWORD: "{secret.password}"
+    PGDATABASE: agentbox
+  box_packages: [postgresql-client]
+  per_task: { database: "task_{task}" }
+  sync: true
+  agent_control: true
+agent_info: >-
+  PostgreSQL 17 at {host}:5432, database agentbox, user agentbox. The connection string is in
+  $DATABASE_URL and psql, createdb and dropdb work without arguments. User agentbox is a
+  superuser: create databases and roles as you need them (for example a sample database for
+  tests) and drop the ones you created when you are done. Data survives restarts.

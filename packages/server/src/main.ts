@@ -4,14 +4,19 @@
  * `ui` (the web UI only, pointed at a server).
  */
 import { existsSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type DockerApi, DockerClient, FakeDocker } from "@agentbox/runner";
 import { DEFAULT_PORT } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import { Hono } from "hono";
+import { upgradeWebSocket, websocket } from "hono/bun";
 import { createApp, mountUi } from "./app.ts";
 import { Auth } from "./auth.ts";
+import type { BoxOptions } from "./boxes.ts";
 import { openDb } from "./db/index.ts";
+import { Vault } from "./vault.ts";
 
 const USAGE = `agentbox ${VERSION}
 
@@ -29,6 +34,18 @@ Environment:
   AGENTBOX_ADMIN_PASSWORD   admin password; without it the server prints a setup code
   AGENTBOX_SERVER_URL       server the ui role talks to
   AGENTBOX_GIT_INSTEAD_OF   git URL rewrites, "from=to" separated by spaces (e.g. for a mirror)
+  AGENTBOX_SECRET_KEY       64 hex characters; default: generated into <data>/server.key
+
+Runner (boxes and helpers on this machine):
+  AGENTBOX_RUNNER           local (default), off, or demo (made-up containers, for screenshots)
+  AGENTBOX_DOCKER_SOCKET    Docker socket (default /var/run/docker.sock)
+  AGENTBOX_BOX_IMAGE        box image (default ghcr.io/redrem95/agentbox-box:${VERSION})
+  AGENTBOX_SSH_PORTS        host ports for SSH into boxes (default 2222-2299)
+  AGENTBOX_SSH_BIND         address they bind to (default 0.0.0.0)
+  AGENTBOX_BOX_SERVER_URL   how boxes reach this server (default: worked out)
+  AGENTBOX_CONTAINER_NAME   this server's container, when it runs in one (default: its hostname)
+  AGENTBOX_KVM_GID          group of /dev/kvm on the host, if the server can't see the device
+  AGENTBOX_NAME_PREFIX      prefix of container, network and volume names (default agentbox)
 `;
 
 function flag(args: string[], name: string): string | undefined {
@@ -59,6 +76,37 @@ function parseInsteadOf(value: string | undefined): [string, string][] {
     .filter(([from, to]) => from && to);
 }
 
+function runnerOptions(port: number): Partial<BoxOptions> {
+  const env = process.env;
+  const mode = env.AGENTBOX_RUNNER ?? "local";
+  let docker: DockerApi | null = null;
+  if (mode === "demo") {
+    docker = new FakeDocker();
+  } else if (mode !== "off") {
+    const socket = env.AGENTBOX_DOCKER_SOCKET ?? "/var/run/docker.sock";
+    if (existsSync(socket)) docker = new DockerClient(socket);
+    else console.warn(`agentbox: no Docker socket at ${socket}, boxes can't start`);
+  }
+  const inContainer = existsSync("/.dockerenv");
+  const self = inContainer ? (env.AGENTBOX_CONTAINER_NAME ?? hostname()) : null;
+  const [from, to] = (env.AGENTBOX_SSH_PORTS ?? "2222-2299").split("-").map(Number);
+  return {
+    docker,
+    demo: mode === "demo",
+    ...(mode === "demo" ? { kvmGid: 993 } : {}),
+    ...(env.AGENTBOX_BOX_IMAGE ? { image: env.AGENTBOX_BOX_IMAGE } : {}),
+    serverUrl:
+      env.AGENTBOX_BOX_SERVER_URL ??
+      (self ? `http://agentbox:${port}` : `http://host.docker.internal:${port}`),
+    selfContainer: env.AGENTBOX_BOX_SERVER_URL ? null : self,
+    ssh: {
+      bind: env.AGENTBOX_SSH_BIND ?? "0.0.0.0",
+      from: from || 2222,
+      to: to || from || 2299,
+    },
+  };
+}
+
 async function server(args: string[]) {
   const port = Number(flag(args, "--port") ?? process.env.AGENTBOX_PORT ?? DEFAULT_PORT);
   const dataDir = flag(args, "--data") ?? process.env.AGENTBOX_DATA_DIR ?? "./data";
@@ -78,11 +126,20 @@ async function server(args: string[]) {
     auth,
     uiDir: dir,
     git: { insteadOf: parseInsteadOf(process.env.AGENTBOX_GIT_INSTEAD_OF) },
+    secretKey: Vault.keyFromFile(join(dataDir, "server.key")),
+    runner: runnerOptions(port),
+    // The demo pretends to have KVM, so screenshots look the same on every machine.
+    ...(process.env.AGENTBOX_RUNNER === "demo" ? { host: { kvm: true, gpu: false } } : {}),
   });
+  app.services.boxes.start();
+  app.services.follows.start();
   const s = Bun.serve({
     port,
     hostname: process.env.AGENTBOX_HOST ?? "0.0.0.0",
     fetch: app.fetch,
+    websocket,
+    // Log streams stay open; they send a keep-alive line in between.
+    idleTimeout: 120,
   });
   console.log(`agentbox ${VERSION} server on http://${s.hostname}:${s.port}`);
   if (code) {
@@ -122,10 +179,57 @@ function ui(args: string[]) {
       redirect: "manual",
     });
   };
+  // Terminals: a WebSocket to the browser, piped to a WebSocket to the server.
+  app.get(
+    "/api/v1/projects/:id/terminal",
+    async (c, next) => {
+      const origin = c.req.header("origin");
+      if (origin && new URL(origin).host !== new URL(c.req.url).host) {
+        return c.json({ error: { code: "forbidden_origin", message: "Foreign origin" } }, 403);
+      }
+      await next();
+    },
+    upgradeWebSocket((c) => {
+      const url = new URL(c.req.url);
+      const cookie = c.req.header("cookie") ?? "";
+      let upstream: WebSocket | null = null;
+      const queue: (string | ArrayBuffer)[] = [];
+      return {
+        onOpen(_e, ws) {
+          upstream = new WebSocket(`${target.replace(/^http/, "ws")}${url.pathname}${url.search}`, {
+            headers: {
+              cookie,
+              origin: `${url.protocol}//${url.host}`,
+              "x-forwarded-host": url.host,
+            },
+          } as unknown as string[]);
+          upstream.binaryType = "arraybuffer";
+          upstream.onopen = () => {
+            for (const m of queue.splice(0)) upstream?.send(m);
+          };
+          upstream.onmessage = (m) => ws.send(m.data as ArrayBuffer);
+          upstream.onclose = () => ws.close();
+        },
+        onMessage(e) {
+          const data = e.data as string | ArrayBuffer;
+          if (upstream?.readyState === WebSocket.OPEN) upstream.send(data);
+          else queue.push(data);
+        },
+        onClose() {
+          upstream?.close();
+        },
+      };
+    }),
+  );
   app.all("/api/*", (c) => proxy(c.req.raw));
   app.get("/openapi.json", (c) => proxy(c.req.raw));
   mountUi(app, dir);
-  const s = Bun.serve({ port, hostname: process.env.AGENTBOX_HOST ?? "0.0.0.0", fetch: app.fetch });
+  const s = Bun.serve({
+    port,
+    hostname: process.env.AGENTBOX_HOST ?? "0.0.0.0",
+    fetch: app.fetch,
+    websocket,
+  });
   console.log(`agentbox ${VERSION} ui on http://${s.hostname}:${s.port}, server ${target}`);
 }
 

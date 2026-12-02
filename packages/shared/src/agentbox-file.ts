@@ -1,5 +1,6 @@
 import { parse, stringify } from "yaml";
 import { z } from "zod";
+import type { Helper } from "./boxes.ts";
 import { branchSchema, type Project, repoUrlSchema, toolchainSchema } from "./schemas.ts";
 import { formatMemory } from "./units.ts";
 
@@ -33,7 +34,18 @@ export const agentboxFileSchema = z.looseObject({
   box: z
     .object({ cpus: z.number().positive().optional(), memory: memorySchema.optional() })
     .optional(),
-  helpers: z.record(z.string(), z.looseObject({ plugin: z.string() })).optional(),
+  helpers: z
+    .record(
+      z.string(),
+      z.looseObject({
+        plugin: z.string(),
+        shared: z.boolean().optional(),
+        cpus: z.number().positive().optional(),
+        memory: memorySchema.optional(),
+        env: z.record(z.string(), z.string()).optional(),
+      }),
+    )
+    .optional(),
   agents: z
     .record(
       z.string(),
@@ -87,7 +99,7 @@ export function parseAgentboxFile(text: string): ParsedAgentboxFile {
 }
 
 /** Project → export document. Installation-specific values (ID, timestamps, source) are left out. */
-export function projectToFile(project: Project): AgentboxFile {
+export function projectToFile(project: Project, helpers: Helper[] = []): AgentboxFile {
   return {
     version: 1,
     project: {
@@ -103,6 +115,22 @@ export function projectToFile(project: Project): AgentboxFile {
       ...(r.inTasks ? {} : { in_tasks: false }),
     })),
     box: { cpus: project.box.cpus, memory: formatMemory(project.box.memoryGb) },
+    ...(helpers.length
+      ? {
+          helpers: Object.fromEntries(
+            helpers.map((h) => [
+              h.name,
+              {
+                plugin: h.plugin,
+                ...(h.shared ? { shared: true } : {}),
+                cpus: h.cpus,
+                memory: formatMemory(h.memoryGb),
+                ...(Object.keys(h.env).length ? { env: h.env } : {}),
+              },
+            ]),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -113,17 +141,12 @@ export interface PendingSection {
 
 const START_LABELS = { root: "/src", "each-repo": "each repo", both: "/src + each repo" } as const;
 
-/** Sections of the file this version of agentbox keeps with the project but does not apply yet. */
+/**
+ * Sections of the file this version of agentbox keeps with the project but does not apply yet.
+ * Helpers are applied since milestone 2.
+ */
 export function pendingSections(file: AgentboxFile): PendingSection[] {
   const kept: PendingSection[] = [];
-  if (file.helpers && Object.keys(file.helpers).length) {
-    kept.push({
-      section: "Helpers",
-      items: Object.entries(file.helpers).map(
-        ([name, h]) => `${name} (${h.plugin}${h.shared ? ", shared" : ""})`,
-      ),
-    });
-  }
   if (file.agents && Object.keys(file.agents).length) {
     kept.push({
       section: "Agents",

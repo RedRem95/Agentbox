@@ -1,4 +1,4 @@
-import type { Project } from "@agentbox/shared";
+import type { BoxStatus, Project } from "@agentbox/shared";
 
 export class CliError extends Error {
   constructor(
@@ -64,6 +64,13 @@ export class Client {
     return (
       await this.call("GET", `/api/v1/projects/${encodeURIComponent(id)}`)
     ).json() as Promise<Project>;
+  }
+
+  async box(id: string, action?: "start" | "stop" | "recreate"): Promise<BoxStatus> {
+    const path = `/api/v1/projects/${encodeURIComponent(id)}/box`;
+    return (
+      await this.call(action ? "POST" : "GET", action ? `${path}/${action}` : path)
+    ).json() as Promise<BoxStatus>;
   }
 
   async exportProject(id: string): Promise<string> {

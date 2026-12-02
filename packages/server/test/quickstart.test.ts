@@ -38,6 +38,12 @@ surprise: true
       "jobs:\n  t:\n    steps:\n      - uses: actions/setup-go@v5\n        with: { go-version: '1.23' }\n",
   },
   broken: { ".agentbox.yaml": "version: 1\nbox: [1, 2]\n", "go.mod": "module x\n\ngo 1.22\n" },
+  "with-plugin": {
+    ".agentbox.yaml":
+      "version: 1\nhelpers:\n  mongo: { plugin: mongodb, memory: 2g }\n  db: { plugin: postgres, shared: true }\n  x: { plugin: nope }\n",
+    ".agentbox/plugins/mongodb.yaml":
+      "name: mongodb\nshareable: true\nservice: { image: mongo:8 }\nvolumes: { data: /data/db }\n",
+  },
 });
 afterAll(repos.cleanup);
 
@@ -79,12 +85,10 @@ describe("quickstart from a repository", () => {
       },
       { url: "https://git.example/your-org/missing.git" },
     ]);
-    expect(d.kept.map((k: { section: string }) => k.section)).toEqual([
-      "Helpers",
-      "Agents",
-      "Secrets",
-    ]);
-    expect(d.kept[0].items).toEqual(["db (postgres)", "phone (android-emulator, shared)"]);
+    expect(d.kept.map((k: { section: string }) => k.section)).toEqual(["Agents", "Secrets"]);
+    // Helpers are applied; this host has no KVM, so the emulator is left out with a note.
+    expect(d.project.helpers).toEqual([{ name: "db", plugin: "postgres" }]);
+    expect(d.notes).toContain("Helper phone left out: needs KVM, which this host doesn't have.");
     expect(d.notes).toContain('Unknown key "surprise" ignored.');
     expect(d.notes.some((n: string) => n.startsWith("missing could not be read"))).toBe(true);
 
@@ -97,8 +101,11 @@ describe("quickstart from a repository", () => {
     expect(created.status).toBe(201);
     expect(created.data.box).toEqual({ cpus: 8, memoryGb: 16 });
     expect(created.data.source).toMatchObject({ kind: "repo", commit: d.source.commit });
-    const audit = await s.call("GET", "/api/v1/audit?limit=1");
-    expect(audit.data[0].detail).toMatchObject({
+    const helpers = await s.call("GET", "/api/v1/projects/mosaicast/helpers");
+    expect(helpers.data.map((h: { name: string }) => h.name)).toEqual(["db"]);
+    const audit = await s.call("GET", "/api/v1/audit?limit=5");
+    const created_ = audit.data.find((e: { action: string }) => e.action === "project.create");
+    expect(created_.detail).toMatchObject({
       origin: "repo",
       source: "https://git.example/your-org/mosaicast-core.git",
       commit: d.source.commit,
@@ -160,5 +167,56 @@ describe("quickstart from a repository", () => {
     const s = await login(app);
     const r = await s.call("POST", "/api/v1/drafts", { repoUrl: "/etc" });
     expect(r.status).toBe(400);
+  });
+
+  test("helpers: plugins from the repository and sharing need a tick", async () => {
+    const { app } = await makeApp({ reposDir: repos.root });
+    const s = await login(app);
+    const d = (
+      await s.call("POST", "/api/v1/drafts", {
+        repoUrl: "https://git.example/your-org/with-plugin.git",
+      })
+    ).data;
+    expect(d.project.helpers).toEqual([{ name: "db", plugin: "postgres" }]);
+    expect(d.decisions.map((x: { key: string }) => x.key)).toEqual(["plugin:mongodb", "shared:db"]);
+    expect(d.decisions[0].detail).toContain("mongo:8");
+    expect(d.notes).toContain(
+      'Helper x left out: there is no plugin "nope" here. Add it in Settings › Plugins.',
+    );
+
+    // Without ticks: only the exclusive db, no plugin installed.
+    let r = await s.call("POST", "/api/v1/projects", { ...d.project, source: d.source });
+    expect(r.status).toBe(201);
+    expect((await s.call("GET", `/api/v1/projects/${r.data.id}/helpers`)).data).toMatchObject([
+      { name: "db", shared: false },
+    ]);
+    expect((await s.call("GET", "/api/v1/plugins/mongodb")).status).toBe(404);
+
+    // With both ticks: the plugin is installed and db is shared.
+    const { applyDecisions } = await import("@agentbox/shared");
+    const body = applyDecisions(
+      { ...d.project, id: "with-plugin-2", source: d.source },
+      d.decisions.map((x: { apply: object }) => x.apply),
+    );
+    r = await s.call("POST", "/api/v1/projects", body);
+    expect(r.status).toBe(201);
+    const helpers = (await s.call("GET", "/api/v1/projects/with-plugin-2/helpers")).data;
+    expect(
+      helpers.map((h: { name: string; shared: boolean; memoryGb: number }) => [
+        h.name,
+        h.shared,
+        h.memoryGb,
+      ]),
+    ).toEqual([
+      ["db", true, 1],
+      ["mongo", false, 2],
+    ]);
+    expect((await s.call("GET", "/api/v1/plugins/mongodb")).data.source).toBe("yours");
+
+    // The export carries the helpers, and importing it brings them back.
+    const exported = (await s.call("GET", "/api/v1/projects/with-plugin-2/export")).data as string;
+    expect(exported).toContain("mongo:");
+    const again = (await s.call("POST", "/api/v1/drafts", { yaml: exported })).data;
+    expect(again.project.helpers.map((h: { name: string }) => h.name)).toEqual(["db", "mongo"]);
   });
 });

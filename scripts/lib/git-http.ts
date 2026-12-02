@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 
 export type RepoFiles = Record<string, string>;
 
-function git(args: string[], cwd: string) {
+function git(args: string[], cwd: string, date = "2026-01-01T12:00:00Z") {
   const r = Bun.spawnSync(["git", ...args], {
     cwd,
     env: {
@@ -18,8 +18,8 @@ function git(args: string[], cwd: string) {
       GIT_COMMITTER_NAME: "agentbox demo",
       GIT_COMMITTER_EMAIL: "demo@example.com",
       // fixed dates: the same demo data gives the same commit IDs on every run
-      GIT_AUTHOR_DATE: "2026-01-01T12:00:00Z",
-      GIT_COMMITTER_DATE: "2026-01-01T12:00:00Z",
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_DATE: date,
     },
   });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
@@ -39,6 +39,7 @@ export function serveRepos(repos: Record<string, RepoFiles & { ".branch"?: strin
     git(["add", "-A"], work);
     git(["commit", "-q", "-m", "Initial commit"], work);
     git(["clone", "-q", "--bare", work, join(root, "srv", `${full}.git`)], root);
+    git(["remote", "add", "origin", join(root, "srv", `${full}.git`)], work);
   }
 
   const server = Bun.serve({
@@ -89,6 +90,17 @@ export function serveRepos(repos: Record<string, RepoFiles & { ".branch"?: strin
   });
   return {
     url: `http://127.0.0.1:${server.port}/`,
+    /** A second commit (fixed date as well), pushed to the served repository. */
+    update(full: string, files: RepoFiles) {
+      const work = join(root, "work", full);
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(work, path)), { recursive: true });
+        writeFileSync(join(work, path), content);
+      }
+      git(["add", "-A"], work, "2026-01-02T09:00:00Z");
+      git(["commit", "-q", "-m", "Update"], work, "2026-01-02T09:00:00Z");
+      git(["push", "-q", "origin", "HEAD"], work);
+    },
     stop() {
       server.stop(true);
       rmSync(root, { recursive: true, force: true });

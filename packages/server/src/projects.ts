@@ -45,14 +45,14 @@ export function readSource(raw: unknown): ProjectSource {
   return { kind: "repo", ...(raw as Omit<Extract<ProjectSource, { kind: "repo" }>, "kind">) };
 }
 
-function toProject(p: ProjectRow, rs: RepoRow[]): Project {
+function toProject(p: ProjectRow, rs: RepoRow[], status: Project["status"]): Project {
   return {
     id: p.id,
     name: p.name,
     description: p.description,
     box: { cpus: p.boxCpus, memoryGb: p.boxMemoryGb },
     repos: rs.map(toRepo),
-    status: "stopped",
+    status,
     source: readSource(p.source),
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
@@ -70,6 +70,9 @@ function freeName(base: string, taken: Set<string>, maxLen = 100): string {
 }
 
 export class Projects {
+  /** Where a project's box stands; set by the box service. */
+  statusOf: (id: string) => Project["status"] = () => "stopped";
+
   constructor(private db: Db) {}
 
   list(): Project[] {
@@ -79,6 +82,7 @@ export class Projects {
       toProject(
         p,
         rs.filter((r) => r.projectId === p.id),
+        this.statusOf(p.id),
       ),
     );
   }
@@ -92,7 +96,7 @@ export class Projects {
       .where(eq(repos.projectId, id))
       .orderBy(asc(repos.position))
       .all();
-    return toProject(p, rs);
+    return toProject(p, rs, this.statusOf(id));
   }
 
   private takenIds(): Set<string> {

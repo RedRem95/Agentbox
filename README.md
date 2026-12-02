@@ -23,9 +23,10 @@ The only thing you need on the host is **Docker**.
 > **Docs:** [principles](docs/PRINCIPLES.md) · [concepts](docs/CONCEPTS.md) ·
 > [architecture](docs/ARCHITECTURE.md) · [roadmap](docs/ROADMAP.md) · [brand and themes](docs/BRAND.md)
 >
-> **Status:** the web UI is in development ([roadmap](docs/ROADMAP.md)). It manages projects,
-> including the [quickstart from `.agentbox.yaml`](docs/CONCEPTS.md#quickstart-from-a-repository-agentboxyaml),
-> but can't start boxes yet. Use the MVP CLI below for that.
+> **Status:** the web UI is in development ([roadmap](docs/ROADMAP.md)). It manages projects
+> (with the [quickstart from `.agentbox.yaml`](docs/CONCEPTS.md#quickstart-from-a-repository-agentboxyaml)),
+> starts boxes and their helpers, and has a monitor and a terminal. Agents in the boxes come with
+> milestone 3; until then the MVP CLI below runs them.
 
 Under the hood each box looks like this:
 
@@ -265,13 +266,27 @@ bun run --cwd packages/ui dev     # UI with hot reload on :5173, talks to the se
 bun run lint && bun run typecheck && bun test
 bun run screenshots               # regenerates docs/screenshots/
 docker build -f docker/agentbox.Dockerfile -t agentbox-control .   # roles: server | ui | cli
+docker build -f docker/box.Dockerfile -t agentbox-box:dev .        # the box image
+scripts/box-e2e.sh agentbox-box:dev                                # a real box end to end
 ```
+
+The server starts boxes through the Docker socket. On the host that just works; in a container,
+mount the socket and add its group:
+
+```bash
+docker run -d --name agentbox -p 8420:8420 -v agentbox-data:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -e AGENTBOX_BOX_IMAGE=agentbox-box:dev agentbox-control
+```
+
+Until the first release with it, set `AGENTBOX_BOX_IMAGE` to a box image you built.
+`AGENTBOX_RUNNER=demo` runs made-up containers instead (that's what the screenshots use).
 
 The repo layout:
 
-- `packages/`: `server` (API, database, also the `ui` role), `ui` (web UI), `cli`, `shared`
-  (schemas, project YAML format); see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#stack)
-- `docker/agentbox.Dockerfile`: the control-plane image
+- `packages/`: `server` (API, database, also the `ui` role), `ui` (web UI), `cli`, `runner`
+  (Docker), `shared` (schemas, project YAML format); see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#stack)
+- `docker/agentbox.Dockerfile`: the control-plane image; `docker/box.Dockerfile`: the box
 - `scripts/`: screenshots and demo data
 - MVP: `agentbox` (the host wrapper, bash), `cli/` (the Python tool), `image/` (what runs inside the
   box) and `Dockerfile` (one image for both the box and the tool)
@@ -285,7 +300,7 @@ The repo layout:
    If you write text in the web UI, it stays on top; the workflow adds whatever is missing.
 
 The release workflow first switches the release to pre-release, builds and pushes
-`ghcr.io/redrem95/agentbox`, attaches the versioned wrapper and completes the notes
+`ghcr.io/redrem95/agentbox` and `ghcr.io/redrem95/agentbox-box`, attaches the versioned wrapper and completes the notes
 (changelog section, install block, list of merged PRs). Only then it becomes the latest release.
 If a step fails, the release stays a pre-release, so nobody downloads a half-finished one.
 Versions like `v0.2.0-rc.1` always stay pre-releases.

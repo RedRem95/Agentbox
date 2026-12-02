@@ -1,5 +1,5 @@
 import {
-  formatMemoryLabel,
+  type BoxStatus,
   isRepoUrl,
   type PendingSection,
   type Project,
@@ -25,12 +25,24 @@ import {
   shortCommit,
   useToast,
 } from "../components.tsx";
+import {
+  BoxActions,
+  BoxBanner,
+  ConnectCard,
+  HelpersTab,
+  StatusCard,
+  TerminalTab,
+  useBox,
+} from "./Box.tsx";
+import { FollowCard, SuggestionsCard } from "./Follow.tsx";
 import { toolchainsOf } from "./Projects.tsx";
 
-export type ProjectTab = "overview" | "repos" | "general";
-const TABS: { id: ProjectTab; label: string }[] = [
+export type ProjectTab = "overview" | "repos" | "helpers" | "terminal" | "general";
+export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "repos", label: "Repositories" },
+  { id: "helpers", label: "Helpers" },
+  { id: "terminal", label: "Terminal" },
   { id: "general", label: "General" },
 ];
 
@@ -54,6 +66,7 @@ export function ProjectPage() {
     queryKey: ["project", projectId],
     queryFn: () => api.project(projectId),
   });
+  const box = useBox(projectId);
 
   if (project.isPending) return <Spinner />;
   if (project.isError) {
@@ -85,16 +98,17 @@ export function ProjectPage() {
           style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", minWidth: 0 }}
         >
           <h1 className="h1">{p.name}</h1>
-          <StatusPill status={p.status} />
+          <StatusPill status={box.data?.state ?? p.status} />
         </div>
         <div className="actions">
+          <BoxActions id={p.id} box={box.data} />
           <a className="btn" href={api.exportUrl(p.id)} download={`${p.id}.agentbox.yaml`}>
             <Icon name="download" size={16} /> Export YAML
           </a>
         </div>
       </div>
       <div role="tablist" aria-label="Project sections" className="ptabs">
-        {TABS.map((t) => (
+        {PROJECT_TABS.map((t) => (
           <Link
             key={t.id}
             role="tab"
@@ -108,35 +122,25 @@ export function ProjectPage() {
           </Link>
         ))}
       </div>
-      {tab === "overview" && <Overview p={p} />}
+      <BoxBanner id={p.id} box={box.data} />
+      {tab === "overview" && <SuggestionsCard p={p} />}
+      {tab === "overview" && <Overview p={p} box={box.data} />}
       {tab === "repos" && <Repositories p={p} />}
+      {tab === "helpers" && <HelpersTab p={p} box={box.data} />}
+      {tab === "terminal" && <TerminalTab p={p} box={box.data} />}
       {tab === "general" && <General p={p} />}
     </div>
   );
 }
 
-function Overview({ p }: { p: Project }) {
+function Overview({ p, box }: { p: Project; box: BoxStatus | undefined }) {
   const [showFile, setShowFile] = useState(false);
   const tools = toolchainsOf(p);
   const pending = pendingOf(p);
   return (
     <div className="grid2">
       <div className="col">
-        <section className="card">
-          <h2 className="h2">Box</h2>
-          <div className="kv">
-            <span className="muted">Status</span>
-            <span>
-              <StatusPill status={p.status} />
-            </span>
-            <span className="muted">CPUs</span>
-            <span>{p.box.cpus}</span>
-            <span className="muted">Memory</span>
-            <span>{formatMemoryLabel(p.box.memoryGb)}</span>
-            <span className="muted">Folder</span>
-            <span className="mono small">/src</span>
-          </div>
-        </section>
+        <StatusCard p={p} box={box} />
 
         <section className="card">
           <div className="head">
@@ -183,6 +187,7 @@ function Overview({ p }: { p: Project }) {
       </div>
 
       <div className="col">
+        <ConnectCard p={p} box={box} />
         {pending.length > 0 && (
           <section className="card">
             <div className="stack">
@@ -660,6 +665,8 @@ function General({ p }: { p: Project }) {
         </div>
       </form>
 
+      <FollowCard p={p} />
+
       <section className="card" style={{ gap: 14 }}>
         <h2 className="h2">Copy or remove</h2>
         <div
@@ -672,7 +679,7 @@ function General({ p }: { p: Project }) {
         >
           <span className="stack">
             <span>Clone project</span>
-            <span className="small muted">Copies repositories and settings</span>
+            <span className="small muted">Copies repositories, helpers and settings</span>
           </span>
           <button type="button" className="btn" onClick={() => setCloning(true)}>
             Clone
@@ -745,7 +752,11 @@ function General({ p }: { p: Project }) {
             </>
           }
         >
-          <p>Deletes the project and its settings.</p>
+          <p>
+            Deletes the project, its box and helpers with their data: home,{" "}
+            <span className="mono">/src</span> with uncommitted work, databases. Shared helpers stay
+            for the other projects.
+          </p>
         </Sheet>
       )}
     </div>

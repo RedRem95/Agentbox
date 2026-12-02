@@ -1,0 +1,15 @@
+{
+  "name": "@agentbox/runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentbox/shared": "workspace:*"
+  }
+}
