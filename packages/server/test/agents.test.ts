@@ -1,0 +1,322 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Daemon, fakeAgentCommand } from "@agentbox/boxd";
+import { websocket } from "hono/bun";
+import { login, makeApp } from "./helpers.ts";
+
+/** Polls until `check` returns something truthy. */
+async function until<T>(check: () => Promise<T | null | undefined | false>, ms = 8000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await check();
+    if (v) return v;
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(25);
+  }
+}
+
+let ctx: Awaited<ReturnType<typeof setup>>;
+
+async function setup() {
+  const { app } = await makeApp();
+  const server = Bun.serve({ port: 0, fetch: app.fetch, websocket });
+  const url = `http://127.0.0.1:${server.port}`;
+  const s = await login(app);
+  const created = await s.call("POST", "/api/v1/projects", {
+    name: "Demo",
+    repos: [{ url: "https://git.example/your-org/demo-web.git" }],
+  });
+  expect(created.status).toBe(201);
+  // The box token is made when the box spec is built (on start).
+  await s.call("POST", "/api/v1/projects/demo/box/start");
+  const secret = app.services.vault.get("box:demo", "token");
+  const token = `demo.${secret}`;
+  // The fake agent asks via the box API like the MCP server would.
+  process.env.AGENTBOX_SERVER_URL = url;
+  process.env.AGENTBOX_TOKEN = token;
+  process.env.AGENTBOX_FAKE_DELAY = "1";
+  const dir = mkdtempSync(join(tmpdir(), "agentboxd-test-"));
+  const daemon = new Daemon({
+    serverUrl: url,
+    token,
+    paths: { home: dir, tools: dir, logins: dir, run: dir },
+    agentCommand: fakeAgentCommand,
+    dryRun: true,
+    log: () => {},
+  });
+  daemon.start();
+  await daemon.connected;
+  return { app, server, s, daemon, dir };
+}
+
+beforeAll(async () => {
+  ctx = await setup();
+});
+afterAll(async () => {
+  await ctx.daemon.stop();
+  ctx.server.stop(true);
+  rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+const sessionNamed = async (name: string) =>
+  until(async () => {
+    const list = (await ctx.s.call("GET", "/api/v1/sessions?project=demo")).data as {
+      id: string;
+      name: string;
+      state: string;
+    }[];
+    return list.find((x) => x.name === name);
+  });
+
+const events = async (id: string) =>
+  (await ctx.s.call("GET", `/api/v1/sessions/${id}/events`)).data as {
+    kind: string;
+    data: Record<string, unknown>;
+  }[];
+
+const idle = (id: string, after: (e: Awaited<ReturnType<typeof events>>) => boolean) =>
+  until(async () => {
+    const s = (await ctx.s.call("GET", `/api/v1/sessions/${id}`)).data;
+    if (s.state !== "idle") return null;
+    const ev = await events(id);
+    return after(ev) ? ev : null;
+  });
+
+describe("agents and sessions", () => {
+  test("the box's link creates the named sessions; a prompt runs over ACP", async () => {
+    const view = (await ctx.s.call("GET", "/api/v1/projects/demo/agents")).data;
+    const claude = view.agents.find((a: { id: string }) => a.id === "claude");
+    expect(claude.effective).toMatchObject({ enabled: true, start: "root" });
+    expect(claude.sessions).toEqual([{ name: "demo", cwd: "/src" }]);
+
+    const sess = await sessionNamed("demo");
+    expect(sess.state).toBe("stopped");
+    const r = await ctx.s.call("POST", `/api/v1/sessions/${sess.id}/prompt`, {
+      text: "Fix the login bug",
+    });
+    expect(r.status).toBe(200);
+    const ev = await idle(sess.id, (e) => e.some((x) => x.kind === "agent"));
+    const kinds = ev.map((e) => e.kind);
+    expect(kinds[0]).toBe("user");
+    expect(kinds).toContain("thought");
+    expect(kinds).toContain("plan");
+    // Chunks are merged into one message.
+    expect(ev.filter((e) => e.kind === "agent")).toHaveLength(1);
+    expect(String(ev.find((e) => e.kind === "agent")?.data.text)).toContain("Fix the login bug");
+    expect(ev.find((e) => e.kind === "tool")?.data).toMatchObject({
+      title: "Read README.md",
+      status: "completed",
+      text: "42 lines",
+    });
+    const plan = ev.find((e) => e.kind === "plan")?.data.entries as { status: string }[];
+    expect(plan.every((p) => p.status === "completed")).toBe(true);
+    const after = (await ctx.s.call("GET", `/api/v1/sessions/${sess.id}`)).data;
+    expect(after.lastText).toContain("Done.");
+  });
+
+  test("a permission request becomes a question; the answer goes back to the agent", async () => {
+    const sess = await sessionNamed("demo");
+    await ctx.s.call("POST", `/api/v1/sessions/${sess.id}/prompt`, { text: "Install libvips" });
+    const q = await until(async () => {
+      const list = (await ctx.s.call("GET", "/api/v1/questions?state=open")).data;
+      return list.find((x: { kind: string }) => x.kind === "permission");
+    });
+    expect(q).toMatchObject({
+      blocking: true,
+      sessionName: "demo",
+      agent: "claude",
+      allowText: false,
+    });
+    expect(q.options.map((o: { id: string }) => o.id)).toEqual(["allow", "always", "reject"]);
+    const s1 = (await ctx.s.call("GET", `/api/v1/sessions/${sess.id}`)).data;
+    expect(s1.openQuestions).toBe(1);
+
+    const bad = await ctx.s.call("POST", `/api/v1/questions/${q.id}/answer`, { text: "sure" });
+    expect(bad.status).toBe(400);
+    const a = await ctx.s.call("POST", `/api/v1/questions/${q.id}/answer`, { option: "reject" });
+    expect(a.status).toBe(200);
+    expect(a.data.answeredBy).toMatchObject({ name: "admin" });
+    const ev = await idle(sess.id, (e) =>
+      e.some((x) => x.kind === "agent" && String(x.data.text).includes("won't install")),
+    );
+    expect(ev.find((e) => e.data.toolCallId === "exec-1")?.data.status).toBe("failed");
+    const again = await ctx.s.call("POST", `/api/v1/questions/${q.id}/answer`, { option: "allow" });
+    expect(again.status).toBe(409);
+  });
+
+  test("ask_user: blocking from the agent, non-blocking answers arrive as a message", async () => {
+    const sess = await sessionNamed("demo");
+    await ctx.s.call("POST", `/api/v1/sessions/${sess.id}/prompt`, {
+      text: "Ask me about the database",
+    });
+    const q = await until(async () => {
+      const list = (await ctx.s.call("GET", "/api/v1/questions?state=open")).data;
+      return list.find((x: { kind: string }) => x.kind === "ask");
+    });
+    expect(q.options.map((o: { label: string }) => o.label)).toEqual([
+      "The postgres helper",
+      "SQLite in memory",
+    ]);
+    await ctx.s.call("POST", `/api/v1/questions/${q.id}/answer`, {
+      option: "1",
+      text: "with a fresh schema",
+    });
+    await idle(sess.id, (e) =>
+      e.some(
+        (x) =>
+          x.kind === "thought" &&
+          String(x.data.text).includes("postgres helper – with a fresh schema"),
+      ),
+    );
+
+    // Non-blocking, as the MCP server sends it: the answer is queued as a new message.
+    const box = {
+      authorization: `Bearer ${process.env.AGENTBOX_TOKEN}`,
+      "content-type": "application/json",
+    };
+    const url = process.env.AGENTBOX_SERVER_URL;
+    const asked = (await (
+      await fetch(`${url}/api/v1/box/questions`, {
+        method: "POST",
+        headers: box,
+        body: JSON.stringify({ session: sess.id, text: "Rename the table?", blocking: false }),
+      })
+    ).json()) as { id: number; blocking: boolean };
+    expect(asked.blocking).toBe(false);
+    await ctx.s.call("POST", `/api/v1/questions/${asked.id}/answer`, { text: "Yes, to tiles" });
+    const ev = await idle(sess.id, (e) =>
+      e.some((x) => x.kind === "agent" && String(x.data.text).includes("Answer to your question")),
+    );
+    const user = ev.filter((e) => e.kind === "user").at(-1);
+    expect(user?.data).toMatchObject({ by: "agentbox" });
+    expect(String(user?.data.text)).toContain('"Rename the table?": Yes, to tiles');
+
+    // A box only sees its own questions.
+    const other = await fetch(`${url}/api/v1/box/questions/${q.id}`, {
+      headers: { authorization: "Bearer other.x" },
+    });
+    expect(other.status).toBe(401);
+  });
+
+  test("settings: defaults, project overrides with reset, keys, instructions", async () => {
+    const { s } = ctx;
+    const d = (await s.call("GET", "/api/v1/settings/agents")).data;
+    expect(d.browser).toBe(true);
+    d.agents.codex.enabled = true;
+    d.agents.codex.prefix = "cx-";
+    await s.call("PUT", "/api/v1/settings/agents", d);
+    let view = (
+      await s.call("PUT", "/api/v1/projects/demo/agents", {
+        agents: { codex: { start: "each-repo" } },
+        browser: false,
+      })
+    ).data;
+    const codex = view.agents.find((a: { id: string }) => a.id === "codex");
+    expect(codex.sessions).toEqual([{ name: "cx-demo-web", cwd: "/src/demo-web" }]);
+    expect(view.browser).toEqual({ default: true, override: false });
+    await sessionNamed("cx-demo-web");
+    view = (await s.call("PUT", "/api/v1/projects/demo/agents", { agents: {}, browser: null }))
+      .data;
+    expect(view.agents.find((a: { id: string }) => a.id === "codex").override).toEqual({});
+
+    const k = await s.call("PUT", "/api/v1/agents/keys/OPENAI_API_KEY", { value: "sk-test" });
+    expect(k.status).toBe(200);
+    expect((await s.call("PUT", "/api/v1/agents/keys/PATH", { value: "x" })).status).toBe(400);
+    const info = (await s.call("GET", "/api/v1/agents")).data;
+    expect(info.find((a: { id: string }) => a.id === "codex").keys).toEqual([
+      { env: "OPENAI_API_KEY", label: "OpenAI API key", set: true },
+    ]);
+    // The key reaches the box as an environment variable, after a recreate.
+    const status = (await s.call("GET", "/api/v1/projects/demo/box")).data;
+    expect(status.pending).toContain("agent keys");
+
+    await s.call("PUT", "/api/v1/settings/instructions", {
+      instructions: "Write commit messages in English.",
+      files: [{ path: "/home/dev/.npmrc", content: "fund=false\n" }],
+    });
+    const cfg = ctx.app.services.agents.boxConfig("demo");
+    expect(cfg.instructions).toContain("Write commit messages in English.");
+    expect(cfg.instructions).toContain("demo-web (base branch main)");
+    expect(cfg.files).toEqual([{ path: "/home/dev/.npmrc", content: "fund=false\n", mode: 0o644 }]);
+    expect(Object.keys(cfg.mcp)).toEqual(["agentbox", "browser"]);
+  });
+
+  test("secrets: declared, set, used in files and the box environment", async () => {
+    const { s } = ctx;
+    let p = (
+      await s.call("PUT", "/api/v1/projects/demo/secrets", [
+        { name: "tile-key", description: "Tile API", env: "TILE_KEY" },
+      ])
+    ).data;
+    expect(p.secrets).toEqual([
+      { name: "tile-key", description: "Tile API", env: "TILE_KEY", set: false },
+    ]);
+    p = (await s.call("PUT", "/api/v1/projects/demo/secrets/tile-key", { value: "t0ps3cret" }))
+      .data;
+    expect(p.secrets[0].set).toBe(true);
+    expect(JSON.stringify(p)).not.toContain("t0ps3cret");
+    const r = await s.call("PATCH", "/api/v1/projects/demo", {
+      files: [{ path: "/src/demo-web/.env", secret: "tile-key" }],
+    });
+    expect(r.status).toBe(200);
+    const cfg = ctx.app.services.agents.boxConfig("demo");
+    expect(cfg.files.find((f) => f.path === "/src/demo-web/.env")).toEqual({
+      path: "/src/demo-web/.env",
+      content: "t0ps3cret",
+      mode: 0o600,
+    });
+    expect(ctx.app.services.boxes.projectSpecs("demo").box.env.TILE_KEY).toBe("t0ps3cret");
+    // A secret still used by a file can't be removed.
+    expect((await s.call("PUT", "/api/v1/projects/demo/secrets", [])).status).toBe(400);
+    const audit = JSON.stringify((await s.call("GET", "/api/v1/audit")).data);
+    expect(audit).not.toContain("t0ps3cret");
+  });
+
+  test("push: subscriptions get a notification when an agent asks", async () => {
+    const { s, app } = ctx;
+    const sent: string[] = [];
+    app.services.push.sender = async (_sub, payload) => {
+      sent.push(payload);
+      return { statusCode: 201 };
+    };
+    const key = (await s.call("GET", "/api/v1/push")).data.publicKey;
+    expect(key.length).toBeGreaterThan(40);
+    await s.call("POST", "/api/v1/push/subscriptions", {
+      endpoint: "https://push.example/abc",
+      keys: { p256dh: "p", auth: "a" },
+    });
+    const sess = await sessionNamed("demo");
+    await fetch(`${process.env.AGENTBOX_SERVER_URL}/api/v1/box/questions`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${process.env.AGENTBOX_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        session: sess.id,
+        text: "Deploy now?",
+        blocking: false,
+        needsHuman: true,
+      }),
+    });
+    await until(async () => sent.length > 0);
+    expect(JSON.parse(sent[0] as string)).toMatchObject({
+      title: "demo · Demo",
+      body: "Deploy now?",
+      url: `/sessions/${sess.id}`,
+    });
+  });
+
+  test("the box going away stops its sessions", async () => {
+    const sess = await sessionNamed("demo");
+    await ctx.daemon.stop();
+    await until(async () => {
+      const x = (await ctx.s.call("GET", `/api/v1/sessions/${sess.id}`)).data;
+      return x.state === "stopped";
+    });
+    const r = await ctx.s.call("POST", `/api/v1/sessions/${sess.id}/prompt`, { text: "hello" });
+    expect(r.status).toBe(409);
+  });
+});

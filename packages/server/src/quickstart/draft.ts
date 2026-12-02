@@ -5,19 +5,18 @@ import {
   type AgentId,
   type AgentOverrides,
   agentOverrideSchema,
-  DEFAULT_DESKTOP,
-  type FileEntry,
-  fileEntrySchema,
-  isInstructionsPath,
-  type ProjectCreate,
-  secretDeclSchema,
   DEFAULT_BASE_BRANCH,
   DEFAULT_BOX,
+  DEFAULT_DESKTOP,
   type Decision,
   type Draft,
+  type FileEntry,
+  fileEntrySchema,
   formatMemoryLabel,
   type HelperInput,
   type HelperPlugin,
+  isInstructionsPath,
+  type ProjectCreate,
   parseAgentboxFile,
   parseHelperPlugin,
   parseMemoryGb,
@@ -26,6 +25,7 @@ import {
   type RepoInput,
   repoKey,
   repoNameFromUrl,
+  secretDeclSchema,
 } from "@agentbox/shared";
 import { badRequest } from "../errors.ts";
 import type { Plugins } from "../plugins.ts";
@@ -286,7 +286,8 @@ function agentPart(
       env: sec.env ?? null,
     });
     if (parsed.success) secrets.push(parsed.data);
-    else notes.push(`Secret ${sec.name}: ${parsed.error.issues[0]?.message ?? "invalid"}; left out.`);
+    else
+      notes.push(`Secret ${sec.name}: ${parsed.error.issues[0]?.message ?? "invalid"}; left out.`);
   }
   if (secrets.length) out.secrets = secrets;
   const files: FileEntry[] = [];

@@ -1,6 +1,6 @@
 import {
-  AGENTS,
   type Actor,
+  AGENTS,
   type AgentId,
   type BoxToServer,
   type LinkSession,
@@ -161,7 +161,11 @@ export class Links {
     const r = this.sessions.row(id);
     if (!this.connected(r.projectId)) throw notRunning();
     if (r.state === "terminal") {
-      throw new HttpError(409, "in_terminal", "The session is open in the terminal; take it back first");
+      throw new HttpError(
+        409,
+        "in_terminal",
+        "The session is open in the terminal; take it back first",
+      );
     }
     this.sessions.add(id, "user", { text, by: actor.name });
     record(this.db, actor, "session.prompt", r.projectId, { session: id, length: text.length });
@@ -242,7 +246,11 @@ export class Links {
 
   // ---- tunnels (desktop)
 
-  openTunnel(project: string, port: number, t: Tunnel): { send(d: Uint8Array): void; close(): void } {
+  openTunnel(
+    project: string,
+    port: number,
+    t: Tunnel,
+  ): { send(d: Uint8Array): void; close(): void } {
     const l = this.links.get(project);
     if (!l) throw notRunning();
     const ch = this.nextCh++;

@@ -4,7 +4,6 @@ import {
   answerSchema,
   askSchema,
   desktopInfoSchema,
-  envNameSchema,
   instructionsSettingsSchema,
   projectAgentsSchema,
   projectAgentsSetSchema,
@@ -55,7 +54,10 @@ const questionParam = z.object({
     .openapi({ param: { name: "qid", in: "path" } }),
 });
 const envParam = z.object({
-  env: envNameSchema.openapi({ param: { name: "env", in: "path" } }),
+  env: z
+    .string()
+    .regex(/^[A-Z_][A-Z0-9_]{0,63}$/)
+    .openapi({ param: { name: "env", in: "path" } }),
 });
 const secretParam = idParam.extend({
   name: z
@@ -162,7 +164,8 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       method: "put",
       path: "/api/v1/agents/keys/{env}",
       tags: ["Agents"],
-      summary: "Store an API key or token an agent uses instead of a login (all boxes, after a recreate)",
+      summary:
+        "Store an API key or token an agent uses instead of a login (all boxes, after a recreate)",
       request: { params: envParam, ...body(secretValueSchema) },
       responses: { 200: ok, ...errors },
     }),
@@ -540,10 +543,7 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       responses: { 200: json(questionSchema, "Question"), ...errors },
     }),
     (c) =>
-      c.json(
-        questions.answer(c.req.valid("param").qid, c.req.valid("json"), c.get("actor")),
-        200,
-      ),
+      c.json(questions.answer(c.req.valid("param").qid, c.req.valid("json"), c.get("actor")), 200),
   );
 
   // ---- push
@@ -644,7 +644,11 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
         kind: "ask",
         blocking: input.blocking,
         text: input.text,
-        options: (input.options ?? []).map((label, i) => ({ id: String(i + 1), label, kind: null })),
+        options: (input.options ?? []).map((label, i) => ({
+          id: String(i + 1),
+          label,
+          kind: null,
+        })),
         allowText: true,
         needsHuman: input.needsHuman,
       });

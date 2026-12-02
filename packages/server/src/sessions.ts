@@ -1,18 +1,18 @@
 import { randomBytes } from "node:crypto";
-import {
-  type Actor,
-  type AgentId,
-  type Answer,
-  type Question,
-  type QuestionOption,
-  type Session,
-  type SessionEvent,
-  type SessionEventKind,
-  type SessionState,
+import type {
+  Actor,
+  AgentId,
+  Answer,
+  Question,
+  QuestionOption,
+  Session,
+  SessionEvent,
+  SessionEventKind,
+  SessionState,
 } from "@agentbox/shared";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
-import { record } from "./audit.ts";
 import type { PlannedSession } from "./agents.ts";
+import { record } from "./audit.ts";
 import type { Db } from "./db/index.ts";
 import { agentSessions, questions, sessionEvents } from "./db/schema.ts";
 import { badRequest, conflict, notFound } from "./errors.ts";
@@ -53,7 +53,11 @@ export class Hub {
 type Row = typeof agentSessions.$inferSelect;
 type QRow = typeof questions.$inferSelect;
 const nowIso = () => new Date().toISOString();
-const newId = () => randomBytes(6).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "x");
+const newId = () =>
+  randomBytes(6)
+    .toString("base64url")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "x");
 const short = (t: string, n = 200) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 export class Sessions {
@@ -135,7 +139,8 @@ export class Sessions {
         .map((r) => r.n),
     );
     let name = input.name;
-    if (name && taken.has(name)) throw conflict(`A ${input.agent} session "${name}" exists already`);
+    if (name && taken.has(name))
+      throw conflict(`A ${input.agent} session "${name}" exists already`);
     if (!name) {
       const base = `${input.agent}-${input.cwd === "/src" ? project : input.cwd.slice(5)}`
         .toLowerCase()
@@ -184,11 +189,7 @@ export class Sessions {
     // Named sessions no longer in the settings stay, as ordinary sessions.
     for (const r of rows) {
       if (r.named && !want.has(key(r.agent, r.name))) {
-        this.db
-          .update(agentSessions)
-          .set({ named: false })
-          .where(eq(agentSessions.id, r.id))
-          .run();
+        this.db.update(agentSessions).set({ named: false }).where(eq(agentSessions.id, r.id)).run();
       }
     }
   }
@@ -235,7 +236,8 @@ export class Sessions {
       .from(agentSessions)
       .where(eq(agentSessions.projectId, project))
       .all();
-    for (const r of rows) if (r.state !== "stopped" && r.state !== "error") this.setState(r.id, "stopped");
+    for (const r of rows)
+      if (r.state !== "stopped" && r.state !== "error") this.setState(r.id, "stopped");
   }
 
   setTitle(id: string, title: string): void {
@@ -326,7 +328,13 @@ export class Sessions {
   /** A tool call or an update to one: merged into its event. */
   tool(
     id: string,
-    u: { id: string; title?: string | null; kind?: string | null; status?: string | null; text?: string | null },
+    u: {
+      id: string;
+      title?: string | null;
+      kind?: string | null;
+      status?: string | null;
+      text?: string | null;
+    },
   ): void {
     const recent = this.db
       .select()
@@ -509,7 +517,7 @@ export class Questions {
   /** The agent no longer waits (turn cancelled, box gone). */
   cancel(id: number): void {
     const r = this.db.select().from(questions).where(eq(questions.id, id)).get();
-    if (!r || r.state !== "open") return;
+    if (r?.state !== "open") return;
     this.db.update(questions).set({ state: "cancelled" }).where(eq(questions.id, id)).run();
     const q = this.get(id);
     this.publish(q);

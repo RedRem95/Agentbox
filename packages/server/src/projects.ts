@@ -2,10 +2,10 @@ import {
   type Actor,
   type AgentOverrides,
   DEFAULT_BASE_BRANCH,
+  DEFAULT_BOX,
   DEFAULT_DESKTOP,
   type Desktop,
   type FileEntry,
-  DEFAULT_BOX,
   MANUAL_SOURCE,
   type Project,
   type ProjectCreate,
@@ -16,8 +16,8 @@ import {
   type RepoInput,
   type RepoPatch,
   repoKey,
-  type SecretDecl,
   repoNameFromUrl,
+  type SecretDecl,
   slugify,
 } from "@agentbox/shared";
 import { and, asc, eq, max, sql } from "drizzle-orm";

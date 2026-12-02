@@ -1,6 +1,6 @@
 export * from "./actor.ts";
-export * from "./agents.ts";
 export * from "./agentbox-file.ts";
+export * from "./agents.ts";
 export * from "./boxes.ts";
 export * from "./defaults.ts";
 export * from "./helper-plugin.ts";

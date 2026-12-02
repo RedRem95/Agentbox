@@ -1,7 +1,11 @@
 import {
   type Actor,
+  AGENT_IDS,
   type AgentboxFile,
+  type AgentId,
+  type AgentSettings,
   DEFAULT_BOX,
+  DEFAULT_DESKTOP,
   type Follow,
   formatMemoryLabel,
   type Helper,
@@ -162,6 +166,12 @@ const HELPER_FIELDS = [
  */
 export class Follows {
   private timer: ReturnType<typeof setInterval> | null = null;
+
+  /** Agent settings as they apply to a project (defaults plus its changes); set by the app. */
+  effectiveAgents: (p: Project) => { agents: Record<AgentId, AgentSettings>; browser: boolean } =
+    () => {
+      throw new Error("not wired");
+    };
 
   constructor(
     private db: Db,
@@ -517,9 +527,107 @@ export class Follows {
       }
     }
 
-    // Sections agentbox doesn't apply yet: only reported.
-    const keptNext = pendingSections(parseAgentboxFile(s.incoming.file).file);
-    const keptOld = oldFile ? pendingSections(oldFile) : [];
+    // Agents, browser, desktop, declared secrets
+    const nextFile = parseAgentboxFile(s.incoming.file).file;
+    const eff = this.effectiveAgents(p);
+    const fresh = () => this.projects.get(p.id);
+    const AGENT_FIELDS = ["enabled", "start", "resume", "prefix", "suffix"] as const;
+    for (const id of AGENT_IDS) {
+      const n = nextFile.agents?.[id];
+      if (!n) continue;
+      const o = oldFile?.agents?.[id];
+      for (const f of AGENT_FIELDS) {
+        if (n[f] === undefined) continue;
+        // Not in the earlier file and not changed in the project: it was the default.
+        const was = o?.[f] ?? (p.agents[id]?.[f] === undefined ? eff.agents[id][f] : undefined);
+        const d = decide(was, n[f], eff.agents[id][f]);
+        if (!d) continue;
+        changes.push({
+          section: "agents",
+          label: `${id}: ${f}`,
+          current: show(eff.agents[id][f]),
+          next: show(n[f]),
+          conflict: d.conflict,
+          apply: () => {
+            const q = fresh();
+            this.projects.setAgents(
+              p.id,
+              { ...q.agents, [id]: { ...q.agents[id], [f]: n[f] } },
+              q.browser,
+              actor,
+            );
+          },
+        });
+      }
+    }
+    if (nextFile.browser !== undefined) {
+      const was = oldFile?.browser ?? (p.browser === null ? eff.browser : undefined);
+      const d = decide(was, nextFile.browser, eff.browser);
+      if (d) {
+        const b = nextFile.browser;
+        changes.push({
+          section: "agents",
+          label: "Browser for agents",
+          current: eff.browser ? "on" : "off",
+          next: b ? "on" : "off",
+          conflict: d.conflict,
+          apply: () => {
+            const q = fresh();
+            this.projects.setAgents(p.id, q.agents, b, actor);
+          },
+        });
+      }
+    }
+    if (nextFile.desktop) {
+      const nd = { ...DEFAULT_DESKTOP, ...nextFile.desktop };
+      const od = { ...DEFAULT_DESKTOP, ...(oldFile?.desktop ?? {}) };
+      const d = decide(od, nd, p.desktop);
+      if (d && /^\d{3,4}x\d{3,4}$/.test(nd.resolution)) {
+        const label = (x: typeof nd) =>
+          x.enabled ? `on, ${x.resolution}${x.rustdesk ? ", RustDesk" : ""}` : "off";
+        changes.push({
+          section: "agents",
+          label: "Desktop",
+          current: label(p.desktop),
+          next: label(nd),
+          conflict: d.conflict,
+          apply: () => this.projects.update(p.id, { desktop: nd }, actor),
+        });
+      }
+    }
+    for (const sec of nextFile.secrets ?? []) {
+      if (p.secrets.some((x) => x.name === sec.name)) continue;
+      if (oldFile?.secrets?.some((x) => x.name === sec.name)) continue; // removed on purpose
+      changes.push({
+        section: "agents",
+        label: `Add secret ${sec.name}`,
+        current: null,
+        next: sec.env ? `env ${sec.env}` : sec.name,
+        conflict: false,
+        apply: () => {
+          const q = fresh();
+          this.projects.setSecrets(
+            p.id,
+            [
+              ...q.secrets.map(({ set: _s, ...d }) => d),
+              { name: sec.name, description: sec.description ?? "", env: sec.env ?? null },
+            ],
+            actor,
+          );
+        },
+      });
+    }
+
+    // Sections agentbox doesn't apply from a followed file: only reported.
+    const reported = (f: AgentboxFile) => [
+      ...pendingSections(f),
+      ...(f.instructions ? [{ section: "Instructions", items: [f.instructions] }] : []),
+      ...(f.files?.length
+        ? [{ section: "Files", items: f.files.map((x) => JSON.stringify(x)) }]
+        : []),
+    ];
+    const keptNext = reported(nextFile);
+    const keptOld = oldFile ? reported(oldFile) : [];
     const kept = keptNext
       .filter(
         (k) =>
@@ -544,8 +652,9 @@ export class Follows {
       box: "Box",
       repos: "Repositories",
       helpers: "Helpers",
+      agents: "Agents",
     };
-    const sections: SuggestionSection[] = (["box", "repos", "helpers"] as const)
+    const sections: SuggestionSection[] = (["box", "repos", "helpers", "agents"] as const)
       .map((key) => {
         const items = result.changes.filter((c) => c.section === key);
         return {

@@ -29,9 +29,9 @@ import type { Hono, Env as HonoEnv } from "hono";
 import { getConnInfo, upgradeWebSocket } from "hono/bun";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
+import { Agents } from "./agents.ts";
 import { listAudit, record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
-import { Agents } from "./agents.ts";
 import { Boxes, type BoxOptions } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
@@ -39,7 +39,7 @@ import { Follows } from "./follow.ts";
 import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
 import { Leases } from "./leases.ts";
-import { Links, type LinkSocket } from "./link.ts";
+import { type LinkSocket, Links } from "./link.ts";
 import { Plugins } from "./plugins.ts";
 import { Projects, projectSecretScope } from "./projects.ts";
 import { Push } from "./push.ts";
@@ -140,6 +140,7 @@ export function createApp(opts: AppOptions) {
   const links = new Links(db, sessions, questions, agents);
   const push = new Push(db, vault);
   agents.onChange = (p) => links.pushConfig(p);
+  follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });
   questions.onAsked = (q) => {
     const p = (() => {
       try {

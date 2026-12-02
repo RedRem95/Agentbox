@@ -68,7 +68,9 @@ describe("layout", () => {
       "agentbox-demo-src",
       "agentbox-demo-tools",
       "agentbox-demo-sshd",
+      "agentbox-logins",
     ]);
+    expect(s.mounts.at(-1)).toMatchObject({ target: "/persist/logins", shared: true });
     expect(s.networks).toEqual([{ name: "agentbox-demo", aliases: ["box"] }]);
     expect(s.ports).toEqual([{ container: 22, host: 2222, hostIp: "127.0.0.1" }]);
     expect(s.labels[LABEL.kind]).toBe("box");

@@ -1,8 +1,8 @@
 import { helperForBox, type Names } from "@agentbox/runner";
 import {
+  type Actor,
   AGENT_IDS,
   AGENTS,
-  type Actor,
   type AgentDefaults,
   type AgentId,
   type AgentInfo,
@@ -167,7 +167,11 @@ export class Agents {
     }
     if (s.start === "each-repo" || s.start === "both") {
       p.repos.forEach((r, i) => {
-        out.push({ agent: id, name: `${s.prefix}${repoNames[i]}${s.suffix}`, cwd: `/src/${r.name}` });
+        out.push({
+          agent: id,
+          name: `${s.prefix}${repoNames[i]}${s.suffix}`,
+          cwd: `/src/${r.name}`,
+        });
       });
     }
     return out;
@@ -251,7 +255,8 @@ export class Agents {
         "Containers next to this box, reachable by name:",
         "",
         ...helpers.map(
-          (h) => `- \`${h.name}\` (${h.plugin}${h.shared ? ", shared with other projects" : ""}): ${h.info}`,
+          (h) =>
+            `- \`${h.name}\` (${h.plugin}${h.shared ? ", shared with other projects" : ""}): ${h.info}`,
         ),
         "",
         "`agentbox` MCP tools: `helpers` lists them, `helper_logs` and `helper_restart` where the plugin allows it, `lease` and `release` reserve a shared helper before you change it. The same is available as the `agentbox-box` command.",

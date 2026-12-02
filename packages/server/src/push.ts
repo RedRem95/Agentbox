@@ -84,12 +84,19 @@ export class Push {
     await Promise.all(
       subs.map(async (s) => {
         try {
-          await this.sender({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, vapid);
+          await this.sender(
+            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+            payload,
+            vapid,
+          );
           sent++;
         } catch (e) {
           const code = (e as { statusCode?: number }).statusCode;
           if (code === 404 || code === 410) {
-            this.db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, s.endpoint)).run();
+            this.db
+              .delete(pushSubscriptions)
+              .where(eq(pushSubscriptions.endpoint, s.endpoint))
+              .run();
           }
         }
       }),

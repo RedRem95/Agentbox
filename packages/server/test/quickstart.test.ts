@@ -85,7 +85,11 @@ describe("quickstart from a repository", () => {
       },
       { url: "https://git.example/your-org/missing.git" },
     ]);
-    expect(d.kept.map((k: { section: string }) => k.section)).toEqual(["Agents", "Secrets"]);
+    expect(d.kept).toEqual([]);
+    expect(d.project.agents).toEqual({ claude: { enabled: true, start: "each-repo" } });
+    expect(d.project.secrets).toEqual([
+      { name: "tile-api-key", description: "API key", env: null },
+    ]);
     // Helpers are applied; this host has no KVM, so the emulator is left out with a note.
     expect(d.project.helpers).toEqual([{ name: "db", plugin: "postgres" }]);
     expect(d.notes).toContain("Helper phone left out: needs KVM, which this host doesn't have.");

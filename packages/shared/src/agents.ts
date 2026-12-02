@@ -178,7 +178,10 @@ export function defaultAgentDefaults(): AgentDefaults {
 
 /** Settings of one agent in one project: the default, the project's changes, the result. */
 export function effectiveAgent(defaults: AgentSettings, override?: AgentOverride): AgentSettings {
-  return { ...defaults, ...Object.fromEntries(Object.entries(override ?? {}).filter(([, v]) => v !== undefined)) };
+  return {
+    ...defaults,
+    ...Object.fromEntries(Object.entries(override ?? {}).filter(([, v]) => v !== undefined)),
+  };
 }
 
 export const agentKeySchema = z.object({ env: z.string(), label: z.string(), set: z.boolean() });
