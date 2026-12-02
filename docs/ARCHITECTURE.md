@@ -101,6 +101,31 @@ The built-in runner runs in the server process and talks to Docker over its sock
 - **Box image:** toolchains are installed on first start into the tools volume, so the image
   stays small; the health check turns healthy once repositories are cloned and set up.
 
+## Agents in a box (milestone 3)
+
+- **agentboxd** runs in every box as `dev` and dials out to the server
+  (`/api/v1/box/connect`, a WebSocket with the box token); the box opens no port for it. Over this
+  link the server sends the configuration (agents, instructions, files, MCP servers), prompts and
+  answers; the box sends agent output, permission requests and the logins it has. The desktop's
+  VNC stream is tunnelled through the same link.
+- **ACP:** each session that is in use has one agent process speaking ACP on stdin/stdout
+  (`claude-agent-acp`, `codex-acp`, `gemini --acp`, …). agentboxd translates its updates into
+  session events; the server stores them (`session_events`, chunks merged into one message) and
+  streams them to the UI as server-sent events. Prompts sent while the agent works wait in a queue
+  on the server.
+- **Terminal:** "Terminal" ends the ACP process and opens a herdr tab labelled with the session
+  name, running the agent's own terminal UI on the same session (`claude --resume <id>`); "Chat"
+  closes the tab and resumes the session over ACP (`session/load`).
+- **Questions:** ACP permission requests and form elicitations, and `ask_user` from the
+  `agentbox` MCP server (`agentboxd mcp`, started by the agent), become questions. Blocking ones
+  hold the agent until answered; answers to non-blocking ones are queued as a message. Every
+  answer stores who gave it.
+- **Agent setup** is applied at once, without a recreate: the agentbox block in each agent's
+  instructions file, its MCP servers in the agent's own config (only the entries agentbox added are
+  replaced), files. Agents and Chromium are installed into the tools volume. Logins are copied
+  between the home folder and a volume all boxes share (newer file wins).
+- **What needs a recreate:** API keys and project secrets (environment variables) and the desktop.
+
 ## Stack
 
 One language across server, UI, runner and CLI: **TypeScript on Bun**.
@@ -119,12 +144,13 @@ Code layout:
 | Path | What |
 |---|---|
 | `packages/shared` | API schemas (zod), the project YAML / `.agentbox.yaml` format, helpers used everywhere |
-| `packages/server` | roles `server` and `ui`: API, database (`drizzle/` holds the migrations), auth, quickstart, boxes, helpers, following |
+| `packages/server` | roles `server` and `ui`: API, database (`drizzle/` holds the migrations), auth, quickstart, boxes, helpers, following, agents, sessions, questions, box links, web push |
 | `packages/runner` | Docker Engine API client, container layout, reconciler; `FakeDocker` for tests and the demo |
+| `packages/boxd` | `agentboxd`, compiled into the box image: the link to the server, ACP client, `agentbox` MCP server, herdr handover, agent setup; a fake ACP agent for tests and the demo |
 | `packages/ui` | the web UI (React); design tokens in `src/styles/tokens.css` |
 | `packages/cli` | the CLI, compiled to one file |
 | `docker/agentbox.Dockerfile` | the control-plane image |
-| `docker/box.Dockerfile`, `docker/box/` | the box image: entrypoint, `agentbox-box`, `adb-watch` |
+| `docker/box.Dockerfile`, `docker/box/` | the box image: entrypoint, `agentbox-box`, `adb-watch`, the desktop, `agentboxd` |
 | `scripts/` | screenshots and demo data |
 
 Reasons: the UI is TypeScript anyway, types are shared end to end, MCP and ACP have official

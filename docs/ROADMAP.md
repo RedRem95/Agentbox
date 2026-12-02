@@ -12,9 +12,10 @@ tracking issues.
 1. **Foundation** – server, database, API, sign-in, web UI shell and themes, projects, YAML
    import/export, repository quickstart, CLI client, control-plane image. *(done)*
 2. **Boxes, runner, helpers, monitor** – the box image, the built-in local runner, helper plugins,
-   leases, monitor and web terminal, following `.agentbox.yaml`. *(in progress)*
+   leases, monitor and web terminal, following `.agentbox.yaml`. *(done)*
 3. **Agents and sessions** – agents, ACP, sessions with chat and terminal, questions, the agentbox
-   MCP server, instructions and files, browser for agents, notifications.
+   MCP server, instructions and files, secrets, browser for agents, desktop with RustDesk,
+   notifications. *(in progress)*
 4. **Tasks, tokens, external agents** – tasks, API tokens, passkeys, audit log in the UI, external
    MCP server, webhooks; the new CLI replaces the MVP CLI.
 5. **Agent plugins and marketplaces**

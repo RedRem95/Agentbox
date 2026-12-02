@@ -1016,6 +1016,10 @@ code.inline {
   padding: 10px 0;
   border-top: 1px solid var(--border-soft);
 }
+.card > .check-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
 .dot-warn {
   background: var(--warn);
 }

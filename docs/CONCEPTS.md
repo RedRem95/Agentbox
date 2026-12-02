@@ -197,7 +197,11 @@ can change any of them and reset to the default.
 - **Control:** agentbox drives agents over ACP for the chat and mirrors them in herdr for the
   terminal. Every enabled agent gets the `agentbox` MCP server (helpers and leases, logs and
   restarts, `task_complete`, `ask_user`) plus the MCP servers of the project's helpers.
-- **Logins** are done once per agent and shared by all boxes.
+- **Logins** are done once per agent and shared by all boxes. An API key or token stored in
+  Settings › Agents works instead.
+- **Chat and terminal:** a session opens as a chat. "Terminal" hands the same session to the
+  agent's own terminal UI in herdr; "Chat" takes it back. Messages sent while the agent works wait
+  in a queue.
 
 ### Browser for agents
 
@@ -218,12 +222,24 @@ explicitly allowed; versions can be pinned. A Claude-marketplace plugin can be a
 Qwen in one step where they can read it. Install status (installed, after recreate, failed) is
 shown per plugin.
 
+### Desktop
+
+A project can turn on a desktop in its box (Xvfb and Openbox): GUI apps started in the box and the
+agents' browser show up there. The web UI shows it in the project's Desktop tab; RustDesk can be
+turned on as well for a native client. Nothing is published: the web view goes through the box's
+link to the server.
+
 ## Instructions and files
 
-Agents read three layers, later ones winning: the generated agentbox skill (layout, repos, helpers
+Agents read three layers, later ones winning: the generated agentbox block (layout, repos, helpers
 and leases, toolchains, session names), global instructions, project instructions. They land in
-`CLAUDE.md`, `AGENTS.md` and `GEMINI.md` inside a managed block. Static files are placed into the
-box on every start; secrets are mounted read-only.
+each agent's own instructions file in the home folder (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+`~/.gemini/GEMINI.md`, …) inside a managed block; the rest of the file stays the user's. Files are
+placed into the box on every start and on change.
+
+**Secrets** are declared per project (name, description, optionally an environment variable);
+their values are entered in the web UI, stored encrypted and never shown again. A file can hold a
+secret (written with mode 600). A repository's `.agentbox.yaml` declares secrets by name only.
 
 ## Questions
 

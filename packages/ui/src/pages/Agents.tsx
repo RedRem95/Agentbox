@@ -257,7 +257,7 @@ export function AgentsSettings() {
                   {d.agents[a.id].enabled ? startLabel(d.agents[a.id]) : "off"}
                 </span>
               </button>
-              <LoginPill a={a} />
+              {d.agents[a.id].enabled && <LoginPill a={a} />}
               <Switch
                 label={`${a.name} on`}
                 checked={d.agents[a.id].enabled}

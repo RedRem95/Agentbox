@@ -18,6 +18,8 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Icon, Sheet, Spinner, shortCommit, useToast } from "../components.tsx";
 
+const START_LABEL = { root: "/src", both: "/src + each repo", "each-repo": "each repo" } as const;
+
 type Mode = "repo" | "yaml" | "empty";
 
 const EMPTY_DRAFT: Draft = {
@@ -236,6 +238,9 @@ function DraftForm({
     };
   }
   const helperList = helperPart().helpers ?? [];
+  const declared = draft.project.secrets ?? [];
+  const [secretValues, setSecretValues] = useState<Record<string, string>>({});
+  const agentList = Object.entries(draft.project.agents ?? {});
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -249,6 +254,19 @@ function DraftForm({
       repos,
       source: draft.source,
       ...helperPart(),
+      ...(draft.project.agents ? { agents: draft.project.agents } : {}),
+      ...(draft.project.browser !== undefined ? { browser: draft.project.browser } : {}),
+      ...(draft.project.instructions ? { instructions: draft.project.instructions } : {}),
+      ...(draft.project.files ? { files: draft.project.files } : {}),
+      ...(draft.project.desktop ? { desktop: draft.project.desktop } : {}),
+      ...(declared.length
+        ? {
+            secrets: declared.map((x) => ({
+              ...x,
+              ...(secretValues[x.name] ? { value: secretValues[x.name] } : {}),
+            })),
+          }
+        : {}),
     };
     try {
       const p = await api.createProject(body);
@@ -453,6 +471,62 @@ function DraftForm({
                 </span>
               ))}
             </div>
+          </div>
+        )}
+
+        {(agentList.length > 0 || draft.project.files?.length || draft.project.instructions) && (
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="label">Agents</span>
+            <div className="chips">
+              {agentList.map(([a, o]) => (
+                <span key={a} className="chip">
+                  {a}
+                  {o?.enabled === false ? " · off" : ""}
+                  {o?.start ? ` · ${START_LABEL[o.start]}` : ""}
+                </span>
+              ))}
+              {draft.project.browser !== undefined && draft.project.browser !== null && (
+                <span className="chip">browser {draft.project.browser ? "on" : "off"}</span>
+              )}
+              {draft.project.instructions && <span className="chip">project instructions</span>}
+              {(draft.project.files ?? []).map((f) => (
+                <span key={f.path} className="chip mono">
+                  {f.path}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {declared.length > 0 && (
+          <div className="stack" style={{ gap: 8 }}>
+            <span className="label">Secrets</span>
+            <span className="small muted">
+              The repository asks for these; values are stored encrypted. You can also set them
+              later.
+            </span>
+            {declared.map((x) => (
+              <Field
+                key={x.name}
+                label={x.name}
+                hint={
+                  [x.description, x.env && `as ENV`.replace("ENV", x.env)]
+                    .filter(Boolean)
+                    .join(" · ") || undefined
+                }
+              >
+                {(fid) => (
+                  <input
+                    id={fid}
+                    className="input"
+                    type="password"
+                    autoComplete="off"
+                    value={secretValues[x.name] ?? ""}
+                    onChange={(e) => setSecretValues({ ...secretValues, [x.name]: e.target.value })}
+                  />
+                )}
+              </Field>
+            ))}
           </div>
         )}
 

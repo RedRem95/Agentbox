@@ -152,6 +152,7 @@ async function main() {
 
     // The quickstart above shows Mosaicast as a new project; now create it like a user would.
     await createFromRepo(api, MOSAICAST_URL);
+    await seedSettings(api);
     for (const p of ["mosaicast", "jourfold", "agentbox"]) {
       await api("POST", `/api/v1/projects/${p}/box/start`);
     }
@@ -218,9 +219,9 @@ async function main() {
       );
       await open(`/sessions/${s.id}`, text)(page);
     };
-    await shoot("session-chat", {}, chat(CORE_SESSION, "tests pass"));
-    await shoot("session-chat", { phone: true }, chat(CORE_SESSION, "tests pass"));
-    await shoot("session-chat", { theme: "light" }, chat(CORE_SESSION, "tests pass"));
+    await shoot("session-chat", {}, chat(CORE_SESSION, "all green"));
+    await shoot("session-chat", { phone: true }, chat(CORE_SESSION, "all green"));
+    await shoot("session-chat", { theme: "light" }, chat(CORE_SESSION, "all green"));
     await shoot("session-question", {}, chat("mosaicast", "Always allow"));
     await shoot("session-question", { phone: true }, chat("mosaicast", "Always allow"));
     await shoot("project-agents", {}, open("/projects/mosaicast?tab=agents", "Browser for agents"));
@@ -258,8 +259,8 @@ async function main() {
 
 const CORE_SESSION = "mosaicast-core";
 
-/** Agent settings, instructions and a few sessions with history and open questions. */
-async function seedAgents(api: Call) {
+/** Agent settings, instructions and a secret: before the boxes start, so nothing is pending. */
+async function seedSettings(api: Call) {
   await api("PUT", "/api/v1/settings/instructions", {
     instructions: DEMO_INSTRUCTIONS,
     files: [{ path: "/home/dev/.npmrc", content: "fund=false\naudit=false\n" }],
@@ -273,6 +274,10 @@ async function seedAgents(api: Call) {
     { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
   ]);
   await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** A few sessions with history and open questions. */
+async function seedAgents(api: Call) {
   const find = async (project: string, name: string, agent = "claude") => {
     for (let i = 0; i < 100; i++) {
       const list = await api("GET", `/api/v1/sessions?project=${project}`);
