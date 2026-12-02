@@ -18,6 +18,8 @@ Leases are held in your name: $AGENTBOX_HOLDER, or "<user>@<box>" if that is not
 USAGE
 }
 
+case "${1:-}" in -h|--help|help|"") usage; exit 0 ;; esac
+
 [[ -n "${AGENTBOX_SERVER_URL:-}" && -n "${AGENTBOX_TOKEN:-}" ]] || {
   echo "agentbox-box: this box has no connection to the agentbox server" >&2
   exit 1
@@ -66,6 +68,5 @@ case "${1:-}" in
     [[ -n "${2:-}" ]] || { usage; exit 2; }
     api DELETE "/api/v1/box/leases/$(uri "$2")?holder=$(uri "$HOLDER")" >/dev/null
     echo "released $2" ;;
-  -h|--help|help|"") usage ;;
   *) usage; exit 2 ;;
 esac
