@@ -10,7 +10,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
-import { AGENTBOX_URL, DEMO_REPOS, GITHUB, JOURFOLD_URL, MOSAICAST_URL } from "./lib/demo.ts";
+import {
+  AGENTBOX_URL,
+  DEMO_REPOS,
+  GITHUB,
+  GREENHOUSE,
+  JOURFOLD_URL,
+  MOSAICAST_URL,
+} from "./lib/demo.ts";
 import { serveRepos } from "./lib/git-http.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -61,6 +68,7 @@ async function main() {
     const api = await apiClient(base);
     await createFromRepo(api, JOURFOLD_URL);
     await createFromRepo(api, AGENTBOX_URL);
+    await createByHand(api, GREENHOUSE);
     browser = await chromium.launch();
 
     const shoot = async (
@@ -142,6 +150,8 @@ async function main() {
     );
     await shoot("project-overview-one-agent", {}, open("/projects/jourfold", "Origin"));
     await shoot("project-overview-one-repo", {}, open("/projects/agentbox", "Origin"));
+    await shoot("project-overview-manual", {}, open("/projects/greenhouse", "Origin"));
+    await shoot("project-repos-manual", {}, open("/projects/greenhouse?tab=repos", "Base branch"));
     await shoot("project-general", {}, open("/projects/jourfold?tab=general", "Copy or remove"));
     await shoot("settings-general", {}, open("/settings", "Appearance"));
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
@@ -184,6 +194,12 @@ async function createFromRepo(call: Call, repoUrl: string) {
   const draft = await call("POST", "/api/v1/drafts", { repoUrl });
   const accepted = Object.assign({}, ...draft.decisions.map((d: { apply: object }) => d.apply));
   await call("POST", "/api/v1/projects", { ...draft.project, ...accepted, source: draft.source });
+}
+
+/** The way the UI does it: an empty project, then one repository at a time. */
+async function createByHand(call: Call, demo: typeof GREENHOUSE) {
+  const { id } = await call("POST", "/api/v1/projects", demo.project);
+  for (const repo of demo.repos) await call("POST", `/api/v1/projects/${id}/repos`, repo);
 }
 
 await main();

@@ -22,6 +22,9 @@ Screenshots:
 - `docs/screenshots/` is the one folder for screenshots used by the README and the documentation
   (conventions in [its README](docs/screenshots/README.md)). Every PR checks whether they need
   updating and updates them in the same PR.
+- Screenshots and examples use the four demo projects in `scripts/lib/demo.ts` (Mosaicast,
+  Jourfold, agentbox, Greenhouse). [docs/screenshots/README.md](docs/screenshots/README.md) says
+  which case each one covers.
 - When you work on the UI, **show screenshots in the chat** to communicate changes, options and
   ideas instead of only describing them. Use Playwright to take them.
 

@@ -1,13 +1,17 @@
 /**
- * Demo projects for screenshots and local trials, modelled on real public repositories:
+ * Demo projects for screenshots and local trials. The table in docs/screenshots/README.md says
+ * which case each one covers; keep both in sync.
  *
- * - Mosaicast: one project, seven repositories, an agent per repository plus one across all
- * - Jourfold: one project, two repositories, one agent for both
- * - agentbox: one project, one repository
+ * - Mosaicast: quickstart, seven repositories, an agent per repository plus one across all
+ * - Jourfold: quickstart, two repositories, one agent for both
+ * - agentbox: quickstart, one repository
+ * - Greenhouse: made by hand, mixed hosts and URL styles, a reference repo kept out of tasks
  *
- * None of these repositories has an `.agentbox.yaml` upstream; the files below are written for the
- * demo. The local git server serves these contents in place of github.com, with fixed commits.
+ * The first three are modelled on real public repositories. None of them has an `.agentbox.yaml`
+ * upstream; the files below are written for the demo. The local git server serves these contents
+ * in place of github.com, with fixed commits. Greenhouse is made up and never cloned.
  */
+import type { ProjectCreate, RepoInput } from "../../packages/shared/src/index.ts";
 import type { RepoFiles } from "./git-http.ts";
 
 const readme = (title: string, text: string) => `# ${title}\n\n${text}\n`;
@@ -144,3 +148,38 @@ export const GITHUB = "https://github.com/";
 export const MOSAICAST_URL = `${GITHUB}mosaicast/mosaicast-core.git`;
 export const JOURFOLD_URL = `${GITHUB}travelrepo-org/jourfold.git`;
 export const AGENTBOX_URL = `${GITHUB}RedRem95/Agentbox.git`;
+
+/** Made by hand in the UI: project first, then one repository at a time. */
+export const GREENHOUSE: { project: ProjectCreate; repos: RepoInput[] } = {
+  project: {
+    name: "Greenhouse",
+    description: "Sensors, watering and a dashboard for the garden greenhouse",
+    box: { cpus: 2, memoryGb: 4 },
+  },
+  repos: [
+    {
+      url: "https://git.example.org/garden/greenhouse-firmware.git",
+      name: "firmware",
+      setup: "uv tool install esphome && esphome config greenhouse.yaml",
+      toolchains: ["python@3.13", "uv"],
+    },
+    {
+      url: "git@git.example.org:garden/greenhouse-dashboard.git",
+      name: "dashboard",
+      setup: "pnpm install",
+      toolchains: ["node@22", "pnpm"],
+    },
+    {
+      url: "ssh://git@git.example.org:2222/garden/home-assistant-config.git",
+      name: "home-assistant",
+      baseBranch: "production",
+      setup: "uv run --with homeassistant hass --script check_config -c .",
+      toolchains: ["python@3.13", "uv"],
+    },
+    {
+      url: "https://github.com/esphome/esphome.git",
+      baseBranch: "dev",
+      inTasks: false,
+    },
+  ],
+};
