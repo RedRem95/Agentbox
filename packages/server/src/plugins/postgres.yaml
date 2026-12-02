@@ -23,4 +23,6 @@ capabilities:
   agent_control: true
 agent_info: >-
   PostgreSQL 17 at {host}:5432, database agentbox, user agentbox. The connection string is in
-  $DATABASE_URL and psql works without arguments. Data survives restarts.
+  $DATABASE_URL and psql, createdb and dropdb work without arguments. User agentbox is a
+  superuser: create databases and roles as you need them (for example a sample database for
+  tests) and drop the ones you created when you are done. Data survives restarts.

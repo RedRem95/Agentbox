@@ -17,7 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   its own network; everything carries the server's label, nothing else is touched.
 - **Helpers** from **helper plugins** (builtin: postgres, android-emulator, playwright; your own in
   Settings › Plugins, also drafted from an image). A helper belongs to one project or is shared by
-  several. Passwords are generated per helper and stored encrypted.
+  several. Passwords are generated per helper and stored encrypted. Agents may create and drop
+  their own databases and roles on a postgres helper.
 - **Leases** on helpers, and a box API for the agents in a box (`agentbox-box helpers|logs|restart|lease|release`).
   Logs and restarts only where the plugin allows it.
 - **Monitor:** host, containers with CPU, memory, restarts and leases, health checks, live logs.
