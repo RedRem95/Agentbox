@@ -1,6 +1,10 @@
 import {
   type Actor,
+  type AgentOverrides,
   DEFAULT_BASE_BRANCH,
+  DEFAULT_DESKTOP,
+  type Desktop,
+  type FileEntry,
   DEFAULT_BOX,
   MANUAL_SOURCE,
   type Project,
@@ -12,6 +16,7 @@ import {
   type RepoInput,
   type RepoPatch,
   repoKey,
+  type SecretDecl,
   repoNameFromUrl,
   slugify,
 } from "@agentbox/shared";
@@ -20,6 +25,10 @@ import { record } from "./audit.ts";
 import type { Db } from "./db/index.ts";
 import { projects, repos } from "./db/schema.ts";
 import { badRequest, conflict, notFound } from "./errors.ts";
+import type { Vault } from "./vault.ts";
+
+/** Vault scope of a project's secrets. */
+export const projectSecretScope = (id: string) => `project:${id}`;
 
 type ProjectRow = typeof projects.$inferSelect;
 type RepoRow = typeof repos.$inferSelect;
@@ -45,7 +54,12 @@ export function readSource(raw: unknown): ProjectSource {
   return { kind: "repo", ...(raw as Omit<Extract<ProjectSource, { kind: "repo" }>, "kind">) };
 }
 
-function toProject(p: ProjectRow, rs: RepoRow[], status: Project["status"]): Project {
+function toProject(
+  p: ProjectRow,
+  rs: RepoRow[],
+  status: Project["status"],
+  setSecrets: Set<string>,
+): Project {
   return {
     id: p.id,
     name: p.name,
@@ -54,6 +68,15 @@ function toProject(p: ProjectRow, rs: RepoRow[], status: Project["status"]): Pro
     repos: rs.map(toRepo),
     status,
     source: readSource(p.source),
+    agents: (p.agents ?? {}) as AgentOverrides,
+    browser: p.browser ?? null,
+    instructions: p.instructions,
+    files: (p.files ?? []) as FileEntry[],
+    secrets: ((p.secretDecls ?? []) as SecretDecl[]).map((d) => ({
+      ...d,
+      set: setSecrets.has(d.name),
+    })),
+    desktop: { ...DEFAULT_DESKTOP, ...((p.desktop as Desktop | null) ?? {}) },
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
   };
@@ -73,7 +96,14 @@ export class Projects {
   /** Where a project's box stands; set by the box service. */
   statusOf: (id: string) => Project["status"] = () => "stopped";
 
-  constructor(private db: Db) {}
+  constructor(
+    private db: Db,
+    private vault: Vault,
+  ) {}
+
+  private storedSecrets(id: string): Set<string> {
+    return new Set(this.vault.names(projectSecretScope(id)));
+  }
 
   list(): Project[] {
     const ps = this.db.select().from(projects).orderBy(sql`lower(${projects.name})`).all();
@@ -83,6 +113,7 @@ export class Projects {
         p,
         rs.filter((r) => r.projectId === p.id),
         this.statusOf(p.id),
+        this.storedSecrets(p.id),
       ),
     );
   }
@@ -96,7 +127,7 @@ export class Projects {
       .where(eq(repos.projectId, id))
       .orderBy(asc(repos.position))
       .all();
-    return toProject(p, rs, this.statusOf(id));
+    return toProject(p, rs, this.statusOf(id), this.storedSecrets(id));
   }
 
   private takenIds(): Set<string> {
@@ -135,8 +166,24 @@ export class Projects {
           boxCpus: box.cpus,
           boxMemoryGb: box.memoryGb,
           source: input.source ?? MANUAL_SOURCE,
+          agents: input.agents ?? {},
+          browser: input.browser ?? null,
+          instructions: input.instructions ?? "",
+          files: input.files ?? [],
+          secretDecls: (input.secrets ?? []).map(({ value: _v, ...d }) => d),
+          desktop: input.desktop ?? null,
         })
         .run();
+      const declared = new Set<string>();
+      for (const s of input.secrets ?? []) {
+        if (declared.has(s.name)) throw badRequest(`The secret ${s.name} is listed twice`);
+        declared.add(s.name);
+      }
+      for (const f of input.files ?? []) {
+        if (f.secret && !declared.has(f.secret)) {
+          throw badRequest(`${f.path} uses the secret ${f.secret}, which is not declared`);
+        }
+      }
       const names = new Set<string>();
       const keys = new Set<string>();
       (input.repos ?? []).forEach((r, position) => {
@@ -150,6 +197,9 @@ export class Projects {
           .run();
       });
     });
+    for (const s of input.secrets ?? []) {
+      if (s.value) this.vault.set(projectSecretScope(id), s.name, s.value);
+    }
     record(this.db, actor, "project.create", id, {
       name: input.name,
       repos: (input.repos ?? []).map((r) => r.url),
@@ -175,19 +225,84 @@ export class Projects {
   }
 
   update(id: string, patch: ProjectPatch, actor: Actor): Project {
-    this.get(id);
+    const p = this.get(id);
+    if (patch.files) this.checkFiles(patch.files, p.secrets);
     this.db
       .update(projects)
       .set({
         ...(patch.name !== undefined ? { name: patch.name } : {}),
         ...(patch.description !== undefined ? { description: patch.description } : {}),
         ...(patch.box ? { boxCpus: patch.box.cpus, boxMemoryGb: patch.box.memoryGb } : {}),
+        ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
+        ...(patch.files !== undefined ? { files: patch.files } : {}),
+        ...(patch.desktop !== undefined ? { desktop: patch.desktop } : {}),
         updatedAt: nowIso(),
       })
       .where(eq(projects.id, id))
       .run();
-    record(this.db, actor, "project.update", id, patch);
+    // The audit log gets what changed, not file contents.
+    const { files, instructions, ...rest } = patch;
+    record(this.db, actor, "project.update", id, {
+      ...rest,
+      ...(files ? { files: files.map((f) => f.path) } : {}),
+      ...(instructions !== undefined ? { instructions: `${instructions.length} characters` } : {}),
+    });
     return this.get(id);
+  }
+
+  private checkFiles(files: FileEntry[], secrets: SecretDecl[]): void {
+    const names = new Set(secrets.map((s) => s.name));
+    const paths = new Set<string>();
+    for (const f of files) {
+      if (paths.has(f.path)) throw badRequest(`${f.path} is listed twice`);
+      paths.add(f.path);
+      if (f.secret && !names.has(f.secret)) {
+        throw badRequest(`${f.path} uses the secret ${f.secret}, which is not declared`);
+      }
+    }
+  }
+
+  setAgents(id: string, agents: AgentOverrides, browser: boolean | null, actor: Actor): Project {
+    this.get(id);
+    this.db
+      .update(projects)
+      .set({ agents, browser, updatedAt: nowIso() })
+      .where(eq(projects.id, id))
+      .run();
+    record(this.db, actor, "project.agents", id, { agents, browser });
+    return this.get(id);
+  }
+
+  /** Replaces the declared secrets; values of removed ones are deleted. */
+  setSecrets(id: string, decls: SecretDecl[], actor: Actor): Project {
+    const p = this.get(id);
+    const names = new Set(decls.map((d) => d.name));
+    if (names.size !== decls.length) throw badRequest("A secret is listed twice");
+    const used = p.files.find((f) => f.secret && !names.has(f.secret));
+    if (used) throw badRequest(`${used.path} still uses the secret ${used.secret}`);
+    this.db
+      .update(projects)
+      .set({ secretDecls: decls, updatedAt: nowIso() })
+      .where(eq(projects.id, id))
+      .run();
+    for (const s of p.secrets) {
+      if (!names.has(s.name)) this.vault.remove(projectSecretScope(id), s.name);
+    }
+    record(this.db, actor, "project.secrets", id, { secrets: [...names] });
+    return this.get(id);
+  }
+
+  setSecretValue(id: string, name: string, value: string | null, actor: Actor): Project {
+    const p = this.get(id);
+    if (!p.secrets.some((s) => s.name === name)) throw notFound(`Secret "${name}"`);
+    if (value === null) this.vault.remove(projectSecretScope(id), name);
+    else this.vault.set(projectSecretScope(id), name, value);
+    record(this.db, actor, value === null ? "secret.clear" : "secret.set", id, { name });
+    return this.get(id);
+  }
+
+  secretValue(id: string, name: string): string | null {
+    return this.vault.get(projectSecretScope(id), name);
   }
 
   remove(id: string, actor: Actor): void {
@@ -207,6 +322,13 @@ export class Projects {
         box: p.box,
         repos: p.repos.map(({ id: _id, ...r }) => r),
         source: p.source,
+        agents: p.agents,
+        browser: p.browser,
+        instructions: p.instructions,
+        files: p.files,
+        // Declarations only: secret values stay with the original.
+        secrets: p.secrets.map(({ set: _set, ...d }) => d),
+        desktop: p.desktop,
       },
       actor,
     );

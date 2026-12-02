@@ -64,6 +64,33 @@ export class Vault {
     return value;
   }
 
+  set(scope: string, name: string, value: string): void {
+    this.db
+      .insert(secrets)
+      .values({ scope, name, value: this.encrypt(value) })
+      .onConflictDoUpdate({
+        target: [secrets.scope, secrets.name],
+        set: { value: this.encrypt(value) },
+      })
+      .run();
+  }
+
+  remove(scope: string, name: string): void {
+    this.db
+      .delete(secrets)
+      .where(and(eq(secrets.scope, scope), eq(secrets.name, name)))
+      .run();
+  }
+
+  names(scope: string): string[] {
+    return this.db
+      .select({ name: secrets.name })
+      .from(secrets)
+      .where(eq(secrets.scope, scope))
+      .all()
+      .map((r) => r.name);
+  }
+
   dropScope(scope: string): void {
     this.db.delete(secrets).where(eq(secrets.scope, scope)).run();
   }

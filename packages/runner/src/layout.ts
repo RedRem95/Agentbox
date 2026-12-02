@@ -38,6 +38,10 @@ export class Names {
   boxVolume(project: string, part: "home" | "src" | "tools" | "sshd") {
     return `${this.prefix}-${project}-${part}`;
   }
+  /** Agent logins, shared by all boxes of this server. */
+  loginsVolume() {
+    return `${this.prefix}-logins`;
+  }
   helperVolume(container: string, key: string) {
     return `${container}-${key}`;
   }
@@ -105,6 +109,7 @@ export function boxSpec(names: Names, serverId: string, box: BoxRun): ContainerS
       { source: names.boxVolume(p, "src"), target: "/src" },
       { source: names.boxVolume(p, "tools"), target: "/opt/tools" },
       { source: names.boxVolume(p, "sshd"), target: "/persist" },
+      { source: names.loginsVolume(), target: "/persist/logins", shared: true },
     ],
     networks: [{ name: names.network(p), aliases: ["box"] }],
     cpus: box.cpus,

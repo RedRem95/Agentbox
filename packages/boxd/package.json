@@ -1,0 +1,19 @@
+{
+  "name": "@agentbox/boxd",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "bun build --compile src/main.ts --outfile dist/agentboxd"
+  },
+  "dependencies": {
+    "@agentbox/shared": "workspace:*",
+    "@agentclientprotocol/sdk": "2.12.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.6.7"
+  }
+}

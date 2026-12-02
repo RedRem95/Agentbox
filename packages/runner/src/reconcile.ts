@@ -47,7 +47,9 @@ export async function reconcile(
     for (const m of spec.mounts) {
       await docker.ensureVolume(m.source, {
         ...labels,
-        ...(spec.labels[LABEL.project] ? { [LABEL.project]: spec.labels[LABEL.project] } : {}),
+        ...(spec.labels[LABEL.project] && !m.shared
+          ? { [LABEL.project]: spec.labels[LABEL.project] }
+          : {}),
       });
     }
     if (!(await docker.hasImage(spec.image))) {

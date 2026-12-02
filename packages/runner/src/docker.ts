@@ -7,6 +7,8 @@
 export const API = "/v1.44";
 
 export interface Mount {
+  /** Shared by every project (e.g. agent logins): no project label, kept when a project goes. */
+  shared?: boolean;
   /** Volume name. */
   source: string;
   target: string;

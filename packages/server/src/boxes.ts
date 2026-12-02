@@ -65,7 +65,17 @@ const AREA_NAMES: Record<string, string> = {
   helpers: "helpers",
   ssh: "SSH keys",
   image: "box image",
+  keys: "agent keys",
+  secrets: "secrets",
+  desktop: "desktop",
 };
+
+/** What the agent side adds to a box: environment, spec fields, areas for "pending". */
+export interface BoxExtras {
+  env: Record<string, string>;
+  spec: Record<string, unknown>;
+  areas: Record<string, unknown>;
+}
 
 const hash = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 12);
@@ -105,6 +115,8 @@ function memoryUsedGb(): number | null {
  * runners (milestone 6) get the same desired state over the wire.
  */
 export class Boxes {
+  /** Set by the app: agent keys, project secrets, desktop. */
+  extras: (p: Project) => BoxExtras = () => ({ env: {}, spec: {}, areas: {} });
   private actual = new Map<string, ContainerState>();
   private stats = new Map<string, Stats>();
   private errors = new Map<string, string>();
@@ -302,8 +314,9 @@ export class Boxes {
   }
 
   /** Per-area fingerprints of what the box was created from, to name pending changes. */
-  private areas(p: Project, runs: HelperRun[], sshKeys: string) {
+  private areas(p: Project, runs: HelperRun[], sshKeys: string, extras: BoxExtras) {
     return {
+      ...Object.fromEntries(Object.entries(extras.areas).map(([k, v]) => [k, hash(v)])),
       resources: hash(p.box),
       repos: hash(p.repos.map(({ id: _id, ...r }) => r)),
       helpers: hash(runs.map((h) => [h.name, h.plugin.name, h.pluginRevision, h.env, h.shared])),
@@ -325,7 +338,9 @@ export class Boxes {
     const helperEnv: Record<string, string> = {};
     for (const h of info) Object.assign(helperEnv, h.env);
     const toolchains = [...new Set(p.repos.flatMap((r) => r.toolchains))];
+    const extras = this.extras(p);
     const spec = {
+      ...extras.spec,
       project: { id: p.id, name: p.name },
       repos: p.repos.map((r) => ({
         name: r.name,
@@ -345,6 +360,7 @@ export class Boxes {
       cpus: p.box.cpus,
       memoryGb: p.box.memoryGb,
       env: {
+        ...extras.env,
         ...helperEnv,
         AGENTBOX_PROJECT: p.id,
         AGENTBOX_SPEC: JSON.stringify(spec),
@@ -354,7 +370,7 @@ export class Boxes {
       },
       ssh: row?.sshPort ? { port: row.sshPort, bind: this.opts.ssh.bind } : null,
     });
-    box.labels[AREAS_LABEL] = JSON.stringify(this.areas(p, runs, sshKeys));
+    box.labels[AREAS_LABEL] = JSON.stringify(this.areas(p, runs, sshKeys, extras));
     // The areas label is part of the spec: recompute the hash with it.
     box.labels[LABEL.spec] = createHash("sha256")
       .update(box.labels[LABEL.spec] + box.labels[AREAS_LABEL])
@@ -762,14 +778,14 @@ export class Boxes {
 
   async terminal(
     projectId: string,
-    shell: "bash" | "herdr",
+    shell: "bash" | "herdr" | string[],
     size: { cols: number; rows: number },
   ): Promise<ExecSession> {
     const name = this.opts.names.box(projectId);
     const c = await this.ownContainer(name);
     if (c.status !== "running") throw new HttpError(409, "not_running", "The box is not running");
     return this.docker.exec(name, {
-      cmd: shell === "herdr" ? ["herdr"] : ["bash", "-l"],
+      cmd: Array.isArray(shell) ? shell : shell === "herdr" ? ["herdr"] : ["bash", "-l"],
       user: "dev",
       workdir: "/src",
       env: { TERM: "xterm-256color", LANG: "C.UTF-8", COLORTERM: "truecolor" },
