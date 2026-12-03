@@ -54,16 +54,32 @@ Secret, Snapshot, Event.
 
 ## Multi-system
 
-- **Runners dial out.** A runner joins with a token, then keeps a mutually authenticated connection
-  to the server. Works behind NAT and on laptops; no inbound ports, and the server never gets the
-  remote Docker socket. Terminals, ACP streams and logs are tunnelled through it; the UI only talks
-  to the server.
+- **Runners dial out.** A runner joins once with a one-time token (`abxr_<secret>_<fingerprint>`,
+  an hour) and a new Ed25519 key, then keeps a WebSocket to the server
+  (`/api/v1/runner/connect`). On every connect the server signs the runner's nonce and the runner
+  signs the server's; the server's key is pinned at join through the fingerprint in the token. This
+  works where TLS ends at a proxy (Caddy, Tailscale serve), which rules out mTLS. Works behind NAT
+  and on laptops; no inbound ports.
+- **Docker over the socket:** the server's `RemoteDocker` is a `DockerApi` like the local client;
+  calls, log streams and terminal bytes go over the runner's WebSocket as JSON. The runner answers
+  with its Docker limited to this server (`guarded`): only containers, volumes and networks with
+  the server's label, named volumes, its own networks or a container of its own as network, and
+  the devices helper plugins may ask for. The server never gets the Docker socket.
+- **Box traffic:** the runner joins each project network as `agentbox` and forwards only the box
+  API (including the agentboxd link's WebSocket) and snapshot uploads to the server, so boxes on
+  other machines work like local ones and the UI only talks to the server.
 - **Why not Swarm or Docker contexts:** Swarm schedules across machines but does not replicate
   volumes and needs ports open between nodes; contexts over SSH need inbound SSH and hand the server
   root-equivalent access to every machine. Docker has no built-in way to copy volumes between
   hosts, so agentbox moves the data itself.
-- **Moving data:** volumes are snapshotted with restic/rustic (incremental, deduplicated,
-  encrypted) into a repository the server manages.
+- **Moving data:** volumes are snapshotted with restic (incremental, deduplicated, encrypted): a
+  short-lived container (`restic/restic`) on the project's runner mounts the volumes and talks to a
+  repository per project that the server serves over restic's REST protocol
+  (`/api/v1/snapshots/repo/<project>/`, a token per repository, a password per repository in the
+  vault). The data lives in `<data>/snapshots` (`AGENTBOX_SNAPSHOT_DIR`).
+  Remote runners upload through their proxy to the server's public URL, so a reverse proxy in
+  front of the server must let request bodies of up to 128 MB through (restic's packs) and pass
+  WebSockets.
 - **What the server keeps a copy of** depends on the kind of data:
   - always, on every stop: home (agent sessions and history, logins) and `/src` (unpushed work) –
     small and irreplaceable; a box can resume elsewhere even when its last machine is off, and the
@@ -71,10 +87,16 @@ Secret, Snapshot, Event.
   - never: toolchains and caches – rebuilt on the target
   - per helper plugin (`sync: true|false`): e.g. a database yes, emulator images no
   - per project, "local only" for very large data
-- **One place at a time:** a box runs on exactly one runner, guarded by a lease in the server.
-  Moving a box: stop, final snapshot, restore on the target, start.
-- **Placement:** runners report capabilities (KVM, GPU, CPU, memory); projects state requirements.
-  Shared helpers are scoped to a runner at first.
+- **One place at a time:** a project's data is on one runner (`location`); its containers run
+  only there, and Boxes keeps what it sees per runner. Moving: stop, final snapshot, restore on the
+  target (its old copy there is removed first), start; the source's data is removed afterwards, or
+  when it comes back online.
+- **Placement:** runners report KVM, a GPU, CPU and memory; a project needs what its helper plugins
+  require. A pinned project goes to its runner; otherwise the built-in runner while it has room,
+  then the one with the most free memory. Draining runners take no new boxes. Shared helpers run
+  once per runner that has projects using them.
+- **Database:** SQLite stays the only database for now. Only the server touches it, so more
+  machines don't need PostgreSQL; it can come later.
 
 ## Boxes on one machine (milestone 2)
 
@@ -191,7 +213,7 @@ Code layout:
 |---|---|
 | `packages/shared` | API schemas (zod), the project YAML / `.agentbox.yaml` format, helpers used everywhere |
 | `packages/server` | roles `server` and `ui`: API, database (`drizzle/` holds the migrations), auth, quickstart, boxes, helpers, following, agents, sessions, questions, box links, web push |
-| `packages/runner` | Docker Engine API client, container layout, reconciler; `FakeDocker` for tests and the demo |
+| `packages/runner` | Docker Engine API client, container layout, reconciler, the remote Docker protocol and the `runner` role's agent; `FakeDocker` for tests and the demo |
 | `packages/boxd` | `agentboxd`, compiled into the box image: the link to the server, ACP client, `agentbox` MCP server, herdr handover, agent setup; a fake ACP agent for tests and the demo |
 | `packages/ui` | the web UI (React); design tokens in `src/styles/tokens.css` |
 | `packages/cli` | the CLI, compiled to one file |

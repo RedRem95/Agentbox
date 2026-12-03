@@ -75,7 +75,11 @@ export function MonitorPage() {
                 })
               }
             >
-              <span className={`dot ${r.online ? "dot-ok" : "dot-bad"}`} /> {r.name}
+              <span
+                className={`dot ${r.online ? "dot-ok" : "dot-bad"}`}
+                style={{ display: "inline-block", marginRight: 8 }}
+              />
+              {r.name}
             </button>
           ))}
         </fieldset>
@@ -125,6 +129,8 @@ const here = (m: Monitor) => m.containers.filter((c) => c.runner === m.runner.id
 
 function Tiles({ m, onPick }: { m: Monitor; onPick: (t: MonitorTab) => void }) {
   const mine = here(m);
+  const names = new Set(mine.map((c) => c.name));
+  const leases = m.leases.filter((l) => names.has(l.container));
   const running = mine.filter((c) => c.status === "running" || c.status === "starting");
   const troubled = mine.filter(
     (c) => c.status === "restarting" || c.status === "dead" || c.oomKilled,
@@ -153,9 +159,9 @@ function Tiles({ m, onPick }: { m: Monitor; onPick: (t: MonitorTab) => void }) {
       </button>
       <button type="button" className="card tile" onClick={() => onPick("containers")}>
         <span className="small muted">Leases</span>
-        <span className="tile-value">{m.leases.length}</span>
+        <span className="tile-value">{leases.length}</span>
         <span className="small muted">
-          {m.leases.length ? m.leases.map((l) => l.helper).join(", ") : "no helper is reserved"}
+          {leases.length ? leases.map((l) => l.helper).join(", ") : "no helper is reserved"}
         </span>
       </button>
       <button

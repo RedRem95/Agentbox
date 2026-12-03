@@ -704,6 +704,9 @@ export function createApp(opts: AppOptions) {
       const id = c.req.valid("param").id;
       // a snapshot that runs now has the volumes in use
       await snapshots.idle(id);
+      // data on a runner that is offline goes when it is back
+      const loc = boxes.locationOf(id);
+      if (loc && !boxes.runner(loc)?.docker) runners.purgeLater(loc, id);
       projects.remove(id, c.get("actor"));
       snapshots.drop(id);
       spaces.release(id);

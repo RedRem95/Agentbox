@@ -255,15 +255,17 @@ async function main() {
       await page.getByText("Checked:").waitFor();
     });
     await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
-    const scrollTo = (path: string, heading: string) => async (page: Page) => {
-      await open(path, heading)(page);
-      await page
-        .getByRole("heading", { name: heading })
-        .first()
-        .evaluate((el) => {
-          window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
-        });
-    };
+    const scrollTo =
+      (path: string, heading: string, offset = 24) =>
+      async (page: Page) => {
+        await open(path, heading)(page);
+        await page
+          .getByRole("heading", { name: heading })
+          .first()
+          .evaluate((el, off) => {
+            window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - off);
+          }, offset);
+      };
     await shoot("settings-runners", {}, open("/settings?tab=runners", "laptop.tailnet.example"));
     await shoot(
       "settings-runners",
@@ -278,7 +280,7 @@ async function main() {
     await shoot(
       "project-runner",
       { phone: true },
-      scrollTo("/projects/greenhouse?tab=general", "Runner and snapshots"),
+      scrollTo("/projects/greenhouse?tab=general", "Runner and snapshots", 90),
     );
     await shoot("monitor-runner", {}, open("/monitor?tab=system&runner=laptop", "Host laptop"));
     await shoot("settings-agent-plugins", {}, scrollTo("/settings?tab=agents", "Plugin sources"));

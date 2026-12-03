@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – runners on other machines, snapshots, moving projects (milestone 6)
+
+- **Runners** (Settings › Runners): add a machine with a compose file and a one-time token; the
+  runner connects out to the server (no open port), proves its key on every connect and lets the
+  server touch only agentbox's own containers, volumes and networks. Its boxes reach the server
+  through it. Runners show their machine, Docker, KVM and GPU, their projects and whether they are
+  online; one can stop taking new boxes, or be removed.
+- **Placement:** a project runs on the runner its data is on; the first start picks one (KVM and
+  GPU where helpers need them, free memory), or the runner it is pinned to.
+- **Snapshots** with restic, kept by the server: home, `/src`, SSH host keys and helper data that
+  moves (`sync: true`), on every stop, before a move and by hand; restore any of them. Settings ›
+  Runners sets how many are kept; a project can turn them off.
+- **Moving a project** to another runner (Project › General), also from the last snapshot when its
+  machine is offline.
+- **Monitor** per runner: host, Docker and checks; logs and terminals work through the runner.
+  SSH, RustDesk and app ports show the address of the box's machine.
+- The image's `runner` role (`agentbox runner`, `AGENTBOX_SERVER_URL`, `AGENTBOX_JOIN_TOKEN`).
+
 ### Added – agent plugins and the RustDesk address book (milestone 5)
 
 - **Agent plugins** from allowed sources (Settings › Agents): Claude Code and Codex marketplaces,

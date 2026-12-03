@@ -285,9 +285,10 @@ export class Boxes {
     const s = this.slots.get(id);
     if (!s) return null;
     let mem = 0;
+    const specs = new Map(this.desired(s.id).map((d) => [d.spec.name, d.spec]));
     for (const c of s.actual.values()) {
       if (!ACTIVE.has(c.status)) continue;
-      const d = this.specOf(s, c.name);
+      const d = specs.get(c.name);
       if (d) mem += d.memoryBytes / GB;
     }
     return {
@@ -1010,10 +1011,6 @@ export class Boxes {
   }
 
   // ---- status
-
-  private specOf(slot: Slot, name: string): ContainerSpec | null {
-    return this.desired(slot.id).find((d) => d.spec.name === name)?.spec ?? null;
-  }
 
   private containerInfo(
     slot: Slot | null,

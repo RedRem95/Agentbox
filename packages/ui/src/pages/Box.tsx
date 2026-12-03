@@ -169,6 +169,12 @@ export function StatusCard({ p, box }: { p: Project; box: BoxStatus | undefined 
   return (
     <section className="card">
       <h2 className="h2">Status</h2>
+      {box?.runner && box.runner.id !== "local" && (
+        <span className="small muted">
+          On <strong>{box.runner.name}</strong>
+          {box.host ? <span className="mono"> · {box.host}</span> : null}
+        </span>
+      )}
       <Meter
         label="CPU"
         text={

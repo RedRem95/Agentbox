@@ -100,7 +100,7 @@ function RunnerRow({ r }: { r: Runner }) {
     }
   }
   return (
-    <div className="stack" style={{ gap: 8, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+    <div className="stack" style={{ gap: 8 }}>
       <div className="check-row">
         <span className="stack" style={{ gap: 4, minWidth: 0 }}>
           <span className="inline" style={{ gap: 8, flexWrap: "wrap" }}>

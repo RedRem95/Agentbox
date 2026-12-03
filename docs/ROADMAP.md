@@ -23,7 +23,7 @@ tracking issues.
    per project, new projects from GitHub, committer and co-authors. *(done)*
 5. **Agent plugins and marketplaces** – plugin sources, plugins per agent and project, the RustDesk
    address book. *(done)*
-6. **Multi-system** – remote runners, snapshots, moving boxes.
+6. **Multi-system** – remote runners, snapshots, moving boxes. *(in progress)*
 7. **App on the phone** – agentbox as an installable web app (PWA): home screen, its own window,
    notifications for more events with answers right from them.
 
@@ -39,7 +39,7 @@ machine for running boxes and helpers. Details in [ARCHITECTURE.md](ARCHITECTURE
   uncommitted work, helper data – to the machine where the box starts next.
 - The server always keeps a copy of what is small and irreplaceable (sessions, history, logins,
   unpushed work); caches are rebuilt; helper data is up to the plugin.
-- Open: shared helpers across machines; placement rules (KVM, GPU, CPU, memory).
+- Later: shared helpers across machines; PostgreSQL for the server.
 
 ## Planned: app on the phone
 

@@ -35,6 +35,30 @@ out or for an agent that starts a new repository.
 Each repository has a **base branch**: agents branch off it and open pull requests against it. The
 UI shows which branch the user's own checkout is on. A repository can be left out of task folders.
 
+### Runners and snapshots
+
+Boxes run on **runners**: the server's own machine (the built-in runner, when it can reach Docker)
+and other machines added in Settings › Runners. Adding one gives a compose file with a one-time
+join token; the runner connects out to the server, so the machine needs no open port, and its boxes
+reach the server through it. The server never gets that machine's Docker socket: the runner lets
+it touch only agentbox's own containers, volumes and networks.
+
+- **Where a box runs:** on the runner its data is on. The first start picks the built-in runner
+  while it has room, otherwise the one with the most free memory; projects with an emulator need
+  KVM, GPU helpers a GPU. A project can be pinned to a runner; a runner can stop taking new boxes.
+- **Snapshots** keep a copy of a box's home (agent sessions, logins), its `/src` (work not pushed
+  yet), its SSH host keys and the data of helpers whose plugin says `sync: true` (a database yes,
+  an emulator image no). They are taken when the box stops, before a move and by hand, kept by the
+  server with restic (incremental, encrypted), five per project by default. Toolchains and caches
+  are not kept; they are installed again. Shared helpers stay on their runner. A project can turn
+  snapshots off ("local only"); then its data can't move.
+- **Moving** a project (Project › General) stops its box, takes a snapshot, restores it on the
+  other runner and starts it there if it ran. When the old machine is offline, a project can move
+  from its last snapshot; what changed after it is lost, and the old data is removed once the
+  machine is back. Any snapshot can be restored in place, too.
+- SSH, RustDesk and app ports are on the machine the box runs on; the UI shows its address
+  (`AGENTBOX_HOST_NAME` of the runner).
+
 ### Quickstart from a repository (`.agentbox.yaml`)
 
 A repository can carry an `.agentbox.yaml` in its root. Projects › `+` › repository URL then opens
