@@ -199,6 +199,10 @@ export class Boxes {
   afterSync: () => void = () => {};
   /** A box that was up is gone or stopped. */
   onStopped: (project: string) => void = () => {};
+  /** A box that should run went into an error (crashed, out of memory, can't start). */
+  onFailed: (project: string, detail: string) => void = () => {};
+  /** Projects whose box is in an error now: each failure is reported once. */
+  private failing = new Set<string>();
   /** A box went down because it was stopped (not because it is busy): time for a snapshot. */
   onBoxDown: (project: string, runner: string) => void = () => {};
   /**
@@ -458,8 +462,23 @@ export class Boxes {
   /** Runs a reconcile on every runner now (or right after the current one). */
   sync(): Promise<void> {
     return Promise.all([...this.slots.values()].map((s) => this.syncSlot(s))).then(() => {
+      this.watchFailures();
       this.afterSync();
     });
+  }
+
+  private watchFailures(): void {
+    const now = new Set<string>();
+    for (const r of this.db.select().from(projectsTable).all()) {
+      if (r.desiredState !== "running" || !r.location) continue;
+      const slot = this.slots.get(r.location);
+      if (!slot?.docker || !slot.looked) continue;
+      const { state, detail } = this.boxState(r.id);
+      if (state !== "error") continue;
+      now.add(r.id);
+      if (!this.failing.has(r.id)) this.onFailed(r.id, detail ?? "The box stopped");
+    }
+    this.failing = now;
   }
 
   private syncSlot(slot: Slot): Promise<void> {

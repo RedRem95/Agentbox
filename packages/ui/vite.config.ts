@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -9,5 +10,16 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": { target: server, ws: true }, "/openapi.json": server },
   },
-  build: { outDir: "dist", emptyOutDir: true, sourcemap: true },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    sourcemap: true,
+    rollupOptions: {
+      // The app, and the page the service worker shows when the server can't be reached.
+      input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        offline: resolve(import.meta.dirname, "offline.html"),
+      },
+    },
+  },
 });

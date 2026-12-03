@@ -497,6 +497,47 @@ export const pushSubscriptionSchema = z.object({
 });
 export type PushSubscriptionInput = z.infer<typeof pushSubscriptionSchema>;
 
+/** What a device can be notified about (Settings › General › Notifications, per device). */
+export const PUSH_EVENTS = [
+  "question",
+  "permission",
+  "task_review",
+  "pr_merged",
+  "task_stalled",
+  "box_failed",
+] as const;
+export const pushEventSchema = z.enum(PUSH_EVENTS);
+export type PushEvent = z.infer<typeof pushEventSchema>;
+
+export const PUSH_EVENT_LABELS: Record<PushEvent, string> = {
+  question: "An agent asks you something",
+  permission: "An agent asks for permission",
+  task_review: "A task's pull request waits for review",
+  pr_merged: "A task's pull request was merged",
+  task_stalled: "A task stalled or failed",
+  box_failed: "A box crashed or can't start",
+};
+
+export const pushDeviceSchema = z
+  .object({
+    /** Derived from the subscription's endpoint (the endpoint itself stays on the server). */
+    id: z.string(),
+    /** Browser and system, from the user agent. */
+    device: z.string(),
+    events: z.array(pushEventSchema),
+    /** Notifications without text: only the project and that it needs you. */
+    private: z.boolean(),
+    createdAt: z.string(),
+  })
+  .meta({ id: "PushDevice" });
+export type PushDevice = z.infer<typeof pushDeviceSchema>;
+
+export const pushDevicePatchSchema = z.object({
+  events: z.array(pushEventSchema).optional(),
+  private: z.boolean().optional(),
+});
+export type PushDevicePatch = z.infer<typeof pushDevicePatchSchema>;
+
 // ---------------------------------------------------------------- box link
 
 /** What the server sends a box over the link: everything agents need, applied without recreate. */

@@ -13,6 +13,8 @@ import {
 const ICONS = {
   projects: "M3 7l9-4 9 4-9 4-9-4z M3 7v10l9 4 9-4V7 M12 11v10",
   sessions: "M4 5h16v11H9l-5 4z M8 9h8 M8 12h5",
+  tasks: "M10 6h10 M10 12h10 M10 18h10 M4 6l1.5 1.5L8 5 M4 12l1.5 1.5L8 11 M4 18l1.5 1.5L8 17",
+  back: "M15 5l-7 7 7 7",
   monitor: "M3 12h4l3-8 4 16 3-8h4",
   settings: "M4 6h10 M18 6h2 M4 12h4 M12 12h8 M4 18h12 M20 18h0 M16 4v4 M10 10v4 M18 16v4",
   plus: "M12 5v14M5 12h14",

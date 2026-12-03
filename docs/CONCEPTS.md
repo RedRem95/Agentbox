@@ -5,7 +5,7 @@ this; [ARCHITECTURE.md](ARCHITECTURE.md) says how it is built.
 
 ## The web UI
 
-Four areas, on desktop as a sidebar and on phones as a bottom tab bar:
+Five areas, on desktop as a sidebar and on phones as a bottom tab bar:
 
 - **Projects:** the list (with `+` to create one) and, per project, the tabs Overview, Repositories,
   Helpers, Agents, Instructions & files, Tasks and General. Everything about a project is edited in
@@ -14,6 +14,7 @@ Four areas, on desktop as a sidebar and on phones as a bottom tab bar:
 - **Sessions:** every agent session, grouped by project, sortable per group (recent / A–Z) and
   filterable (all / needs you / working). A session opens as a classic chat (input at the bottom,
   history scrolling above) or as its terminal.
+- **Tasks:** the tasks of every project, open ones first.
 - **Monitor:** host (CPU, memory, disk, checks), containers (status, limits, restarts, leases, logs),
   agent processes (working, idle, needs you, stalled, error) and the audit log.
 - **Settings:** General (sign-in with passkeys, notifications, appearance, SSH keys, app ports,
@@ -368,6 +369,28 @@ Agents ask in two ways, both shown as question cards with options and a free-tex
 `ask_user` in the agentbox MCP server gives every agent both. An agent can mark a question as
 **needs a human**. Every answer records who gave it – the user in the web UI or an external agent
 with its token name.
+
+## The app and notifications
+
+agentbox installs as an app on phones and desktops (Settings › General › App): its own window
+with a back button, its icon on the home screen with the number of open questions, and shortcuts
+to Sessions, Tasks and Monitor. When the server can't be reached, the app shows a page that waits
+for it to come back. Installing and notifications need HTTPS (or localhost); the settings say so
+when the page isn't.
+
+**Notifications** are turned on per device (Settings › General › Notifications). Each device picks
+its events:
+
+- an agent asks something, an agent asks for permission
+- a task's pull request waits for review, a task's pull request was merged
+- a task stalled or failed
+- a box crashed or can't start
+
+Where the browser allows it (Android, desktops), a question's options are buttons on the
+notification and answer it right away. Notifications go through the push service of the browser's
+maker (Apple, Google, Mozilla), end-to-end encrypted; **without text**, a device only gets the
+project and that it needs you. On an iPhone, notifications arrive only in the app from the home
+screen (iOS 16.4 or later).
 
 ## Tasks
 

@@ -64,6 +64,14 @@ move between machines with their data, through snapshots the server keeps. See
 
 ![Settings › Runners: the built-in runner and a laptop](docs/screenshots/settings-runners-dark-desktop.png)
 
+### On the phone
+
+agentbox installs as an app (Settings › General › App) and notifies you when an agent asks,
+a task waits for review or a box goes down; questions can be answered from the notification. Both
+need HTTPS. See [The app and notifications](docs/CONCEPTS.md#the-app-and-notifications).
+
+<img src="docs/screenshots/session-question-dark-app.png" alt="The installed app on a phone: an agent asks for permission" width="300">
+
 ## The CLI
 
 One file for Linux and macOS (x64 and arm64), from the

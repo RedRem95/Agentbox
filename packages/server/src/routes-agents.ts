@@ -9,6 +9,8 @@ import {
   projectAgentsSetSchema,
   projectSchema,
   promptSchema,
+  pushDevicePatchSchema,
+  pushDeviceSchema,
   pushSubscriptionSchema,
   questionSchema,
   rustdeskSettingsInfoSchema,
@@ -658,12 +660,54 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       method: "post",
       path: "/api/v1/push/subscriptions",
       tags: ["Notifications"],
-      summary: "Turn on notifications for this browser",
+      summary: "Turn on notifications for this browser (a known one keeps its choices)",
       request: body(pushSubscriptionSchema),
+      responses: { 200: json(pushDeviceSchema, "The device"), ...errors },
+    }),
+    (c) =>
+      c.json(
+        push.subscribe(c.req.valid("json"), c.req.header("user-agent") ?? null, c.get("actor")),
+        200,
+      ),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/push/devices",
+      tags: ["Notifications"],
+      summary: "Devices that get notifications, and which events each one wants",
+      responses: { 200: json(z.array(pushDeviceSchema), "Devices"), ...errors },
+    }),
+    (c) => c.json(push.devices(), 200),
+  );
+
+  const deviceParams = z.object({ id: z.string().regex(/^[0-9a-f]{16}$/) });
+
+  app.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/push/devices/{id}",
+      tags: ["Notifications"],
+      summary: "Choose a device's events, or notifications without text",
+      request: { params: deviceParams, ...body(pushDevicePatchSchema) },
+      responses: { 200: json(pushDeviceSchema, "The device"), ...errors },
+    }),
+    (c) =>
+      c.json(push.updateDevice(c.req.valid("param").id, c.req.valid("json"), c.get("actor")), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/api/v1/push/devices/{id}",
+      tags: ["Notifications"],
+      summary: "Stop notifications to a device",
+      request: { params: deviceParams },
       responses: { 200: ok, ...errors },
     }),
     (c) => {
-      push.subscribe(c.req.valid("json"), c.req.header("user-agent") ?? null, c.get("actor"));
+      push.removeDevice(c.req.valid("param").id, c.get("actor"));
       return c.json({ ok: true }, 200);
     },
   );
@@ -692,12 +736,17 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       responses: { 200: json(z.object({ sent: z.number() }), "Sent"), ...errors },
     }),
     async (c) => {
-      const sent = await push.send({
-        title: "agentbox",
-        body: "Notifications work on this device.",
-        url: "/settings",
-        tag: "test",
-      });
+      const sent = await push.send(
+        {
+          event: "question",
+          project: "agentbox",
+          title: "agentbox",
+          body: "Notifications work on this device.",
+          url: "/settings",
+          tag: "test",
+        },
+        { everyDevice: true },
+      );
       return c.json({ sent }, 200);
     },
   );

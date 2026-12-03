@@ -12,6 +12,7 @@ import { PROJECT_TABS, ProjectPage, type ProjectTab } from "./pages/Project.tsx"
 import { ProjectsPage } from "./pages/Projects.tsx";
 import { SessionPage, SessionsPage } from "./pages/Sessions.tsx";
 import { Shell } from "./pages/Shell.tsx";
+import { TasksPage } from "./pages/Tasks.tsx";
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -70,6 +71,11 @@ export const sessionRoute = createRoute({
   path: "/sessions/$sessionId",
   component: SessionPage,
 });
+const tasksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tasks",
+  component: TasksPage,
+});
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 export const monitorRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -107,6 +113,7 @@ const routeTree = rootRoute.addChildren([
   projectRoute,
   sessionsRoute,
   sessionRoute,
+  tasksRoute,
   monitorRoute,
   settingsRoute,
 ]);

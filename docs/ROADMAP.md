@@ -23,9 +23,9 @@ tracking issues.
    per project, new projects from GitHub, committer and co-authors. *(done)*
 5. **Agent plugins and marketplaces** – plugin sources, plugins per agent and project, the RustDesk
    address book. *(done)*
-6. **Multi-system** – remote runners, snapshots, moving boxes. *(in progress)*
+6. **Multi-system** – remote runners, snapshots, moving boxes. *(done)*
 7. **App on the phone** – agentbox as an installable web app (PWA): home screen, its own window,
-   notifications for more events with answers right from them.
+   notifications for more events with answers right from them. *(in progress)*
 
 ## Planned: multi-system
 
@@ -46,11 +46,11 @@ machine for running boxes and helpers. Details in [ARCHITECTURE.md](ARCHITECTURE
 agentbox installs as a web app (PWA) on phones and desktops and opens in its own window.
 
 - A web app manifest with icons (maskable, Apple touch icon), the theme colours and shortcuts
-  (Sessions, Tasks).
+  (Sessions, Tasks, Monitor); a Tasks page across all projects.
 - Its own window: back navigation in the UI, safe areas for notches, a page for when the server
   can't be reached.
 - Notifications (web push, already there for questions) for more events: permission requests,
-  tasks waiting for review, merged PRs, stalled tasks, crashed boxes; each user picks which.
+  tasks waiting for review, merged PRs, stalled tasks, crashed boxes; each device picks which.
 - Answer from the notification where the platform allows it (Android, desktops); the number of
   open questions on the app icon.
 - Needs HTTPS (or localhost); the UI says so when it isn't. On iPhones, notifications only arrive

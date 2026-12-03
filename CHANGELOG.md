@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – the app on the phone (milestone 7)
+
+- **Installable app (PWA):** manifest, icons (maskable, Apple touch icon), shortcuts to Sessions,
+  Tasks and Monitor. In its own window the top bar has a back button and the layout keeps clear of
+  notches; Settings › General › App says how to install it in this browser.
+- **Offline page:** when the server can't be reached, the app waits for it and opens again.
+- **Notifications for more events:** permission requests, a task's pull request waiting for review
+  or merged, a stalled or failed task, a box that crashed or can't start. Each device picks its
+  events and can get notifications without text (only the project). Other devices can be changed
+  or removed in the settings.
+- **Answer from the notification** with the question's options where the browser allows it; the
+  number of open questions on the app icon.
+- **Tasks page** with the tasks of every project.
+- A hint in the settings when the page isn't on HTTPS (no install, no notifications).
+- API: `GET /api/v1/push/devices`, `PATCH` and `DELETE /api/v1/push/devices/{id}`; subscribing
+  returns the device.
+
 ### Added – runners on other machines, snapshots, moving projects (milestone 6)
 
 - **Runners** (Settings › Runners): add a machine with a compose file and a one-time token; the

@@ -150,6 +150,13 @@ describe("tasks", () => {
   test("task_complete is checked: pushed branch and pull request", async () => {
     const t = await task("Fix the typo.");
     const working = await reach(t.id, "stalled");
+    const pushed: string[] = [];
+    const push = ctx.app.services.push;
+    const realSend = push.send;
+    push.send = async (m) => {
+      pushed.push(m.event);
+      return 0;
+    };
     const links = ctx.app.services.links;
     const real = links.request.bind(links);
     let facts = "";
@@ -220,6 +227,12 @@ describe("tasks", () => {
     await tasks.watchReviews();
     const merged = await get(working.id);
     expect(merged).toMatchObject({ state: "done", worktrees: "removed" });
+    // Notifications: ready for review, then merged.
+    expect(pushed.filter((e) => e === "task_review" || e === "pr_merged")).toEqual([
+      "task_review",
+      "pr_merged",
+    ]);
+    push.send = realSend;
     await ctx.s.call("PUT", "/api/v1/github/token", { value: null });
   });
 

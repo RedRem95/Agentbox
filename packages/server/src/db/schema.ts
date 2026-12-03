@@ -279,12 +279,16 @@ export const questions = sqliteTable(
   (t) => [index("questions_state").on(t.state, t.id)],
 );
 
-/** Browsers that get web push notifications. */
+/** Browsers that get web push notifications, and which events each one wants. */
 export const pushSubscriptions = sqliteTable("push_subscriptions", {
   endpoint: text("endpoint").primaryKey(),
   p256dh: text("p256dh").notNull(),
   auth: text("auth").notNull(),
   userAgent: text("user_agent"),
+  /** Null: every event, including ones added later. */
+  events: text("events", { mode: "json" }).$type<string[]>(),
+  /** Notifications without text: only the project and that it needs you. */
+  private: integer("private", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull().default(now),
 });
 

@@ -194,6 +194,23 @@ The built-in runner runs in the server process and talks to Docker over its sock
   co-authors' trailers with `git interpret-trailers`, then every hook runs the repository's own.
   Task worktrees get the same hooks plus the task's `pre-push`.
 
+## The app on the phone (milestone 7)
+
+- The web UI is a PWA: `manifest.webmanifest`, icons rendered from the logo by
+  `scripts/app-icons.ts`, and a service worker (`packages/ui/public/sw.js`) that caches nothing of
+  the app itself. It keeps one page, `offline.html` (a second Vite entry), with its files, and shows
+  it for navigations when the server can't be reached; the page checks `/api/v1/health` and
+  reloads. After each load the app asks the worker to refresh that copy, so it matches the build.
+- Notifications are web push with VAPID keys from the vault. Each subscription (a device) stores
+  which events it wants and whether it gets text; the endpoint never leaves the server, the API
+  names devices by a hash of it. Payloads carry the title, text, the page to open, buttons for a
+  question's options and the number of open questions for the app icon.
+- A button on a notification answers in the service worker with the browser's session cookie
+  (same origin, so the usual checks apply and the answer is recorded as the signed-in user). When
+  that fails, the page opens instead.
+- Box failures are noticed after each sync: a project that should run and turns to an error is
+  reported once, until it works again.
+
 ## Stack
 
 One language across server, UI, runner and CLI: **TypeScript on Bun**.

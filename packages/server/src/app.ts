@@ -18,6 +18,7 @@ import {
   projectPatchSchema,
   projectSchema,
   projectToFile,
+  type Question,
   repoInputSchema,
   repoPatchSchema,
   runnerJoinSchema,
@@ -285,21 +286,37 @@ export function createApp(opts: AppOptions) {
   };
   agents.onChange = (p) => links.pushConfig(p);
   follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });
+  const projectName = (id: string) => {
+    try {
+      return projects.get(id).name;
+    } catch {
+      return id;
+    }
+  };
+  push.openQuestions = () => questions.list({ state: "open" }).length;
   questions.onAsked = (q) => {
-    const p = (() => {
-      try {
-        return projects.get(q.project).name;
-      } catch {
-        return q.project;
-      }
-    })();
+    const p = projectName(q.project);
     void push.send({
+      event: q.kind === "permission" ? "permission" : "question",
+      project: p,
       title: q.sessionName ? `${q.sessionName} · ${p}` : p,
       body: q.text,
       url: q.session ? `/sessions/${q.session}` : "/sessions",
       tag: `question-${q.id}`,
+      question: { id: q.id, actions: notificationActions(q) },
     });
     webhooks.emit("question.asked", q.project, { question: q });
+  };
+  boxes.onFailed = (p, detail) => {
+    const name = projectName(p);
+    void push.send({
+      event: "box_failed",
+      project: name,
+      title: `Box down · ${name}`,
+      body: detail,
+      url: `/projects/${p}`,
+      tag: `box-${p}`,
+    });
   };
   // What a box needs from the agent side: API keys, project secrets, the desktop.
   boxes.extras = (p) => {
@@ -1237,6 +1254,20 @@ export function createApp(opts: AppOptions) {
   });
 }
 
+/** Option buttons for a question's notification: for permissions, allow once and reject first. */
+export function notificationActions(q: Question): { option: string; title: string }[] {
+  const rank = (kind: string | null) =>
+    q.kind !== "permission"
+      ? 0
+      : (["allow_once", "reject_once", "allow_always", "reject_always"].indexOf(kind ?? "") + 5) %
+        5;
+  return [...q.options]
+    .map((o, i) => ({ o, i }))
+    .sort((a, b) => rank(a.o.kind) - rank(b.o.kind) || a.i - b.i)
+    .slice(0, 3)
+    .map(({ o }) => ({ option: o.id, title: o.label.slice(0, 40) }));
+}
+
 /** Serves the built web UI; every non-file path gets index.html (client-side routing). */
 export function mountUi<E extends HonoEnv>(app: Hono<E>, uiDir: string) {
   const index = readFileSync(join(uiDir, "index.html"), "utf8");
@@ -1249,6 +1280,9 @@ export function mountUi<E extends HonoEnv>(app: Hono<E>, uiDir: string) {
         return new Response(file, {
           headers: {
             "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+            ...(rel.endsWith(".webmanifest")
+              ? { "content-type": "application/manifest+json" }
+              : {}),
           },
         });
       }

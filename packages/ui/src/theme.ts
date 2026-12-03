@@ -22,10 +22,24 @@ export function currentAccent(): Accent {
 export function applyAppearance(theme: Theme, accent: Accent): void {
   root().dataset.theme = theme;
   root().dataset.accent = accent;
+  syncThemeColor();
   try {
     localStorage.setItem("agentbox.theme", theme);
     localStorage.setItem("agentbox.accent", accent);
   } catch {
     // storage blocked: the choice lasts for this page only
   }
+}
+
+/** The browser bar and the app window take the colour of the top bar (--surface). */
+export function syncThemeColor(): void {
+  const colour = getComputedStyle(root()).getPropertyValue("--surface").trim();
+  if (!colour) return;
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.append(meta);
+  }
+  meta.content = colour;
 }
