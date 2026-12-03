@@ -1,19 +1,21 @@
 import { formatMemoryLabel } from "@agentbox/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { api } from "../api.ts";
+import { useAppBadge, useStandalone } from "../app.ts";
 import { Icon, type IconName, Logo, Wordmark } from "../components.tsx";
 import { ACCENTS, applyAppearance, currentAccent, currentTheme } from "../theme.ts";
 import { useLiveUpdates } from "./Sessions.tsx";
 
 const NAV: {
-  to: "/projects" | "/sessions" | "/monitor" | "/settings";
+  to: "/projects" | "/sessions" | "/tasks" | "/monitor" | "/settings";
   label: string;
   icon: IconName;
 }[] = [
   { to: "/projects", label: "Projects", icon: "projects" },
   { to: "/sessions", label: "Sessions", icon: "sessions" },
+  { to: "/tasks", label: "Tasks", icon: "tasks" },
   { to: "/monitor", label: "Monitor", icon: "monitor" },
   { to: "/settings", label: "Settings", icon: "settings" },
 ];
@@ -47,6 +49,7 @@ export function Shell({ children }: { children: ReactNode }) {
     queryFn: () => api.questions({ state: "open" }),
     refetchInterval: 60_000,
   });
+  useAppBadge(open.data);
   const waiting = open.data?.length ?? 0;
   const badge = (to: string) =>
     to === "/sessions" && waiting > 0 ? (
@@ -62,6 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app">
       <header className="topbar">
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <BackButton path={path} />
           <Logo size={26} />
           <Wordmark size={17} cursor={false} />
           <span className="kicker ellipsis">{`// ${section?.label ?? ""}`}</span>
@@ -182,5 +186,29 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <main className="main">{children}</main>
     </div>
+  );
+}
+
+/**
+ * The installed app has no browser bar: on pages below a section (a session, a project) the top
+ * bar gets a back button. It goes back in history, or up to the section on a fresh start.
+ */
+function BackButton({ path }: { path: string }) {
+  const router = useRouter();
+  const standalone = useStandalone();
+  const parts = path.split("/").filter(Boolean);
+  if (!standalone || parts.length < 2) return null;
+  return (
+    <button
+      type="button"
+      className="icon-btn back-btn"
+      aria-label="Back"
+      onClick={() => {
+        if (router.history.canGoBack()) router.history.back();
+        else void router.navigate({ to: `/${parts[0]}` });
+      }}
+    >
+      <Icon name="back" />
+    </button>
   );
 }

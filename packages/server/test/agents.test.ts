@@ -392,7 +392,69 @@ describe("agents and sessions", () => {
       title: "demo · Demo",
       body: "Deploy now?",
       url: `/sessions/${sess.id}`,
+      badge: 1,
     });
+    const ask = (text: string, options?: string[]) =>
+      fetch(`${process.env.AGENTBOX_SERVER_URL}/api/v1/box/questions`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${process.env.AGENTBOX_TOKEN}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ session: sess.id, text, options, blocking: false }),
+      });
+
+    // Each device: which events, and whether the text stays out. The endpoint never leaves.
+    const devices = (await s.call("GET", "/api/v1/push/devices")).data;
+    expect(devices).toHaveLength(1);
+    expect(devices[0]).toMatchObject({
+      private: false,
+      events: expect.arrayContaining(["question"]),
+    });
+    expect(JSON.stringify(devices)).not.toContain("push.example");
+    const id = devices[0].id;
+
+    // Options become buttons on the notification.
+    await ask("Which database?", ["Postgres", "SQLite"]);
+    await until(async () => sent.length > 1);
+    const withButtons = JSON.parse(sent[1] as string);
+    expect(withButtons.question.actions.map((a: { title: string }) => a.title)).toEqual([
+      "Postgres",
+      "SQLite",
+    ]);
+
+    // Without text: only the project; no buttons (their labels are text too).
+    await s.call("PATCH", `/api/v1/push/devices/${id}`, { private: true });
+    await ask("Secret plan?", ["Yes", "No"]);
+    await until(async () => sent.length > 2);
+    const quiet = JSON.parse(sent[2] as string);
+    expect(quiet).toMatchObject({ title: "agentbox", body: "Demo needs you" });
+    expect(quiet.question).toBeUndefined();
+    expect(sent[2]).not.toContain("Secret");
+
+    // Events the device turned off don't reach it; subscribing again keeps the choices.
+    const off = await s.call("PATCH", `/api/v1/push/devices/${id}`, { events: ["permission"] });
+    expect(off.data.events).toEqual(["permission"]);
+    await s.call("POST", "/api/v1/push/subscriptions", {
+      endpoint: "https://push.example/abc",
+      keys: { p256dh: "p2", auth: "a2" },
+    });
+    expect((await s.call("GET", "/api/v1/push/devices")).data[0]).toMatchObject({
+      private: true,
+      events: ["permission"],
+    });
+    expect(
+      await app.services.push.send({
+        event: "question",
+        project: "Demo",
+        title: "x",
+        body: "y",
+        url: "/",
+      }),
+    ).toBe(0);
+    expect((await s.call("POST", "/api/v1/push/test")).data.sent).toBe(1);
+    expect((await s.call("DELETE", `/api/v1/push/devices/${id}`)).status).toBe(200);
+    expect((await s.call("GET", "/api/v1/push/devices")).data).toHaveLength(0);
   });
 
   test("the box going away stops its sessions", async () => {

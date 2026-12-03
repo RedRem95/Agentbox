@@ -1,8 +1,15 @@
+import {
+  PUSH_EVENT_LABELS,
+  PUSH_EVENTS,
+  type PushDevice,
+  type PushDevicePatch,
+} from "@agentbox/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
-import { ErrorAlert, Switch, useToast } from "../components.tsx";
+import { useInstall } from "../app.ts";
+import { ago, ErrorAlert, Icon, Switch, useToast } from "../components.tsx";
 import {
   ACCENTS,
   type Accent,
@@ -97,17 +104,71 @@ function urlKey(base64: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+/** The ID the server gives this subscription (a hash of its endpoint). */
+async function deviceIdOf(endpoint: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+  return [...new Uint8Array(d)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 16);
+}
+
+const NOT_SECURE =
+  "This page isn't on HTTPS (or localhost), so the browser allows neither notifications nor installing agentbox as an app. Put agentbox behind HTTPS, for example with Caddy or Tailscale serve.";
+
+/** Installing agentbox as an app: how, for this browser. */
+function AppCard() {
+  const { way, install } = useInstall();
+  return (
+    <section className="card">
+      <h2 className="h2">App</h2>
+      <span className="small muted">
+        agentbox opens in its own window, with its icon on the home screen and the number of open
+        questions on it.
+      </span>
+      {way === "installed" && <p className="small">You're using the app.</p>}
+      {way === "insecure" && <div className="alert alert-warn small">{NOT_SECURE}</div>}
+      {way === "prompt" && (
+        <div className="actions">
+          <button type="button" className="btn btn-p" onClick={() => void install()}>
+            Install agentbox
+          </button>
+        </div>
+      )}
+      {way === "ios" && (
+        <p className="small">
+          In Safari: tap Share, then <strong>Add to Home Screen</strong>. On an iPhone,
+          notifications only arrive in the app from the home screen (iOS 16.4 or later).
+        </p>
+      )}
+      {way === "menu" && (
+        <p className="small">
+          Use <strong>Install</strong> or <strong>Add to Home screen</strong> in the browser's menu.
+          If it's missing, the browser can't install web apps, or agentbox is installed already.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Notifications() {
   const toast = useToast();
-  const supported = "serviceWorker" in navigator && "PushManager" in window;
+  const qc = useQueryClient();
+  const secure = window.isSecureContext;
+  const supported = secure && "serviceWorker" in navigator && "PushManager" in window;
   const [sub, setSub] = useState<PushSubscription | null>(null);
+  const [mine, setMine] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const devices = useQuery({ queryKey: ["push-devices"], queryFn: api.pushDevices });
   useEffect(() => {
     if (!supported) return;
     void navigator.serviceWorker.getRegistration("/").then(async (r) => {
-      setSub((await r?.pushManager.getSubscription()) ?? null);
+      const s = (await r?.pushManager.getSubscription()) ?? null;
+      setSub(s);
+      setMine(s ? await deviceIdOf(s.endpoint) : null);
     });
   }, [supported]);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["push-devices"] });
   const turnOn = async () => {
     setBusy(true);
     try {
@@ -121,8 +182,10 @@ function Notifications() {
         userVisibleOnly: true,
         applicationServerKey: urlKey(publicKey),
       });
-      await api.subscribe(s.toJSON());
+      const d = await api.subscribe(s.toJSON());
       setSub(s);
+      setMine(d.id);
+      await refresh();
       toast("Notifications are on for this device.");
     } catch (e) {
       toast((e as Error).message, true);
@@ -137,22 +200,37 @@ function Notifications() {
       await api.unsubscribe(sub.endpoint);
       await sub.unsubscribe();
       setSub(null);
+      setMine(null);
+      await refresh();
     } finally {
       setBusy(false);
     }
   };
+  const patch = async (d: PushDevice, p: PushDevicePatch) => {
+    try {
+      await api.updatePushDevice(d.id, p);
+      await refresh();
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  };
+  const list = devices.data ?? [];
+  const here = list.find((d) => d.id === mine) ?? null;
+  const others = list.filter((d) => d.id !== mine);
   return (
     <section className="card">
       <h2 className="h2">Notifications</h2>
       <span className="small muted">
-        A notification on this device when an agent asks something. Browsers need HTTPS (or
-        localhost) for this.
+        Each device picks what it hears about. Where the browser allows it, questions can be
+        answered right from the notification.
       </span>
-      {!supported ? (
+      {!secure ? (
+        <div className="alert alert-warn small">{NOT_SECURE}</div>
+      ) : !supported ? (
         <p className="small muted">This browser can't receive notifications.</p>
       ) : (
         <div className="check-row">
-          <strong>On this device</strong>
+          <strong className="grow">On this device</strong>
           <Switch
             label="Notifications on this device"
             checked={sub !== null}
@@ -160,6 +238,7 @@ function Notifications() {
           />
         </div>
       )}
+      {here && <DeviceChoices d={here} onChange={(p) => void patch(here, p)} />}
       {sub && (
         <div className="actions">
           <button
@@ -171,7 +250,97 @@ function Notifications() {
           </button>
         </div>
       )}
+      {others.length > 0 && (
+        <div className="stack" style={{ gap: 0 }}>
+          <span className="label">Other devices</span>
+          {others.map((d) => (
+            <OtherDevice key={d.id} d={d} onChange={(p) => void patch(d, p)} onRemoved={refresh} />
+          ))}
+        </div>
+      )}
     </section>
+  );
+}
+
+function DeviceChoices({ d, onChange }: { d: PushDevice; onChange: (p: PushDevicePatch) => void }) {
+  return (
+    <div className="stack" style={{ gap: 0 }}>
+      {PUSH_EVENTS.map((e) => (
+        <div key={e} className="check-row">
+          <span className="grow">{PUSH_EVENT_LABELS[e]}</span>
+          <Switch
+            label={PUSH_EVENT_LABELS[e]}
+            checked={d.events.includes(e)}
+            onChange={(on) =>
+              onChange({ events: on ? [...d.events, e] : d.events.filter((x) => x !== e) })
+            }
+          />
+        </div>
+      ))}
+      <div className="check-row">
+        <span className="stack grow">
+          <strong>Without text</strong>
+          <span className="small muted">
+            Only the project and that it needs you, no buttons. Notifications go through the browser
+            maker's push service (end-to-end encrypted).
+          </span>
+        </span>
+        <Switch
+          label="Notifications without text"
+          checked={d.private}
+          onChange={(on) => onChange({ private: on })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function OtherDevice({
+  d,
+  onChange,
+  onRemoved,
+}: {
+  d: PushDevice;
+  onChange: (p: PushDevicePatch) => void;
+  onRemoved: () => void;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="check-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+      <div className="inline" style={{ gap: 10 }}>
+        <span className="stack grow" style={{ gap: 2 }}>
+          <strong>{d.device}</strong>
+          <span className="small muted">
+            {d.events.length === PUSH_EVENTS.length
+              ? "Everything"
+              : `${d.events.length} of ${PUSH_EVENTS.length} events`}
+            {d.private ? " · without text" : ""} · since {ago(d.createdAt)}
+          </span>
+        </span>
+        <button type="button" className="btn" onClick={() => setOpen(!open)}>
+          {open ? "Done" : "Change"}
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={`Stop notifications to ${d.device}`}
+          title="Stop notifications to this device"
+          onClick={async () => {
+            if (!confirm(`Stop notifications to ${d.device}?`)) return;
+            try {
+              await api.removePushDevice(d.id);
+              onRemoved();
+            } catch (e) {
+              toast((e as Error).message, true);
+            }
+          }}
+        >
+          <Icon name="trash" size={16} />
+        </button>
+      </div>
+      {open && <DeviceChoices d={d} onChange={onChange} />}
+    </div>
   );
 }
 
@@ -278,6 +447,7 @@ function GeneralSettings() {
     <div className="grid2">
       <Appearance />
       <Notifications />
+      <AppCard />
       <SshKeys />
       <AppPortsSettingsCard />
       <div className="col">

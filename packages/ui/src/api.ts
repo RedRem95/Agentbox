@@ -38,6 +38,8 @@ import type {
   ProjectPluginsInfo,
   ProjectPorts,
   ProjectToken,
+  PushDevice,
+  PushDevicePatch,
   Question,
   RepoInput,
   RepoPatch,
@@ -278,7 +280,12 @@ export const api = {
   // ---- notifications
   push: () => request<{ publicKey: string; subscriptions: number }>("GET", "/api/v1/push"),
   subscribe: (sub: PushSubscriptionJSON) =>
-    request<{ ok: boolean }>("POST", "/api/v1/push/subscriptions", sub),
+    request<PushDevice>("POST", "/api/v1/push/subscriptions", sub),
+  pushDevices: () => request<PushDevice[]>("GET", "/api/v1/push/devices"),
+  updatePushDevice: (id: string, p: PushDevicePatch) =>
+    request<PushDevice>("PATCH", `/api/v1/push/devices/${enc(id)}`, p),
+  removePushDevice: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/api/v1/push/devices/${enc(id)}`),
   unsubscribe: (endpoint: string) =>
     request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
   testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),

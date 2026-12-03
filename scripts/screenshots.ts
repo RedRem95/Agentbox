@@ -120,7 +120,13 @@ async function main() {
 
     const shoot = async (
       name: string,
-      opts: { phone?: boolean; theme?: "dark" | "light"; signedIn?: boolean },
+      opts: {
+        phone?: boolean;
+        theme?: "dark" | "light";
+        signedIn?: boolean;
+        /** As the installed app: its own window, without the browser's bars. */
+        app?: boolean;
+      },
       go: (page: Page) => Promise<void>,
     ) => {
       const theme = opts.theme ?? "dark";
@@ -139,6 +145,24 @@ async function main() {
         },
         [theme],
       );
+      if (opts.app) {
+        await ctx.addInitScript(() => {
+          const real = window.matchMedia.bind(window);
+          const app = (media: string) =>
+            ({
+              matches: true,
+              media,
+              onchange: null,
+              addEventListener: () => {},
+              removeEventListener: () => {},
+              addListener: () => {},
+              removeListener: () => {},
+              dispatchEvent: () => false,
+            }) as MediaQueryList;
+          window.matchMedia = (q: string) =>
+            q.includes("display-mode: standalone") ? app(q) : real(q);
+        });
+      }
       if (opts.signedIn !== false) {
         const res = await ctx.request.post(`${base}/api/v1/auth/login`, {
           data: { username: "admin", password: PASSWORD },
@@ -154,7 +178,7 @@ async function main() {
       await go(page);
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(150);
-      const file = `${name}-${theme}-${opts.phone ? "phone" : "desktop"}.png`;
+      const file = `${name}-${theme}-${opts.app ? "app" : opts.phone ? "phone" : "desktop"}.png`;
       await page.screenshot({ path: join(OUT, file) });
       console.log(`  ${file}`);
       await ctx.close();
@@ -349,6 +373,16 @@ async function main() {
     await shoot("session-chat", { theme: "light" }, chat(CORE_SESSION, "all green"));
     await shoot("session-question", {}, chat("mosaicast", "Always allow"));
     await shoot("session-question", { phone: true }, chat("mosaicast", "Always allow"));
+    // The installed app on a phone: a back button in the top bar, Tasks in the tab bar.
+    for (const theme of ["dark", "light"] as const) {
+      await shoot(
+        "session-question",
+        { phone: true, app: true, theme },
+        chat("mosaicast", "Always allow"),
+      );
+    }
+    await shoot("tasks", {}, open("/tasks", "Finished"));
+    await shoot("tasks", { phone: true, app: true }, open("/tasks", "Finished"));
     await shoot("project-agents", {}, open("/projects/mosaicast?tab=agents", "Browser for agents"));
     await shoot(
       "project-instructions",
@@ -362,8 +396,17 @@ async function main() {
       {},
       open("/settings?tab=instructions", "Placed into every box"),
     );
+    await seedDevices(base);
     await shoot("settings-general", {}, open("/settings", "Appearance"));
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
+    const notifications = async (page: Page) => {
+      await open("/settings", "Other devices")(page);
+      await page.getByRole("button", { name: "Change" }).first().click();
+      await page.getByRole("heading", { name: "Notifications" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70);
+      });
+    };
+    await shoot("settings-notifications", { phone: true, app: true }, notifications);
     const rustdesk = async (page: Page) => {
       await open("/settings", "Appearance")(page);
       await page.getByRole("heading", { name: "RustDesk" }).evaluate((el) => {
@@ -607,6 +650,48 @@ Never truncate it in tests: create a database of your own and drop it when you a
 
 // biome-ignore lint/suspicious/noExplicitAny: demo seeding reads loosely typed JSON
 type Call = (method: string, path: string, body?: unknown) => Promise<any>;
+
+/** Two devices with notifications: a phone with everything, a laptop without text. */
+async function seedDevices(base: string) {
+  const login = await fetch(`${base}/api/v1/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: PASSWORD, client: "cli", label: "demo" }),
+  });
+  const { token } = (await login.json()) as { token: string };
+  const devices = [
+    {
+      ua: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
+      patch: { events: ["question", "permission", "task_review", "box_failed"] },
+    },
+    {
+      ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+      patch: { private: true },
+    },
+  ];
+  for (const [i, d] of devices.entries()) {
+    const headers = {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "user-agent": d.ua,
+    };
+    // .invalid never resolves: nothing leaves the machine if an event fires.
+    const r = await fetch(`${base}/api/v1/push/subscriptions`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        endpoint: `https://push.invalid/demo-${i}`,
+        keys: { p256dh: "demo", auth: "demo" },
+      }),
+    });
+    const { id } = (await r.json()) as { id: string };
+    await fetch(`${base}/api/v1/push/devices/${id}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(d.patch),
+    });
+  }
+}
 
 async function apiClient(base: string): Promise<Call> {
   const login = await fetch(`${base}/api/v1/auth/login`, {

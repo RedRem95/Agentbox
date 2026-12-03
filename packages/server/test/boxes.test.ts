@@ -107,6 +107,25 @@ describe("boxes", () => {
     expect(r.data.detail).toBe("pull access denied for agentbox-box:test");
   });
 
+  test("a box that fails is reported once, until it works again", async () => {
+    const { app, s, docker, project, sync } = await setup();
+    const failed: string[] = [];
+    app.services.boxes.onFailed = (p, detail) => failed.push(`${p}: ${detail}`);
+    docker.missingImages.add("agentbox-box:test");
+    await project("Demo");
+    await s.call("POST", "/api/v1/projects/demo/box/start");
+    await sync();
+    await sync();
+    expect(failed).toEqual(["demo: pull access denied for agentbox-box:test"]);
+    docker.missingImages.clear();
+    await sync();
+    expect((await s.call("GET", "/api/v1/projects/demo/box")).data.state).not.toBe("error");
+    docker.missingImages.add("agentbox-box:test");
+    await s.call("POST", "/api/v1/projects/demo/box/stop");
+    await sync();
+    expect(failed).toHaveLength(1);
+  });
+
   test("shared helpers: one container, every user's network", async () => {
     const { s, docker, project } = await setup();
     await project("One");

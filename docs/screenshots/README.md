@@ -7,7 +7,8 @@ files from here, so a picture exists once and is updated once.
 
 - **Name:** `<area>-<view>[-<state>]-<theme>-<device>.png`, all lower case, e.g.
   `projects-list-dark-desktop.png`, `session-chat-question-light-phone.png`.
-- **Viewports:** desktop 1440 × 900, phone 390 × 844.
+- **Viewports:** desktop 1440 × 900, phone 390 × 844. Device `app` is the phone as the installed
+  app (its own window: a back button in the top bar).
 - **Themes:** the default (Signal, dark) always; the light theme where it looks different in a way
   that matters.
 - **Content:** the four demo projects below – no tokens, hostnames or personal data.
@@ -39,7 +40,9 @@ script sends a few prompts (`seedAgents`). Jourfold's `jourfold` session has fin
 Their port lists and previews come from `DEMO_PORTS` and `demoAppHtml` in `demo.ts`
 (rendered to PNGs by the script, `AGENTBOX_DEMO_PREVIEWS`). API tokens and a webhook are seeded
 by `seedAccess`. A made-up GitHub (`demoGithub`, `AGENTBOX_DEMO_GITHUB`) has the app on two organisations,
-repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`). Agent plugins come from a demo marketplace (`mosaicast/agent-plugins`) and npm; Jourfold has a desktop with RustDesk, and an in-memory RustDesk API server holds the address book (`seedPlugins`). The demo has a second runner, Laptop (8 cores, 32 GB, a GPU), with made-up containers; it joins and connects like a real one.
+repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`). Agent plugins come from a demo marketplace (`mosaicast/agent-plugins`) and npm; Jourfold has a desktop with RustDesk, and an in-memory RustDesk API server holds the address book (`seedPlugins`). The demo has a second runner, Laptop (8 cores, 32 GB, a GPU), with made-up containers; it joins and connects like a real one. Two devices get notifications (`seedDevices`): a
+phone with some events and a Mac without text; their endpoints are on `.invalid`, so nothing is
+sent anywhere.
 
 ## When to update
 

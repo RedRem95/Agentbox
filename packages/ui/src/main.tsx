@@ -15,8 +15,15 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError, setUnauthorizedHandler } from "./api.ts";
+import { catchInstallPrompt, registerServiceWorker, watchDisplayMode } from "./app.ts";
 import { ToastProvider } from "./components.tsx";
 import { router } from "./router.tsx";
+import { syncThemeColor } from "./theme.ts";
+
+watchDisplayMode();
+catchInstallPrompt();
+registerServiceWorker();
+syncThemeColor();
 
 const queryClient = new QueryClient({
   defaultOptions: {

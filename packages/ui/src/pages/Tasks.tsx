@@ -56,34 +56,7 @@ export function TasksTab({ p }: { p: Project }) {
           </p>
         )}
         {list.data?.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className="opt task-row"
-            aria-pressed={t.id === open}
-            onClick={() => setOpen(t.id)}
-          >
-            <span className="stack grow" style={{ gap: 2 }}>
-              <span className="opt-title">{t.title}</span>
-              <span className="small muted">
-                <span className="mono">{t.id}</span> · {agentName(t.agent)} · {t.createdBy.name} ·{" "}
-                {ago(t.createdAt)}
-              </span>
-              {t.detail && !OVER.has(t.state) && <span className="small">{t.detail}</span>}
-              {t.state === "done" && t.result && (
-                <span className="small muted">
-                  {t.result.pullRequests.length
-                    ? t.result.pullRequests
-                        .map((pr) => pr.url.replace(/^https?:\/\/[^/]+\//, ""))
-                        .join(", ")
-                    : t.result.noChanges
-                      ? "No changes needed"
-                      : t.result.summary}
-                </span>
-              )}
-            </span>
-            <TaskPill state={t.state} />
-          </button>
+          <TaskRow key={t.id} t={t} selected={t.id === open} onOpen={() => setOpen(t.id)} />
         ))}
       </section>
       <NewTaskCard
@@ -91,6 +64,92 @@ export function TasksTab({ p }: { p: Project }) {
         agents={enabled.map((a) => ({ id: a.id, name: a.name }))}
         onCreated={setOpen}
       />
+      {selected && <TaskSheet t={selected} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function TaskRow({
+  t,
+  selected,
+  onOpen,
+  project,
+}: {
+  t: Task;
+  selected: boolean;
+  onOpen: () => void;
+  /** Shown on the page of all tasks. */
+  project?: string;
+}) {
+  return (
+    <button type="button" className="opt task-row" aria-pressed={selected} onClick={onOpen}>
+      <span className="stack grow" style={{ gap: 2 }}>
+        <span className="opt-title">{t.title}</span>
+        <span className="small muted">
+          {project && <>{project} · </>}
+          <span className="mono">{t.id}</span> · {agentName(t.agent)} · {t.createdBy.name} ·{" "}
+          {ago(t.createdAt)}
+        </span>
+        {t.detail && !OVER.has(t.state) && <span className="small">{t.detail}</span>}
+        {t.state === "done" && t.result && (
+          <span className="small muted">
+            {t.result.pullRequests.length
+              ? t.result.pullRequests
+                  .map((pr) => pr.url.replace(/^https?:\/\/[^/]+\//, ""))
+                  .join(", ")
+              : t.result.noChanges
+                ? "No changes needed"
+                : t.result.summary}
+          </span>
+        )}
+      </span>
+      <TaskPill state={t.state} />
+    </button>
+  );
+}
+
+/** Tasks of every project: what needs you first. */
+export function TasksPage() {
+  const list = useQuery({
+    queryKey: ["tasks", "all"],
+    queryFn: () => api.tasks(),
+    refetchInterval: 5000,
+  });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const names = new Map((projects.data ?? []).map((p) => [p.id, p.name]));
+  const [open, setOpen] = useState<string | null>(null);
+  const selected = list.data?.find((t) => t.id === open) ?? null;
+  const active = (list.data ?? []).filter((t) => !OVER.has(t.state));
+  const over = (list.data ?? []).filter((t) => OVER.has(t.state)).slice(0, 30);
+  const rows = (ts: Task[]) =>
+    ts.map((t) => (
+      <TaskRow
+        key={t.id}
+        t={t}
+        selected={t.id === open}
+        onOpen={() => setOpen(t.id)}
+        project={names.get(t.project) ?? t.project}
+      />
+    ));
+  return (
+    <div className="page">
+      <h1 className="h1">Tasks</h1>
+      <ErrorAlert error={list.error} />
+      {list.isPending && <Spinner />}
+      <div className="grid2">
+        <section className="card">
+          <h2 className="h2">Open</h2>
+          {list.data && active.length === 0 && (
+            <p className="muted">Nothing running. Start a task in a project's Tasks tab.</p>
+          )}
+          {rows(active)}
+        </section>
+        <section className="card">
+          <h2 className="h2">Finished</h2>
+          {list.data && over.length === 0 && <p className="muted">None yet.</p>}
+          {rows(over)}
+        </section>
+      </div>
       {selected && <TaskSheet t={selected} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -182,7 +241,7 @@ function TaskSheet({ t, onClose }: { t: Task; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [text, setText] = useState("");
-  const refresh = () => qc.invalidateQueries({ queryKey: ["tasks", t.project] });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["tasks"] });
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     try {
       await fn();

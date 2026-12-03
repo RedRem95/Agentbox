@@ -203,11 +203,38 @@ export class Tasks {
                 ? "task.cancelled"
                 : null;
     if (event) this.s.webhooks.emit(event, t.project, { task: t });
+    const project = this.projectName(t.project);
+    const url = t.session ? `/sessions/${t.session}` : `/projects/${t.project}?tab=tasks`;
     if (state === "stalled" || state === "failed") {
       void this.s.push.send({
-        title: `Task stalled · ${this.projectName(t.project)}`,
+        event: "task_stalled",
+        project,
+        title: `Task ${state === "failed" ? "failed" : "stalled"} · ${project}`,
         body: `${t.title}: ${detail ?? "it needs you"}`,
-        url: t.session ? `/sessions/${t.session}` : `/projects/${t.project}?tab=tasks`,
+        url,
+        tag: `task-${t.id}`,
+      });
+    }
+    if (state === "in_review") {
+      const prs = t.result?.pullRequests ?? [];
+      void this.s.push.send({
+        event: "task_review",
+        project,
+        title: `Ready for review · ${project}`,
+        body: prs.length
+          ? `${t.title}: ${prs.map((p) => p.url.replace(/^https?:\/\/[^/]+\//, "")).join(", ")}`
+          : t.title,
+        url: `/projects/${t.project}?tab=tasks`,
+        tag: `task-${t.id}`,
+      });
+    }
+    if (state === "done" && before.state === "in_review") {
+      void this.s.push.send({
+        event: "pr_merged",
+        project,
+        title: `Merged · ${project}`,
+        body: t.title,
+        url: `/projects/${t.project}?tab=tasks`,
         tag: `task-${t.id}`,
       });
     }
