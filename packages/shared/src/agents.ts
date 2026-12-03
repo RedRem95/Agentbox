@@ -532,6 +532,8 @@ export interface LinkSession {
   acp: string[];
   tui: string[];
   tuiResume: string[] | null;
+  /** Extra environment for the agent (tasks: their ID, ports, database). */
+  env?: Record<string, string>;
 }
 
 export type ServerToBox =

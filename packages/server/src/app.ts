@@ -54,8 +54,10 @@ import { accessRoutes } from "./routes-access.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { portRoutes } from "./routes-ports.ts";
+import { taskRoutes, taskTools } from "./routes-tasks.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
 import { Spaces } from "./spaces.ts";
+import { Tasks } from "./tasks.ts";
 import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
 import { Settings, Vault } from "./vault.ts";
 import { Webhooks } from "./webhooks.ts";
@@ -191,7 +193,13 @@ export function createApp(opts: AppOptions) {
         return null;
       }
     },
-    task: () => null,
+    task: (id) => {
+      try {
+        return taskService.get(id).project;
+      } catch {
+        return null;
+      }
+    },
   };
   agents.onChange = (p) => links.pushConfig(p);
   follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });
@@ -763,6 +771,41 @@ export function createApp(opts: AppOptions) {
     hostKvm: () => opts.host?.kvm ?? hasKvm(),
   });
 
+  const taskService = new Tasks({
+    db,
+    projects,
+    boxes,
+    links,
+    sessions,
+    questions,
+    agents,
+    spaces,
+    settings,
+    webhooks,
+    push,
+  });
+  links.envOf = (s) => taskService.envOf(s);
+  links.decide = (s, text, detail) => taskService.decide(s, text, detail);
+  sessions.onState = (s, prev) => taskService.onSessionState(s, prev);
+  const asked = questions.onAsked;
+  questions.onAsked = (q) => {
+    asked(q);
+    taskService.onQuestion(q);
+  };
+  const answeredForTasks = questions.onAnswered;
+  questions.onAnswered = (q, request) => {
+    answeredForTasks(q, request);
+    taskService.onQuestion(q);
+  };
+  const synced = boxes.afterSync;
+  boxes.afterSync = () => {
+    synced();
+    void taskService.tick();
+  };
+  const tickTimer = setInterval(() => void taskService.tick(), 10_000);
+  tickTimer.unref?.();
+  taskRoutes(app, taskService);
+
   agentRoutes(app, {
     db,
     agents,
@@ -960,7 +1003,7 @@ export function createApp(opts: AppOptions) {
   });
 
   // MCP for external agents: each tool calls the REST API above with the caller's credentials.
-  const mcpTools: ToolSet[] = [];
+  const mcpTools: ToolSet[] = [taskTools];
   app.all(MCP_PATH, async (c) => {
     const auth = c.req.header("authorization");
     const cookie = c.req.header("cookie");
@@ -1022,6 +1065,7 @@ export function createApp(opts: AppOptions) {
       mcpTools,
       ports,
       spaces,
+      tasks: taskService,
     },
   });
 }

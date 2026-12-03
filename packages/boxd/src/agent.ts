@@ -101,6 +101,7 @@ export class AgentProcess {
       env: {
         ...process.env,
         ...this.opts.env,
+        ...s.env,
         AGENTBOX_SESSION: s.id,
         AGENTBOX_SESSION_NAME: s.name,
       },

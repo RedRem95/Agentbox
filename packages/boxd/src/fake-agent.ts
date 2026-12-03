@@ -4,7 +4,9 @@ import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk"
 /**
  * A stand-in agent that speaks ACP, for tests, the demo and the end-to-end run. It thinks, makes
  * a plan, reads a file, answers – and asks for permission when the prompt mentions "install" or
- * "permission", or asks the user via the box API when it mentions "ask".
+ * "permission" (`npm test` for "npm test", a force push for "force push"), or asks the user via
+ * the box API when it mentions "ask". In a task (AGENTBOX_TASK) it calls task_complete with
+ * no_changes when the task mentions "finish". For tasks only the task's own text counts.
  */
 
 const DELAY = Number(process.env.AGENTBOX_FAKE_DELAY ?? 25);
@@ -41,6 +43,18 @@ async function askUser(text: string, options: string[]): Promise<string> {
       return [label, r.answer?.text].filter(Boolean).join(" – ");
     }
   }
+}
+
+/** task_complete like the agentbox MCP server would call it. */
+async function completeTask(task: string): Promise<void> {
+  const url = process.env.AGENTBOX_SERVER_URL;
+  const token = process.env.AGENTBOX_TOKEN;
+  if (!url || !token) return;
+  await fetch(`${url}/api/v1/box/tasks/${task}/complete`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ summary: "Checked it: nothing had to change.", noChanges: true }),
+  }).catch(() => {});
 }
 
 export function runFakeAgent(): void {
@@ -108,18 +122,34 @@ export function runFakeAgent(): void {
       });
       if (cancelled.has(sessionId)) return stop();
 
-      const lower = text.toLowerCase();
-      if (lower.includes("install") || lower.includes("permission")) {
+      // A task: only its own text counts; agentbox's follow-ups ask for nothing.
+      const own = text.includes("The task:")
+        ? text.slice(text.indexOf("The task:") + "The task:".length)
+        : text.includes("task_complete")
+          ? ""
+          : text;
+      const lower = own.toLowerCase();
+      const command = lower.includes("force push")
+        ? "git push --force origin main"
+        : lower.includes("npm test")
+          ? "npm test"
+          : "sudo apt-get install -y libvips-dev";
+      if (
+        lower.includes("install") ||
+        lower.includes("permission") ||
+        lower.includes("force push") ||
+        lower.includes("npm test")
+      ) {
         await update({
           sessionUpdate: "tool_call",
           toolCallId: "exec-1",
-          title: "Run `sudo apt-get install -y libvips-dev`",
+          title: `Run \`${command}\``,
           kind: "execute",
           status: "pending",
         });
         const r = await client.request("session/request_permission", {
           sessionId,
-          toolCall: { toolCallId: "exec-1", title: "Run `sudo apt-get install -y libvips-dev`" },
+          toolCall: { toolCallId: "exec-1", title: `Run \`${command}\`` },
           options: [
             { optionId: "allow", name: "Allow once", kind: "allow_once" },
             { optionId: "always", name: "Always allow", kind: "allow_always" },
@@ -159,6 +189,8 @@ export function runFakeAgent(): void {
         "agent_message_chunk",
         "Done. I made the change and ran the tests: all green. It's in the working tree for you to review, nothing is committed yet.",
       );
+      const task = process.env.AGENTBOX_TASK;
+      if (task && lower.includes("finish")) await completeTask(task);
       return stop();
     });
 

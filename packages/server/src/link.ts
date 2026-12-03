@@ -10,7 +10,7 @@ import {
   tunnelFrame,
 } from "@agentbox/shared";
 import type { Agents } from "./agents.ts";
-import { record } from "./audit.ts";
+import { record, SYSTEM } from "./audit.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import type { Questions, Sessions } from "./sessions.ts";
@@ -156,8 +156,21 @@ export class Links {
       acp: def.acp,
       tui: def.tui,
       tuiResume: def.resume,
+      ...(this.envOf(id) ? { env: this.envOf(id) as Record<string, string> } : {}),
     };
   }
+
+  /** Extra environment for a session's agent (set by tasks). */
+  envOf: (session: string) => Record<string, string> | null = () => null;
+  /**
+   * Decides a permission request without asking (tasks' permission profile). null: ask the user.
+   * Returns the decision and why, for the session's history.
+   */
+  decide: (
+    session: string,
+    text: string,
+    detail: string | null,
+  ) => { allow: boolean; why: string } | null = () => null;
 
   // ---- from the UI and the API
 
@@ -373,7 +386,29 @@ export class Links {
       case "notice":
         this.sessions.add(msg.session, "system", { text: msg.text });
         return;
-      case "permission":
+      case "permission": {
+        const d = msg.kind === "permission" ? this.decide(msg.session, msg.text, msg.detail) : null;
+        if (d) {
+          const kinds = d.allow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
+          const opt =
+            msg.options.find((o) => o.kind === kinds[0]) ??
+            msg.options.find((o) => kinds.includes(o.kind ?? "")) ??
+            msg.options.find((o) => (d.allow ? /allow|yes/i : /reject|deny|no/i).test(o.label));
+          if (opt) {
+            this.send(project, {
+              t: "permission.answer",
+              request: msg.request,
+              option: opt.id,
+              text: null,
+            });
+            this.sessions.add(msg.session, "system", { text: d.why });
+            record(this.db, SYSTEM, d.allow ? "task.allow" : "task.reject", project, {
+              session: msg.session,
+              what: msg.text,
+            });
+            return;
+          }
+        }
         this.questions.ask(project, {
           session: msg.session,
           kind: msg.kind,
@@ -385,6 +420,7 @@ export class Links {
           request: `${project}:${msg.request}`,
         });
         return;
+      }
     }
   }
 }

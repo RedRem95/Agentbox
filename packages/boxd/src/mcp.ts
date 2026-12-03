@@ -192,6 +192,36 @@ export async function runMcp(): Promise<void> {
   );
 
   server.registerTool(
+    "task_complete",
+    {
+      description:
+        "Finish the agentbox task you work on: a short summary and the pull request URLs. agentbox checks the result (commits, pushed branch, pull request) and tells you what is missing. With no_changes: true when nothing had to change.",
+      inputSchema: {
+        summary: z.string().min(1),
+        pull_requests: z.array(z.string()).optional(),
+        no_changes: z.boolean().optional(),
+        task: z.string().optional(),
+      },
+    },
+    safe(async ({ summary, pull_requests, no_changes, task }) => {
+      // The task's ID: given, from the session's environment, or from the folder (/src/.tasks/<id>).
+      const id =
+        task ??
+        process.env.AGENTBOX_TASK ??
+        process.cwd().match(/\/src\/\.tasks\/(t[0-9a-f]+)/)?.[1];
+      if (!id) return text("This session is not an agentbox task.", true);
+      const r = (await call("POST", `/api/v1/box/tasks/${encodeURIComponent(id)}/complete`, {
+        summary,
+        ...(pull_requests ? { pullRequests: pull_requests } : {}),
+        ...(no_changes ? { noChanges: true } : {}),
+      })) as { ok: boolean; reasons?: string[] };
+      return r.ok
+        ? text(`Task ${id} is done. Thank you.`)
+        : text(`Not done yet:\n- ${(r.reasons ?? []).join("\n- ")}`, true);
+    }),
+  );
+
+  server.registerTool(
     "app_ports",
     {
       description:

@@ -32,7 +32,7 @@ const USER_ONLY = [
 const BY_RIGHT: [RegExp, TokenRight | "answer"][] = [
   [/^\/api\/v1\/projects\/[^/]+\/box\/(start|stop|recreate)$/, "boxes"],
   [/^\/api\/v1\/projects\/[^/]+\/tasks$/, "tasks"],
-  [/^\/api\/v1\/tasks\/[^/]+\/(cancel|follow-up)$/, "tasks"],
+  [/^\/api\/v1\/tasks\/[^/]+\/(cancel|follow-up|worktrees)$/, "tasks"],
   [/^\/api\/v1\/projects\/[^/]+\/sessions$/, "sessions"],
   [/^\/api\/v1\/sessions\/[^/]+(\/(prompt|cancel|stop|mode))?$/, "sessions"],
   [/^\/api\/v1\/questions\/[^/]+\/answer$/, "answer"],

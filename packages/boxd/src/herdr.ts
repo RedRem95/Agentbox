@@ -88,6 +88,7 @@ export class Terminals {
           `AGENTBOX_SESSION=${s.id}`,
           "--env",
           `AGENTBOX_SESSION_NAME=${s.name}`,
+          ...Object.entries(s.env ?? {}).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
           "--no-focus",
         ]),
       );

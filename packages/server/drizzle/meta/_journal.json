@@ -50,6 +50,13 @@
       "when": 1796282918568,
       "tag": "0006_helper_spaces",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796283076475,
+      "tag": "0007_tasks",
+      "breakpoints": true
     }
   ]
 }

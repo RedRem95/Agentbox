@@ -350,3 +350,37 @@ export const helperSpaces = sqliteTable(
   },
   (t) => [uniqueIndex("helper_spaces_key").on(t.container, t.projectId, t.task)],
 );
+
+/** Tasks: a prompt for one agent in worktrees of its own (docs/CONCEPTS.md › Tasks). */
+export const tasks = sqliteTable(
+  "tasks",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    agent: text("agent").notNull(),
+    title: text("title").notNull(),
+    prompt: text("prompt").notNull(),
+    state: text("state").notNull().default("queued"),
+    detail: text("detail"),
+    sessionId: text("session_id"),
+    repos: text("repos", { mode: "json" }).$type<string[]>().notNull(),
+    portBase: integer("port_base"),
+    /** JSON: environment of the task's session (task ID, ports, its database). */
+    env: text("env", { mode: "json" }).$type<Record<string, string>>().notNull().default(sql`'{}'`),
+    result: text("result", { mode: "json" }),
+    followUps: integer("follow_ups").notNull().default(0),
+    startedBox: integer("started_box", { mode: "boolean" }).notNull().default(false),
+    worktrees: text("worktrees").notNull().default("none"),
+    runtimeMinutes: integer("runtime_minutes"),
+    createdBy: text("created_by", { mode: "json" }).notNull(),
+    createdAt: text("created_at").notNull().default(now),
+    startedAt: text("started_at"),
+    finishedAt: text("finished_at"),
+    deadline: text("deadline"),
+    /** When the task last went waiting for an answer. */
+    waitingSince: text("waiting_since"),
+  },
+  (t) => [index("tasks_project").on(t.projectId, t.createdAt)],
+);

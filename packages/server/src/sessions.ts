@@ -65,6 +65,8 @@ export class Sessions {
   queuedOf: (id: string) => number = () => 0;
   /** An agent process ended with an error. */
   onError: (s: Session) => void = () => {};
+  /** Any change of a session's state (tasks follow their session). */
+  onState: (s: Session, previous: SessionState) => void = () => {};
 
   constructor(
     private db: Db,
@@ -230,6 +232,7 @@ export class Sessions {
       .run();
     this.changed(id);
     if (state === "error" && r.state !== "error") this.onError(this.get(id));
+    if (state !== r.state) this.onState(this.get(id), r.state as SessionState);
   }
 
   /** Every session of a project that has an agent process: the box went away. */
