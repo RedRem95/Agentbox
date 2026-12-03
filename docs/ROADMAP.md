@@ -22,8 +22,10 @@ tracking issues.
 4.5. **GitHub access and commits** – a GitHub App (or token) for the server and the boxes, tokens
    per project, new projects from GitHub, committer and co-authors. *(done)*
 5. **Agent plugins and marketplaces** – plugin sources, plugins per agent and project, the RustDesk
-   address book. *(in progress)*
+   address book. *(done)*
 6. **Multi-system** – remote runners, snapshots, moving boxes.
+7. **App on the phone** – agentbox as an installable web app (PWA): home screen, its own window,
+   notifications for more events with answers right from them.
 
 ## Planned: multi-system
 
@@ -38,6 +40,23 @@ machine for running boxes and helpers. Details in [ARCHITECTURE.md](ARCHITECTURE
 - The server always keeps a copy of what is small and irreplaceable (sessions, history, logins,
   unpushed work); caches are rebuilt; helper data is up to the plugin.
 - Open: shared helpers across machines; placement rules (KVM, GPU, CPU, memory).
+
+## Planned: app on the phone
+
+agentbox installs as a web app (PWA) on phones and desktops and opens in its own window.
+
+- A web app manifest with icons (maskable, Apple touch icon), the theme colours and shortcuts
+  (Sessions, Tasks).
+- Its own window: back navigation in the UI, safe areas for notches, a page for when the server
+  can't be reached.
+- Notifications (web push, already there for questions) for more events: permission requests,
+  tasks waiting for review, merged PRs, stalled tasks, crashed boxes; each user picks which.
+- Answer from the notification where the platform allows it (Android, desktops); the number of
+  open questions on the app icon.
+- Needs HTTPS (or localhost); the UI says so when it isn't. On iPhones, notifications only arrive
+  when agentbox is on the home screen (iOS 16.4 or later).
+- Web push goes through the browser's push service (Apple, Google, Mozilla) end-to-end encrypted;
+  a setting keeps the text out of notifications for those who want only "Mosaicast needs you".
 
 ## Planned: distribution
 
