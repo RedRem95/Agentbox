@@ -29,6 +29,7 @@ RUN apt-get update \
  && mkdir -p /data && chown bun:bun /data
 WORKDIR /app
 COPY --from=build /out /app
+COPY LICENSE /usr/share/doc/agentbox/LICENSE
 COPY docker/entrypoint.sh /usr/local/bin/agentbox
 ENV AGENTBOX_UI_DIR=/app/ui \
     AGENTBOX_MIGRATIONS_DIR=/app/drizzle \

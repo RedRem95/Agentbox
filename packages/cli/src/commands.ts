@@ -4,9 +4,12 @@ import {
   formatMemoryLabel,
   type Project,
   type Question,
+  REPOSITORY,
   type Session,
   toolchainLabel,
 } from "@agentbox/shared";
+import { codename } from "@agentbox/shared/codename";
+import { LICENSES } from "@agentbox/shared/licenses";
 import { VERSION } from "@agentbox/shared/version";
 import { CliError, Client } from "./client.ts";
 import { type CliConfig, clearConfig, loadConfig, saveConfig } from "./config.ts";
@@ -19,6 +22,7 @@ export const USAGE = `agentbox – command line client for an agentbox server
 Usage:
   agentbox login [--server URL] [--user NAME]   sign in (password from AGENTBOX_PASSWORD or a prompt)
   agentbox logout
+  agentbox about [--licenses]                   version, code name, license; the CLI's open source licenses
   agentbox project ls [--json]                  list projects
   agentbox project show <id> [--json]           one project
   agentbox project export <id>                  the project as YAML (.agentbox.yaml format)
@@ -114,6 +118,24 @@ export async function run(argv: string[], io: Io): Promise<number> {
     case "--version":
       io.out(VERSION);
       return 0;
+    case "about": {
+      const own = LICENSES.packages.filter((p) => p.parts.includes("CLI"));
+      io.out(`agentbox ${VERSION} “${codename(VERSION)}”`);
+      io.out(`${REPOSITORY} · ${LICENSES.license.id} License`);
+      io.out("");
+      io.out("Open source packages in this CLI:");
+      for (const p of own) io.out(`  ${p.name} ${p.version} (${p.license})`);
+      if (rest.includes("--licenses") || sub === "--licenses") {
+        io.out(`\n${LICENSES.license.text}`);
+        for (const p of own) {
+          io.out(`\n---- ${p.name} ${p.version}\n`);
+          io.out(p.text ? (LICENSES.texts[p.text] ?? p.license) : p.license);
+        }
+      } else {
+        io.out("\nagentbox about --licenses prints the license texts.");
+      }
+      return 0;
+    }
     case "login": {
       const loginArgs = [sub, ...rest].filter((a): a is string => a !== undefined);
       const user =

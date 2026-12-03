@@ -45,5 +45,7 @@ Housekeeping:
   (`agentboxd fake-agent`; `AGENTBOX_FAKE_AGENTS=1` in a box). It plans, reads a file, answers,
   asks for permission when a prompt mentions "install" and asks the user when it mentions "ask".
 - Shell scripts (`docker/`, `scripts/`, `.github/scripts/`): `shellcheck -S warning`.
+- Adding or updating a runtime dependency: run `bun scripts/licenses.ts` (Settings › About lists
+  it; CI fails when the list is stale or a license is not on its allowed list).
 - User-facing changes get an entry under "Unreleased" in CHANGELOG.md.
 - The version lives only in the root `package.json`.

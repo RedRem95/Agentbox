@@ -45,6 +45,8 @@ jobs:
         run: bun run typecheck
       - name: Tests
         run: bun test
+      - name: Open source licenses listed and allowed
+        run: bun scripts/licenses.ts --check
       - name: Build web UI and CLI
         run: bun run build
       - name: CLI binary works

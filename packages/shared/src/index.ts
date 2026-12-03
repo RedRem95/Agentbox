@@ -1,3 +1,4 @@
+export * from "./about.ts";
 export * from "./actor.ts";
 export * from "./agent-plugins.ts";
 export * from "./agentbox-file.ts";

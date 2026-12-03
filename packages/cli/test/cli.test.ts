@@ -46,6 +46,17 @@ async function cli(args: string[], env: Record<string, string> = {}) {
 }
 
 describe("cli", () => {
+  test("about: version, code name, license, the CLI's packages", async () => {
+    const short = await cli(["about"]);
+    expect(short.code).toBe(0);
+    expect(short.out).toMatch(/^agentbox \S+ “\w+ \w+”/);
+    expect(short.out).toContain("MIT License");
+    expect(short.out).toMatch(/zod \S+ \(MIT\)/);
+    const full = await cli(["about", "--licenses"]);
+    expect(full.out).toContain("Permission is hereby granted");
+    expect(full.out).toContain("---- yaml");
+  });
+
   test("needs a sign-in", async () => {
     await expect(cli(["project", "ls", "--server", url])).rejects.toThrow(CliError);
   });

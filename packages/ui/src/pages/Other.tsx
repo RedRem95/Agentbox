@@ -18,6 +18,7 @@ import {
   currentTheme,
   type Theme,
 } from "../theme.ts";
+import { AboutSettings } from "./About.tsx";
 import { ApiSettings, PasskeysCard, TokensSettings, WebhooksSettings } from "./Access.tsx";
 import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { RustDeskSettingsCard } from "./Desktop.tsx";
@@ -84,7 +85,8 @@ export type SettingsTab =
   | "runners"
   | "tokens"
   | "webhooks"
-  | "api";
+  | "api"
+  | "about";
 export const SETTINGS_TABS: SettingsTab[] = [
   "general",
   "agents",
@@ -96,6 +98,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
   "tokens",
   "webhooks",
   "api",
+  "about",
 ];
 
 function urlKey(base64: string): Uint8Array<ArrayBuffer> {
@@ -410,6 +413,7 @@ export function SettingsPage() {
             ["tokens", "Tokens"],
             ["webhooks", "Webhooks"],
             ["api", "API & MCP"],
+            ["about", "About"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -436,6 +440,7 @@ export function SettingsPage() {
       {tab === "tokens" && <TokensSettings />}
       {tab === "webhooks" && <WebhooksSettings />}
       {tab === "api" && <ApiSettings />}
+      {tab === "about" && <AboutSettings />}
     </div>
   );
 }

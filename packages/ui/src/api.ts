@@ -1,4 +1,5 @@
 import type {
+  About,
   AgentDefaults,
   AgentInfo,
   Answer,
@@ -127,6 +128,8 @@ export const api = {
     request<{ user: { name: string } }>("POST", "/api/v1/auth/login", { username, password }),
   logout: () => request<void>("POST", "/api/v1/auth/logout"),
   meta: () => request<Meta>("GET", "/api/v1/meta"),
+  about: () => request<About>("GET", "/api/v1/about"),
+  aboutText: (id: string) => request<{ text: string }>("GET", `/api/v1/about/texts/${enc(id)}`),
   projects: () => request<Project[]>("GET", "/api/v1/projects"),
   project: (id: string) => request<Project>("GET", `/api/v1/projects/${enc(id)}`),
   createProject: (p: ProjectCreate) => request<Project>("POST", "/api/v1/projects", p),

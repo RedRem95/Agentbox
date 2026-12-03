@@ -2,11 +2,13 @@
   "name": "@agentbox/shared",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./version": "./src/version.ts",
-    "./codename": "./src/codename.ts"
+    "./codename": "./src/codename.ts",
+    "./licenses": "./src/licenses.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
