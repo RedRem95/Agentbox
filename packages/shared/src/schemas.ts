@@ -290,7 +290,7 @@ export type HostInfo = z.infer<typeof hostInfoSchema>;
 
 export const metaSchema = z.object({
   version: z.string(),
-  /** The release's code name, like "Modest Magnet". */
+  /** The release's code name, like "Midnight Mainframe". */
   codename: z.string(),
   role: z.enum(["server", "ui"]),
   host: hostInfoSchema,

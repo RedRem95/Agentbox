@@ -1,4 +1,4 @@
-// Release code names: an alliterative adjective and object, like "Curious Crate". The letter and
+// Release code names, cyberpunk: an alliterative adjective and object, like "Chrome Cartridge". The letter and
 // the object come from major.minor; each patch release takes another of the letter's adjectives.
 // Pre-releases share the name of their release. Uses node:crypto, so it is not part of the
 // browser bundle: the web UI gets the name from /api/v1/meta.

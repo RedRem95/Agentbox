@@ -154,7 +154,7 @@ The repo layout:
 2. Either push a tag `vX.Y.Z`, or publish a release on GitHub with a new tag `vX.Y.Z`.
    If you write text in the web UI, it stays on top; the workflow adds whatever is missing.
 
-Every release has a code name, an alliterative adjective and object like "Modest Magnet":
+Every release has a cyberpunk code name, an alliterative adjective and object like "Midnight Mainframe":
 major.minor pick the letter and the object, each patch release another adjective of that letter,
 and pre-releases share the name of their release. `bun packages/shared/src/codename.ts 0.5.0`
 shows it in advance; the words are in `packages/shared/src/codenames.json`. A release without a
