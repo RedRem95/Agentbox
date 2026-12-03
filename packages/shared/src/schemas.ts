@@ -221,6 +221,16 @@ export type Draft = z.infer<typeof draftSchema>;
 
 export const draftRequestSchema = z.union([
   z.object({ repoUrl: repoUrlSchema }),
+  /** Several repositories as one project (e.g. picked from GitHub). */
+  z.object({
+    repoUrls: z.array(repoUrlSchema).min(1).max(30),
+    name: z.string().trim().max(80).optional(),
+    /**
+     * Whose `.agentbox.yaml` describes the project: one of the URLs, or null for none (detection
+     * only). Default: the first repository's.
+     */
+    file: repoUrlSchema.nullable().optional(),
+  }),
   z.object({ yaml: z.string().min(1).max(MAX_FILE_CHARS) }),
 ]);
 export type DraftRequest = z.infer<typeof draftRequestSchema>;

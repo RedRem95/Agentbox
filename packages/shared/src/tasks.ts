@@ -125,12 +125,6 @@ export const taskSettingsSchema = z
   .meta({ id: "TaskSettings" });
 export type TaskSettings = z.infer<typeof taskSettingsSchema>;
 
-/** Settings as the API returns them: plus whether a GitHub token is stored (never the token). */
-export const taskSettingsInfoSchema = taskSettingsSchema
-  .extend({ githubTokenSet: z.boolean() })
-  .meta({ id: "TaskSettingsInfo" });
-export type TaskSettingsInfo = z.infer<typeof taskSettingsInfoSchema>;
-
 export const DEFAULT_TASK_SETTINGS: TaskSettings = {
   runtimeMinutes: 120,
   questionMinutes: 60,
@@ -193,8 +187,8 @@ export function commandOf(text: string): string {
 /**
  * The fixed permission profile of tasks: allowed (tests, builds, commits, pushing task/*, opening
  * pull requests), always asking (installing packages, restarting helpers, sudo, network access
- * beyond localhost), never (pushing other branches, force pushes, merging, files outside the task
- * folder).
+ * beyond localhost), never (pushing other branches, force pushes, merging, skipping git hooks,
+ * files outside the task folder).
  */
 export function taskPermission(
   text: string,
@@ -228,6 +222,13 @@ function commandDecision(words: string[], part: string, ctx: TaskContext): TaskD
   if (head === "sudo" || head === "su" || head === "doas") return "ask";
   if (head === "git") {
     if (sub === "push") return pushDecision(rest, ctx);
+    // the commit-msg hook adds the co-authors; skipping hooks is refused
+    if (
+      (sub === "commit" || sub === "merge" || sub === "am") &&
+      rest.some((a) => a === "--no-verify" || a === "-n")
+    ) {
+      return "reject";
+    }
     if (sub === "merge" || sub === "rebase") return "allow";
     if (sub === "branch" && rest.some((a) => a === "-D" || a === "-d")) return "ask";
     if (sub === "reset" && rest.includes("--hard")) return "allow";

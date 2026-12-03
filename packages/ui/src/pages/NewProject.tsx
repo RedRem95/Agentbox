@@ -2,6 +2,7 @@ import {
   applyDecisions,
   DEFAULT_BOX,
   type Draft,
+  type GithubRepo,
   isRepoUrl,
   MANUAL_SOURCE,
   type ProjectCreate,
@@ -12,7 +13,7 @@ import {
   slugify,
   toolchainLabel,
 } from "@agentbox/shared";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
@@ -20,7 +21,7 @@ import { ErrorAlert, Field, Icon, Sheet, Spinner, shortCommit, useToast } from "
 
 const START_LABEL = { root: "/src", both: "/src + each repo", "each-repo": "each repo" } as const;
 
-type Mode = "repo" | "yaml" | "empty";
+type Mode = "github" | "repo" | "yaml" | "empty";
 
 const EMPTY_DRAFT: Draft = {
   project: { name: "", description: "", box: DEFAULT_BOX, repos: [] },
@@ -33,7 +34,10 @@ const EMPTY_DRAFT: Draft = {
 
 export function NewProjectSheet({ onClose }: { onClose: () => void }) {
   const search = useSearch({ from: "/projects/new" });
-  const [mode, setMode] = useState<Mode>("repo");
+  const github = useQuery({ queryKey: ["github"], queryFn: api.github });
+  const hasGithub = Boolean(github.data?.app?.installations.length || github.data?.token);
+  const [mode, setMode] = useState<Mode | null>(null);
+  const shown: Mode = mode ?? (hasGithub && !search.repo ? "github" : "repo");
   const [url, setUrl] = useState(search.repo ?? "");
   const [yaml, setYaml] = useState("");
   const [reading, setReading] = useState(false);
@@ -41,7 +45,12 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const autoRead = useRef(false);
 
-  async function read(req: { repoUrl: string } | { yaml: string }) {
+  async function read(
+    req:
+      | { repoUrl: string }
+      | { yaml: string }
+      | { repoUrls: string[]; name?: string; file?: string | null },
+  ) {
     setReading(true);
     setReadError(null);
     try {
@@ -80,6 +89,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
         <legend className="sr-only">How to start</legend>
         {(
           [
+            ...(hasGithub ? [["github", "From GitHub"] as const] : []),
             ["repo", "From repository"],
             ["yaml", "Import YAML"],
             ["empty", "Empty"],
@@ -89,7 +99,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
             key={m}
             type="button"
             className="tab"
-            aria-pressed={mode === m}
+            aria-pressed={shown === m}
             onClick={() => pickMode(m)}
           >
             {label}
@@ -97,7 +107,9 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
         ))}
       </fieldset>
 
-      {mode === "repo" && (
+      {shown === "github" && <GithubPicker reading={reading} error={readError} onRead={read} />}
+
+      {shown === "repo" && (
         <form
           className="stack"
           style={{ gap: 14 }}
@@ -136,7 +148,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
         </form>
       )}
 
-      {mode === "yaml" && (
+      {shown === "yaml" && (
         <form
           className="stack"
           style={{ gap: 14 }}
@@ -180,6 +192,139 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
         </form>
       )}
     </Sheet>
+  );
+}
+
+/** Projects › + › From GitHub: pick repositories; one .agentbox.yaml (or none) describes them. */
+function GithubPicker({
+  reading,
+  error,
+  onRead,
+}: {
+  reading: boolean;
+  error: unknown;
+  onRead: (req: { repoUrls: string[]; name?: string; file?: string | null }) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<GithubRepo[]>([]);
+  const [file, setFile] = useState<string | null | undefined>(undefined);
+  const [name, setName] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const repos = useQuery({
+    queryKey: ["github-repos", query],
+    queryFn: () => api.githubRepos(query),
+  });
+  const isPicked = (r: GithubRepo) => picked.some((x) => x.url === r.url);
+  const toggle = (r: GithubRepo) =>
+    setPicked(isPicked(r) ? picked.filter((x) => x.url !== r.url) : [...picked, r]);
+  const withFile = picked.filter((r) => r.agentboxFile);
+  // Default: the first picked repository that has a file; "none" stays when chosen.
+  const lead = file === undefined ? (withFile[0]?.url ?? null) : file;
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <input
+        className="input"
+        aria-label="Search repositories"
+        placeholder="Search your repositories"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+      />
+      <ErrorAlert error={repos.error} />
+      {repos.isPending && <Spinner />}
+      <div className="stack" style={{ gap: 0, maxHeight: 360, overflowY: "auto" }}>
+        {[
+          ...picked.filter((p) => !repos.data?.some((r) => r.url === p.url)),
+          ...(repos.data ?? []),
+        ].map((r) => (
+          <label key={r.url} className="repo-pick">
+            <input type="checkbox" checked={isPicked(r)} onChange={() => toggle(r)} />
+            <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+              <span className="mono small wrap-any" style={{ color: "var(--ink)" }}>
+                {r.fullName}
+              </span>
+              {r.description && <span className="small muted">{r.description}</span>}
+            </span>
+            <span className="chips" style={{ justifyContent: "flex-end" }}>
+              {r.agentboxFile && <span className="chip chip-hot">.agentbox.yaml</span>}
+              {r.private && <span className="chip">private</span>}
+            </span>
+          </label>
+        ))}
+        {repos.data?.length === 0 && <p className="muted">Nothing found.</p>}
+      </div>
+      {picked.length > 0 && (
+        <>
+          {withFile.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <span className="label">Project settings from</span>
+              <fieldset className="tabs" style={{ flexWrap: "wrap" }}>
+                <legend className="sr-only">Which .agentbox.yaml</legend>
+                {withFile.map((r) => (
+                  <button
+                    key={r.url}
+                    type="button"
+                    className="tab"
+                    aria-pressed={lead === r.url}
+                    onClick={() => setFile(r.url)}
+                  >
+                    {r.fullName.split("/")[1]}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="tab"
+                  aria-pressed={lead === null}
+                  onClick={() => setFile(null)}
+                >
+                  None
+                </button>
+              </fieldset>
+              <span className="small muted">
+                {lead === null
+                  ? "No .agentbox.yaml: agentbox looks at each repository for its toolchains."
+                  : "This .agentbox.yaml describes the project; the other repositories are added with what agentbox finds in them."}
+              </span>
+            </div>
+          )}
+          <Field label="Name" hint="Optional; otherwise from the repository or its .agentbox.yaml">
+            {(id) => (
+              <input
+                id={id}
+                className="input"
+                value={name}
+                placeholder={picked[0]?.fullName.split("/")[1]}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+        </>
+      )}
+      <ErrorAlert error={error} />
+      <div className="actions">
+        <button
+          type="button"
+          className="btn btn-p"
+          disabled={!picked.length || reading}
+          onClick={() => {
+            const urls = picked.map((r) => r.url);
+            onRead({
+              repoUrls: lead ? [lead, ...urls.filter((u) => u !== lead)] : urls,
+              ...(name.trim() ? { name: name.trim() } : {}),
+              file: lead,
+            });
+          }}
+        >
+          {reading && <Spinner />}{" "}
+          {reading
+            ? "Reading repositories"
+            : `Read ${picked.length || ""} ${picked.length === 1 ? "repository" : "repositories"}`}
+        </button>
+      </div>
+    </div>
   );
 }
 

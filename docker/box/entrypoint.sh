@@ -194,6 +194,12 @@ done < <(spec '.toolchains // [] | .[]')
 as_dev git config --global init.defaultBranch main
 as_dev git config --global pull.ff only
 if as_dev gh auth status >/dev/null 2>&1; then as_dev gh auth setup-git || true; fi
+# agentbox's GitHub access (Settings › Git): short-lived tokens for this project's repositories,
+# asked from the server per repository. Without it the helper answers nothing.
+if ! as_dev git config --global --get-all credential.helper 2>/dev/null | grep -q agentboxd; then
+  as_dev git config --global --add credential.helper '!agentboxd git-credential'
+fi
+as_dev git config --global credential.useHttpPath true
 
 while IFS= read -r r; do
   name=$(jq -r .name <<<"$r"); url=$(jq -r .url <<<"$r"); base=$(jq -r '.baseBranch // "main"' <<<"$r")
@@ -208,7 +214,7 @@ while IFS= read -r r; do
     log "clone $url -> $dir"
     as_dev git clone --quiet --branch "$base" "$url" "$dir" 2>/dev/null \
       || as_dev git clone --quiet "$url" "$dir" \
-      || { warn "cloning $url failed (private repositories need a login: gh auth login, or the box's SSH key)"; continue; }
+      || { warn "cloning $url failed (private repositories need GitHub access in Settings › Git, a gh login or the box's SSH key)"; continue; }
   fi
   setup=$(jq -r '.setup // empty' <<<"$r")
   # The setup command runs until it succeeded once (marker in .git, ignored by git).

@@ -23,10 +23,11 @@ import type { Boxes } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { tasks } from "./db/schema.ts";
 import { badRequest, conflict, notFound } from "./errors.ts";
+import type { GitHub } from "./github.ts";
 import type { Links } from "./link.ts";
 import type { Projects } from "./projects.ts";
 import type { Push } from "./push.ts";
-import { type GithubGet, type PrRef, parsePr, prState, tokenGet } from "./review.ts";
+import { type GithubGet, type PrRef, parsePr, prState } from "./review.ts";
 import type { Questions, Sessions } from "./sessions.ts";
 import type { Spaces } from "./spaces.ts";
 import type { Settings, Vault } from "./vault.ts";
@@ -39,7 +40,6 @@ const PORTS_EACH = 10;
 const START_TIMEOUT_MS = 15 * 60_000;
 /** How often pull requests of tasks in review are looked at. */
 const REVIEW_EVERY_MS = 3 * 60_000;
-const GITHUB_TOKEN: [string, string] = ["settings", "github-token"];
 
 /** Review watching, kept with the task. */
 interface ReviewRow {
@@ -65,6 +65,7 @@ export interface TaskServices {
   webhooks: Webhooks;
   push: Push;
   vault: Vault;
+  github: GitHub;
 }
 
 interface ExecResult {
@@ -81,8 +82,6 @@ interface ExecResult {
 export class Tasks {
   private preparing = new Set<string>();
   private lastReview = 0;
-  /** Tests replace this (GitHub with the token). */
-  githubFetch: typeof fetch = fetch;
   private ticking: Promise<void> | null = null;
 
   /** The demo uses counted IDs, so screenshots stay the same. */
@@ -108,17 +107,6 @@ export class Tasks {
     this.s.settings.set("tasks", next);
     record(this.s.db, actor, "settings.tasks", null, next as unknown as Record<string, unknown>);
     return this.settings();
-  }
-
-  githubTokenSet(): boolean {
-    return this.s.vault.get(...GITHUB_TOKEN) !== null;
-  }
-
-  /** A token that may read pull requests, so the server watches reviews itself. */
-  setGithubToken(value: string | null, actor: Actor): void {
-    if (value === null) this.s.vault.remove(...GITHUB_TOKEN);
-    else this.s.vault.set(...GITHUB_TOKEN, value.trim());
-    record(this.s.db, actor, "settings.github-token", null, { set: value !== null });
   }
 
   // ---- reading
@@ -416,17 +404,23 @@ export class Tasks {
       "#!/bin/sh",
       `# agentbox task ${r.id}: pushes only to ${branch}, never forced or deleting`,
       "z=0000000000000000000000000000000000000000",
-      "while read -r lref lsha rref rsha; do",
+      "input=$(cat)",
+      'printf "%s\\n" "$input" | while read -r lref lsha rref rsha; do',
+      '  [ -n "$rref" ] || continue',
       `  [ "$rref" = "refs/heads/${branch}" ] || { echo "agentbox: this task pushes only to ${branch}" >&2; exit 1; }`,
       `  [ "$lsha" = "$z" ] && { echo "agentbox: tasks don't delete branches" >&2; exit 1; }`,
       `  if [ "$rsha" != "$z" ] && ! git merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null; then`,
       `    echo "agentbox: tasks don't force-push" >&2; exit 1`,
       "  fi",
-      "done",
+      "done || exit 1",
+      "# then agentbox's hook and the repository's own pre-push",
+      'if command -v agentboxd >/dev/null; then printf "%s\\n" "$input" | exec agentboxd git-hook pre-push "$@"; fi',
     ].join("\n");
     const lines = [
       "set -euo pipefail",
       `mkdir -p ${sh(`${folder}/.hooks`)}`,
+      // agentbox's hooks (co-authors, then the repository's own), and the task's pre-push
+      `cp ~/.config/agentbox/hooks/* ${sh(`${folder}/.hooks/`)} 2>/dev/null || true`,
       `cat > ${sh(`${folder}/.hooks/pre-push`)} <<'AGENTBOX_HOOK'\n${hook}\nAGENTBOX_HOOK`,
       `chmod +x ${sh(`${folder}/.hooks/pre-push`)}`,
     ];
@@ -603,6 +597,7 @@ export class Tasks {
     const folder = `/src/.tasks/${r.id}`;
     const branch = `task/${r.id}`;
     const p = this.s.projects.get(project);
+    const emails = this.s.agents.gitOf(project).coAuthors.map((c) => c.email.toLowerCase());
     const lines = p.repos
       .filter((x) => r.repos.includes(x.name))
       .map((repo) => {
@@ -615,6 +610,11 @@ export class Tasks {
           `echo "${n}|head|$(git rev-parse HEAD)"`,
           `echo "${n}|remote|$(git ls-remote origin ${sh(`refs/heads/${branch}`)} 2>/dev/null | cut -f1)"`,
           `echo "${n}|pr|$(gh pr list --head ${sh(branch)} --state all --json url,state --jq '.[0] | "\\(.url) \\(.state)"' 2>/dev/null || echo ERR)"`,
+          ...(emails.length
+            ? [
+                `m=0; for c in $(git rev-list ${sh(`origin/${repo.baseBranch}`)}..HEAD 2>/dev/null); do b=$(git log -1 --format=%B "$c" | tr 'A-Z' 'a-z'); for e in ${emails.map(sh).join(" ")}; do case "$b" in *"<$e>"*) ;; *) m=$((m+1)); break ;; esac; done; done; echo "${n}|nocoauthor|$m"`,
+              ]
+            : []),
         ].join("\n");
       });
     const facts = new Map<string, Record<string, string>>();
@@ -662,6 +662,12 @@ export class Tasks {
         continue;
       }
       checks.push(`${repo}: ${ahead} commits, pushed`);
+      const lacking = Number(f.nocoauthor || 0);
+      if (lacking > 0) {
+        reasons.push(
+          `${repo}: ${lacking} commits miss the co-authors (${emails.join(", ")}); the commit-msg hook adds them, don't commit with --no-verify`,
+        );
+      }
       if (set.verify === "pull_request") {
         const pr = f.pr && f.pr !== "ERR" ? f.pr : "";
         const given = (input.pullRequests ?? []).find((u) => u.includes(`/${repo}/pull/`));
@@ -711,10 +717,11 @@ export class Tasks {
 
   // ---- review
 
-  /** Where to ask GitHub for a project's pull requests: the token, else gh in the running box. */
+  /** Where to ask GitHub for a project's pull requests: the server's access, else gh in the box. */
   private github(project: string): { get: GithubGet; via: "token" | "box" } | null {
-    const token = this.s.vault.get(...GITHUB_TOKEN);
-    if (token) return { get: tokenGet(token, this.githubFetch), via: "token" };
+    if (this.s.github.connected()) {
+      return { get: (host, path) => this.s.github.apiGet(host, path), via: "token" };
+    }
     if (!this.s.links.connected(project)) return null;
     return {
       via: "box",
@@ -751,7 +758,7 @@ export class Tasks {
       this.update(r.id, {
         review: {
           ...review,
-          error: "The box is off and there is no GitHub token in Settings › Tasks",
+          error: "The box is off and agentbox has no GitHub access (Settings › Git)",
         },
       });
       return;

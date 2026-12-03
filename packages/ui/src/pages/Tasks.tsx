@@ -5,7 +5,6 @@ import { useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Sheet, Spinner, Switch, useToast } from "../components.tsx";
 import { agentName } from "./Sessions.tsx";
-import { GithubTokenCard } from "./TaskToken.tsx";
 
 const STATE: Record<TaskState, { label: string; cls: string; dot: string }> = {
   queued: { label: "Queued", cls: "pill-stopped", dot: "" },
@@ -283,7 +282,7 @@ function TaskSheet({ t, onClose }: { t: Task; onClose: () => void }) {
             </span>
             <span className="small muted">
               {t.review.lastCheck
-                ? `Looked ${ago(t.review.lastCheck)} ${t.review.via === "token" ? "with the GitHub token" : "with gh in the box"}`
+                ? `Looked ${ago(t.review.lastCheck)} ${t.review.via === "token" ? "with agentbox's GitHub access" : "with gh in the box"}`
                 : "Not looked yet"}
             </span>
             {t.review.error && (
@@ -391,12 +390,7 @@ export function TaskSettingsTab() {
   const [draft, setDraft] = useState<TaskSettings | null>(null);
   const v = draft ?? s.data;
   if (!v) return s.error ? <ErrorAlert error={s.error} /> : <Spinner />;
-  const set = (patch: Partial<TaskSettings>) => {
-    const { githubTokenSet: _t, ...rest } = { ...v, ...patch } as TaskSettings & {
-      githubTokenSet?: boolean;
-    };
-    setDraft(rest);
-  };
+  const set = (patch: Partial<TaskSettings>) => setDraft({ ...v, ...patch });
   const num = (key: "runtimeMinutes" | "questionMinutes", label: string, hint: string) => (
     <Field label={label} hint={hint}>
       {(id) => (
@@ -479,10 +473,7 @@ export function TaskSettingsTab() {
             disabled={!draft}
             onClick={async () => {
               try {
-                const { githubTokenSet: _t, ...plain } = v as TaskSettings & {
-                  githubTokenSet?: boolean;
-                };
-                qc.setQueryData(["task-settings"], await api.setTaskSettings(plain));
+                qc.setQueryData(["task-settings"], await api.setTaskSettings(v));
                 setDraft(null);
                 toast("Saved");
               } catch (e) {
@@ -494,7 +485,6 @@ export function TaskSettingsTab() {
           </button>
         </div>
       </section>
-      <GithubTokenCard set={Boolean(s.data?.githubTokenSet)} />
       <section className="card">
         <h2 className="h2">Permission profile</h2>
         <span className="small muted">

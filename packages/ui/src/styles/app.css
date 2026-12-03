@@ -1677,3 +1677,28 @@ select.input {
   gap: 12px;
   text-align: left;
 }
+
+/* ---- git */
+.coauthor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.repo-pick {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+  cursor: pointer;
+}
+.repo-pick input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}

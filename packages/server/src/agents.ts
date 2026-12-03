@@ -50,6 +50,12 @@ const slug = (s: string) =>
 export const boxScope = (project: string) => `box:${project}`;
 
 export class Agents {
+  /** Committer, co-authors and GitHub host for a box (set by the app). */
+  gitOf: (project: string) => BoxConfig["git"] = () => ({
+    committer: null,
+    coAuthors: [],
+    github: null,
+  });
   /** The box's app ports (set by the app). */
   appPorts: (project: string) => number[] = () => [];
   /** Called when something changed that running boxes should get at once (null: all). */
@@ -398,6 +404,7 @@ export class Agents {
       })),
       instructions: this.instructions(p),
       files,
+      git: this.gitOf(projectId),
       mcp,
       browser,
       desktop: p.desktop,

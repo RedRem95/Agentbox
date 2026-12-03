@@ -1,6 +1,6 @@
 /**
- * Watching whether a task's pull requests are merged. The same REST call goes either straight to
- * GitHub with a token from Settings › Tasks, or through `gh api` in the box. Review comments are
+ * Watching whether a task's pull requests are merged. The same REST call goes either to GitHub
+ * with agentbox's own access (Settings › Git), or through `gh api` in the box. Review comments are
  * not passed on: the user brings them into the task's chat when they want.
  */
 
@@ -31,23 +31,6 @@ export function parsePr(url: string): PrRef | null {
 
 export const apiBase = (host: string) =>
   host === "github.com" ? "https://api.github.com" : `https://${host}/api/v3`;
-
-/** GitHub with a token: only to GitHub, never anywhere else. */
-export function tokenGet(token: string, fetchFn: typeof fetch = fetch): GithubGet {
-  return async (host, path) => {
-    const res = await fetchFn(`${apiBase(host)}${path}`, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: "application/vnd.github+json",
-        "user-agent": "agentbox",
-        "x-github-api-version": "2022-11-28",
-      },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${path}`);
-    return res.json();
-  };
-}
 
 /** Whether a pull request is open, merged or closed. */
 export async function prState(get: GithubGet, pr: PrRef): Promise<PrState> {

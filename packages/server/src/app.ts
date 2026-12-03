@@ -37,8 +37,10 @@ import { Boxes, type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import { Follows } from "./follow.ts";
+import { GitHub } from "./github.ts";
 import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
+import { Identity } from "./identity.ts";
 import { Leases } from "./leases.ts";
 import { type LinkSocket, Links } from "./link.ts";
 import { type ApiBytes, type ApiCall, handleMcp, type ToolSet } from "./mcp-server.ts";
@@ -48,11 +50,12 @@ import { Ports } from "./ports.ts";
 import { Projects, projectSecretScope } from "./projects.ts";
 import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
-import { draftFromRepo, draftFromYaml } from "./quickstart/draft.ts";
+import { draftFromRepo, draftFromRepos, draftFromYaml } from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
 import { accessRoutes } from "./routes-access.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
+import { gitRoutes } from "./routes-git.ts";
 import { portRoutes } from "./routes-ports.ts";
 import { taskRoutes, taskTools } from "./routes-tasks.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
@@ -116,9 +119,13 @@ function hostInfo() {
 
 export function createApp(opts: AppOptions) {
   const { db, auth } = opts;
-  const git = opts.git ?? {};
+  // Server-side reads of repositories (quickstart, following) use agentbox's GitHub access.
+  let github: GitHub | null = null;
+  const git = { ...opts.git, auth: (url: string) => github?.gitAuth(url) ?? Promise.resolve(null) };
   const settings = new Settings(db);
   const vault = new Vault(db, opts.secretKey ?? randomBytes(32));
+  github = new GitHub(db, vault);
+  const githubService = github;
   const projects = new Projects(db, vault);
   const names = opts.runner?.names ?? new Names(process.env.AGENTBOX_NAME_PREFIX || "agentbox");
   const plugins = new Plugins(
@@ -174,6 +181,8 @@ export function createApp(opts: AppOptions) {
   const links = new Links(db, sessions, questions, agents);
   const push = new Push(db, vault);
   const ports = new Ports(db, projects, boxes, links, settings);
+  const identity = new Identity(db, settings, githubService);
+  agents.gitOf = (id) => identity.boxConfig(id);
   agents.appPorts = (id) => boxes.publishedAppPorts(id);
   const tokens = new Tokens(db);
   const passkeys = new Passkeys(db);
@@ -367,7 +376,7 @@ export function createApp(opts: AppOptions) {
     if (!UNSAFE.has(c.req.method) || c.res.status >= 400) return;
     const m = c.req.path.match(/^\/api\/v1\/projects\/([a-z0-9-]+)(\/|$)/);
     if (m?.[1]) links.pushConfig(m[1]);
-    else if (/^\/api\/v1\/(settings|plugins)\//.test(c.req.path)) links.pushConfig(null);
+    else if (/^\/api\/v1\/(settings|plugins|github)\//.test(c.req.path)) links.pushConfig(null);
   });
 
   const isHttps = (c: { req: { url: string; header(n: string): string | undefined } }) =>
@@ -754,7 +763,9 @@ export function createApp(opts: AppOptions) {
       const draft =
         "repoUrl" in input
           ? await draftFromRepo(input.repoUrl, git, plugins)
-          : draftFromYaml(input.yaml, plugins);
+          : "repoUrls" in input
+            ? await draftFromRepos(input.repoUrls, input.name, input.file, git, plugins)
+            : draftFromYaml(input.yaml, plugins);
       draft.project.id = projects.suggestId(draft.project.name);
       return c.json(draft, 200);
     },
@@ -785,6 +796,7 @@ export function createApp(opts: AppOptions) {
       webhooks,
       push,
       vault,
+      github: githubService,
     },
     { countedIds: Boolean(opts.runner?.demo) },
   );
@@ -991,6 +1003,7 @@ export function createApp(opts: AppOptions) {
 
   accessRoutes(app, { db, auth, tokens, passkeys, webhooks, projects });
   portRoutes(app, { ports, boxes });
+  gitRoutes(app, { github: githubService, identity, projects });
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
@@ -1070,6 +1083,8 @@ export function createApp(opts: AppOptions) {
       ports,
       spaces,
       tasks: taskService,
+      github: githubService,
+      identity,
     },
   });
 }

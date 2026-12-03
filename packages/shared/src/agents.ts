@@ -520,6 +520,12 @@ export interface BoxConfig {
   >;
   browser: boolean;
   desktop: Desktop;
+  /** Who commits and with which co-authors; the GitHub host the credential helper serves. */
+  git: {
+    committer: { name: string; email: string } | null;
+    coAuthors: { name: string; email: string }[];
+    github: { host: string } | null;
+  };
 }
 
 export interface LinkSession {
