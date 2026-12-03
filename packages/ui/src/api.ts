@@ -11,6 +11,10 @@ import type {
   Draft,
   DraftRequest,
   Follow,
+  GithubRepo,
+  GithubStatus,
+  GithubUser,
+  GitIdentity,
   Helper,
   HelperInput,
   HelperPatch,
@@ -24,6 +28,8 @@ import type {
   ProjectAgents,
   ProjectAgentsSet,
   ProjectCreate,
+  ProjectGit,
+  ProjectGitInfo,
   ProjectPatch,
   ProjectPorts,
   ProjectToken,
@@ -39,7 +45,6 @@ import type {
   Task,
   TaskCreate,
   TaskSettings,
-  TaskSettingsInfo,
   Token,
   TokenCreate,
   TokenCreated,
@@ -257,6 +262,25 @@ export const api = {
     request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
   testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),
 
+  // ---- git and GitHub
+  github: () => request<GithubStatus>("GET", "/api/v1/github"),
+  githubManifest: (org: string | null) =>
+    request<{ url: string; manifest: Record<string, unknown> }>(
+      "POST",
+      "/api/v1/github/app/manifest",
+      { org, host: "github.com" },
+    ),
+  removeGithubApp: () => request<void>("DELETE", "/api/v1/github/app"),
+  setGithubToken: (value: string | null) =>
+    request<GithubStatus>("PUT", "/api/v1/github/token", { value, host: "github.com" }),
+  githubRepos: (q: string) => request<GithubRepo[]>("GET", `/api/v1/github/repos?q=${enc(q)}`),
+  githubUsers: (q: string) => request<GithubUser[]>("GET", `/api/v1/github/users?q=${enc(q)}`),
+  gitIdentity: () => request<GitIdentity>("GET", "/api/v1/settings/git"),
+  setGitIdentity: (v: GitIdentity) => request<GitIdentity>("PUT", "/api/v1/settings/git", v),
+  projectGit: (id: string) => request<ProjectGitInfo>("GET", `/api/v1/projects/${enc(id)}/git`),
+  setProjectGit: (id: string, v: ProjectGit) =>
+    request<ProjectGitInfo>("PUT", `/api/v1/projects/${enc(id)}/git`, v),
+
   // ---- tasks
   tasks: (project?: string) =>
     request<Task[]>("GET", `/api/v1/tasks${project ? `?project=${enc(project)}` : ""}`),
@@ -267,11 +291,8 @@ export const api = {
     request<Task>("POST", `/api/v1/tasks/${enc(id)}/follow-up`, { text }),
   removeTaskWorktrees: (id: string) =>
     request<Task>("DELETE", `/api/v1/tasks/${enc(id)}/worktrees`),
-  taskSettings: () => request<TaskSettingsInfo>("GET", "/api/v1/settings/tasks"),
-  setTaskSettings: (s: TaskSettings) =>
-    request<TaskSettingsInfo>("PUT", "/api/v1/settings/tasks", s),
-  setGithubToken: (value: string | null) =>
-    request<TaskSettingsInfo>("PUT", "/api/v1/settings/tasks/github-token", { value }),
+  taskSettings: () => request<TaskSettings>("GET", "/api/v1/settings/tasks"),
+  setTaskSettings: (s: TaskSettings) => request<TaskSettings>("PUT", "/api/v1/settings/tasks", s),
 
   // ---- app ports and previews
   ports: (id: string) => request<ProjectPorts>("GET", `/api/v1/projects/${enc(id)}/ports`),

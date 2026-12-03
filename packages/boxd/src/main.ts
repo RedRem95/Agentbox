@@ -11,6 +11,8 @@ import { attach } from "./herdr.ts";
  *   agentboxd mcp             the `agentbox` MCP server (agents start it)
  *   agentboxd attach <id>     open a session's terminal (the web UI's session terminal)
  *   agentboxd fake-agent      an ACP agent for tests and the demo
+ *   agentboxd git-credential get     git's credential helper: agentbox's GitHub access
+ *   agentboxd git-hook <name> [args] agentbox's git hooks (co-authors), then the repository's
  */
 
 const [cmd = "daemon", ...args] = process.argv.slice(2);
@@ -66,6 +68,16 @@ switch (cmd) {
   case "fake-agent": {
     const { runFakeAgent } = await import("./fake-agent.ts");
     runFakeAgent();
+    break;
+  }
+  case "git-credential": {
+    const { credentialHelper } = await import("./git.ts");
+    await credentialHelper(args[0] ?? "", home);
+    break;
+  }
+  case "git-hook": {
+    const { runHook } = await import("./git.ts");
+    process.exit(await runHook(args[0] ?? "", args.slice(1), home));
     break;
   }
   case "--version":

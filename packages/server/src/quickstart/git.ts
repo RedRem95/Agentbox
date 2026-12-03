@@ -12,6 +12,8 @@ export interface GitOptions {
   /** `url.<to>.insteadOf <from>` rewrites, e.g. for a mirror. */
   insteadOf?: [from: string, to: string][];
   timeoutMs?: number;
+  /** An Authorization header for a repository URL (GitHub App or token), or null. */
+  auth?: (url: string) => Promise<string | null>;
 }
 
 export interface RepoSnapshot extends RepoFiles {
@@ -28,7 +30,7 @@ const MAX_READ_BYTES = 1_000_000;
  * from any git configuration and credentials of the host. Only the files that are asked for are
  * read, and none of them is executed.
  */
-function gitEnv(dir: string, opts: GitOptions): Record<string, string> {
+function gitEnv(dir: string, opts: GitOptions, auth: string | null = null): Record<string, string> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: dir,
@@ -39,11 +41,16 @@ function gitEnv(dir: string, opts: GitOptions): Record<string, string> {
     GIT_ALLOW_PROTOCOL: (opts.allowProtocols ?? ["https", "http", "ssh"]).join(":"),
     GIT_SSH_COMMAND: `ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${dir}/known_hosts`,
   };
-  const rewrites = opts.insteadOf ?? [];
-  env.GIT_CONFIG_COUNT = String(rewrites.length);
-  rewrites.forEach(([from, to], i) => {
-    env[`GIT_CONFIG_KEY_${i}`] = `url.${to}.insteadOf`;
-    env[`GIT_CONFIG_VALUE_${i}`] = from;
+  const pairs: [string, string][] = (opts.insteadOf ?? []).map(([from, to]) => [
+    `url.${to}.insteadOf`,
+    from,
+  ]);
+  // Only in the environment of this one git process, never on disk.
+  if (auth) pairs.push(["http.extraHeader", `Authorization: ${auth}`]);
+  env.GIT_CONFIG_COUNT = String(pairs.length);
+  pairs.forEach(([k, v], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = k;
+    env[`GIT_CONFIG_VALUE_${i}`] = v;
   });
   return env;
 }
@@ -80,7 +87,7 @@ export async function lsRemote(
     const out = await run(
       ["ls-remote", "--", url, `refs/heads/${branch}`],
       dir,
-      gitEnv(dir, opts),
+      gitEnv(dir, opts, (await opts.auth?.(url).catch(() => null)) ?? null),
       opts.timeoutMs ?? 30_000,
     );
     return out.split(/\s/)[0] || null;
@@ -91,7 +98,7 @@ export async function lsRemote(
 
 export async function openRepo(url: string, opts: GitOptions = {}): Promise<RepoSnapshot> {
   const dir = await mkdtemp(join(tmpdir(), "agentbox-repo-"));
-  const env = gitEnv(dir, opts);
+  const env = gitEnv(dir, opts, (await opts.auth?.(url).catch(() => null)) ?? null);
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const work = join(dir, "repo");
 
@@ -139,7 +146,7 @@ export async function openRepo(url: string, opts: GitOptions = {}): Promise<Repo
     throw new HttpError(
       422,
       "repo_unreadable",
-      `Could not read the repository: ${(e as Error).message}. Private repositories are not supported yet.`,
+      `Could not read the repository: ${(e as Error).message}. Private repositories need GitHub access that reaches them (Settings › Git).`,
     );
   }
 }

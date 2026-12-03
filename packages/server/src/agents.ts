@@ -50,6 +50,12 @@ const slug = (s: string) =>
 export const boxScope = (project: string) => `box:${project}`;
 
 export class Agents {
+  /** Committer, co-authors and GitHub host for a box (set by the app). */
+  gitOf: (project: string) => BoxConfig["git"] = () => ({
+    committer: null,
+    coAuthors: [],
+    github: null,
+  });
   /** The box's app ports (set by the app). */
   appPorts: (project: string) => number[] = () => [];
   /** Called when something changed that running boxes should get at once (null: all). */
@@ -311,6 +317,23 @@ export class Agents {
         "`agentbox` MCP tools: `helpers` lists them, `helper_logs` and `helper_restart` where the plugin allows it, `lease` and `release` reserve a shared helper before you change it. The same is available as the `agentbox-box` command.",
       );
     }
+    const git = this.gitOf(p.id);
+    if (git.github || git.committer || git.coAuthors.length) {
+      lines.push("", "## Git", "");
+      if (git.github) {
+        lines.push(
+          `- git and gh are signed in to ${git.github.host} for this project's repositories (agentbox renews the token). Other repositories are not reachable.`,
+        );
+      }
+      if (git.committer) {
+        lines.push(`- You commit as ${git.committer.name} <${git.committer.email}>.`);
+      }
+      if (git.coAuthors.length) {
+        lines.push(
+          `- Every commit gets Co-authored-by trailers for ${git.coAuthors.map((c) => c.name).join(", ")}; a git hook adds them. Don't remove them or commit with --no-verify.`,
+        );
+      }
+    }
     const appPorts = this.appPorts(p.id);
     lines.push("", "## Trying what you build", "");
     if (appPorts.length) {
@@ -398,6 +421,7 @@ export class Agents {
       })),
       instructions: this.instructions(p),
       files,
+      git: this.gitOf(projectId),
       mcp,
       browser,
       desktop: p.desktop,

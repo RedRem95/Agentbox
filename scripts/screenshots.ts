@@ -7,6 +7,7 @@
  *   bun run screenshots                 # all, into docs/screenshots
  *   bun run screenshots --out /tmp/x    # somewhere else (CI uses this as a UI smoke test)
  */
+import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,6 +20,7 @@ import {
   DEMO_REPOS,
   DEMO_SSH_KEY,
   demoAppHtml,
+  demoGithub,
   GITHUB,
   GREENHOUSE,
   JOURFOLD_URL,
@@ -59,6 +61,10 @@ async function main() {
   const previews = join(data, "previews");
   mkdirSync(previews);
   writeFileSync(join(previews, "ports.json"), JSON.stringify(DEMO_PORTS));
+  const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
+    .privateKey.export({ type: "pkcs1", format: "pem" })
+    .toString();
+  writeFileSync(join(previews, "github.json"), JSON.stringify(demoGithub(pem)));
   const port = 18000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const server = Bun.spawn(
@@ -76,6 +82,7 @@ async function main() {
         AGENTBOX_RUNNER: "demo",
         AGENTBOX_PUBLIC_URL: "https://agentbox.example.com",
         AGENTBOX_DEMO_PREVIEWS: previews,
+        AGENTBOX_DEMO_GITHUB: join(previews, "github.json"),
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -194,6 +201,7 @@ async function main() {
     await seedAgents(api);
     await seedTasks(api);
     await seedAccess(api);
+    await seedGit(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -245,6 +253,18 @@ async function main() {
       await page.getByText("Checked:").waitFor();
     });
     await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
+    await shoot("settings-git", {}, open("/settings?tab=git", "Installed on"));
+    await shoot("settings-git", { phone: true }, open("/settings?tab=git", "Installed on"));
+    const fromGithub = async (page: Page) => {
+      await page.goto(`${base}/projects/new`);
+      await page.getByPlaceholder("Search your repositories").waitFor();
+      await page.getByText("mosaicast/mosaicast-core").click();
+      await page.getByText("mosaicast/mosaicast-plugin-weather").click();
+      await page.getByText("travelrepo-org/jourfold").click();
+      await page.getByText("Project settings from").waitFor();
+    };
+    await shoot("projects-new-github", {}, fromGithub);
+    await shoot("projects-new-github", { phone: true }, fromGithub);
     const portPreview = async (page: Page) => {
       await open("/projects/mosaicast", "Mosaicast, preview build")(page);
       await page.getByRole("button", { name: "Preview of port 8100" }).click();
@@ -359,6 +379,19 @@ async function seedSettings(api: Call) {
     { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
   ]);
   await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** GitHub connected through the demo app; commits as its bot, with a co-author. */
+async function seedGit(api: Call) {
+  const m = await api("POST", "/api/v1/github/app/manifest", { org: "mosaicast" });
+  const state = new URL(m.url).searchParams.get("state");
+  await api("GET", `/api/v1/github/app/callback?code=demo&state=${state}`).catch(() => {});
+  await api("PUT", "/api/v1/settings/git", {
+    committer: { mode: "app" },
+    coAuthors: [
+      { name: "Mara Lind", email: "5001+mara-lind@users.noreply.github.com", login: "mara-lind" },
+    ],
+  });
 }
 
 /** Three tasks in Mosaicast: one done, one stalled, one waiting for an answer. */

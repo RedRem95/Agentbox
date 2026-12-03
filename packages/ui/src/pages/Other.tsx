@@ -14,6 +14,7 @@ import {
 import { ApiSettings, PasskeysCard, TokensSettings, WebhooksSettings } from "./Access.tsx";
 import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { RustDeskSettingsCard } from "./Desktop.tsx";
+import { GitSettings } from "./Git.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
 import { AppPortsSettingsCard } from "./Ports.tsx";
 import { TaskSettingsTab } from "./Tasks.tsx";
@@ -69,6 +70,7 @@ export type SettingsTab =
   | "agents"
   | "instructions"
   | "plugins"
+  | "git"
   | "tasks"
   | "tokens"
   | "webhooks"
@@ -78,6 +80,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
   "agents",
   "instructions",
   "plugins",
+  "git",
   "tasks",
   "tokens",
   "webhooks",
@@ -228,6 +231,7 @@ export function SettingsPage() {
             ["agents", "Agents"],
             ["instructions", "Instructions & files"],
             ["plugins", "Plugins"],
+            ["git", "Git"],
             ["tasks", "Tasks"],
             ["tokens", "Tokens"],
             ["webhooks", "Webhooks"],
@@ -252,6 +256,7 @@ export function SettingsPage() {
       {tab === "agents" && <AgentsSettings />}
       {tab === "instructions" && <InstructionsSettingsTab />}
       {tab === "plugins" && <PluginsSettings selected={plugin} />}
+      {tab === "git" && <GitSettings />}
       {tab === "tasks" && <TaskSettingsTab />}
       {tab === "tokens" && <TokensSettings />}
       {tab === "webhooks" && <WebhooksSettings />}

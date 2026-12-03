@@ -18,7 +18,9 @@ tracking issues.
    notifications. *(done)*
 4. **Tasks, tokens, external agents** – tasks, API tokens, passkeys, audit log in the UI, external
    MCP server, webhooks, app ports with previews; the new CLI and release replace the MVP.
-   *(in progress)*
+   *(done)*
+4.5. **GitHub access and commits** – a GitHub App (or token) for the server and the boxes, tokens
+   per project, new projects from GitHub, committer and co-authors. *(in progress)*
 5. **Agent plugins and marketplaces**
 6. **Multi-system** – remote runners, snapshots, moving boxes.
 

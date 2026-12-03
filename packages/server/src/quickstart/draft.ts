@@ -447,6 +447,80 @@ export async function draftFromRepo(
   };
 }
 
+/**
+ * Draft from several repositories (picked from GitHub). One repository's `.agentbox.yaml`
+ * describes the project (`file`, default the first's), or none (`file: null`, detection only);
+ * every other repository is added with what detection finds.
+ */
+export async function draftFromRepos(
+  urls: string[],
+  name: string | undefined,
+  file: string | null | undefined,
+  git: GitOptions,
+  plugins?: Plugins,
+): Promise<Draft> {
+  const [first] = urls;
+  if (!first) throw badRequest("Pick at least one repository");
+  const lead = file === undefined ? first : file;
+  if (lead !== null && !urls.some((u) => repoKey(u) === repoKey(lead))) {
+    throw badRequest("The .agentbox.yaml must come from one of the picked repositories");
+  }
+  const detected = async (url: string, notes: string[]) => {
+    try {
+      const r = await readRepo(url, git);
+      notes.push(...r.warnings, ...r.detection.notes);
+      return {
+        repo: {
+          url,
+          ...defined(ownSettings(r)),
+          baseBranch: r.defaultBranch ?? DEFAULT_BASE_BRANCH,
+        },
+        commit: r.commit,
+        hadFile: Boolean(r.file),
+      };
+    } catch (e) {
+      notes.push(`${repoNameFromUrl(url)} could not be read: ${(e as Error).message}`);
+      return { repo: { url, baseBranch: DEFAULT_BASE_BRANCH }, commit: null, hadFile: false };
+    }
+  };
+  let draft: Draft;
+  if (lead === null) {
+    const notes: string[] = [];
+    const all = await Promise.all(urls.map((u) => detected(u, notes)));
+    const ignored = all.filter((x) => x.hadFile).map((x) => repoNameFromUrl(x.repo.url));
+    if (ignored.length) notes.unshift(`${QUICKSTART_FILE} not used (${ignored.join(", ")}).`);
+    draft = {
+      project: {
+        name: repoNameFromUrl(first),
+        description: "",
+        box: DEFAULT_BOX,
+        repos: all.map((x) => x.repo),
+      },
+      source: {
+        kind: "repo",
+        repo: first,
+        commit: all[0]?.commit ?? "",
+        file: null,
+        readAt: new Date().toISOString(),
+      },
+      origin: "detection",
+      decisions: [],
+      kept: [],
+      notes,
+    };
+  } else {
+    draft = await draftFromRepo(lead, git, plugins);
+    const repos = draft.project.repos ?? [];
+    const have = new Set(repos.map((r) => repoKey(r.url)));
+    const extra = await Promise.all(
+      urls.filter((u) => !have.has(repoKey(u))).map((u) => detected(u, draft.notes)),
+    );
+    draft.project.repos = [...repos, ...extra.map((x) => x.repo)];
+  }
+  if (name?.trim()) draft.project.name = name.trim();
+  return draft;
+}
+
 /** Draft from pasted or uploaded YAML (an export or an `.agentbox.yaml`). */
 export function draftFromYaml(text: string, plugins?: Plugins): Draft {
   let parsed: ReturnType<typeof parseAgentboxFile>;

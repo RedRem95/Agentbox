@@ -22,6 +22,7 @@ const USER_ONLY = [
   /^\/api\/v1\/tokens(\/|$)/,
   /^\/api\/v1\/auth\/passkeys(\/|$)/,
   /^\/api\/v1\/webhooks(\/|$)/,
+  /^\/api\/v1\/github\/(app|token)(\/|$)/,
   /^\/api\/v1\/push(\/|$)/,
   /^\/api\/v1\/projects\/[^/]+\/tokens(\/|$)/,
   // a shell in the box and the desktop can do anything there

@@ -11,6 +11,7 @@ import {
 } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import { AgentProcess } from "./agent.ts";
+import { applyGit, refreshGh } from "./git.ts";
 import { Terminals } from "./herdr.ts";
 import {
   browserArgs,
@@ -76,6 +77,7 @@ export class Daemon {
   private logins: AgentId[] = [];
   private installed: AgentId[] = [];
   private loginTimer: ReturnType<typeof setInterval> | null = null;
+  private ghTimer: ReturnType<typeof setInterval> | null = null;
   private setupRunning: Promise<void> = Promise.resolve();
   private log: (msg: string) => void;
   /** Resolves once connected the first time (tests). */
@@ -94,12 +96,17 @@ export class Daemon {
     this.connect();
     if (!this.opts.dryRun) {
       this.loginTimer = setInterval(() => this.refreshLogins(), 10_000);
+      // gh's token expires after an hour: renew it well before.
+      this.ghTimer = setInterval(() => {
+        if (this.config) void refreshGh(this.opts.paths.home, this.config.git).catch(() => {});
+      }, 20 * 60_000);
     }
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.loginTimer) clearInterval(this.loginTimer);
+    if (this.ghTimer) clearInterval(this.ghTimer);
     for (const a of this.agents.values()) a.close();
     this.agents.clear();
     for (const t of this.tunnels.values()) t.end();
@@ -184,6 +191,8 @@ export class Daemon {
       writeInstructions(paths, config);
       for (const a of config.agents) registerMcp(paths, a.id, config.mcp);
       writeFiles(config, this.log);
+      applyGit(paths.home, config.git, this.log);
+      void refreshGh(paths.home, config.git).catch(() => {});
     } catch (e) {
       this.log(`applying the configuration failed: ${(e as Error).message}`);
     }

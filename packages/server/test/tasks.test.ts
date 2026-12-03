@@ -189,16 +189,16 @@ describe("tasks", () => {
 
     // In review until merged: the server asks GitHub with the token; comments are not passed on.
     const tasks = ctx.app.services.tasks;
-    const saved = await ctx.s.call("PUT", "/api/v1/settings/tasks/github-token", {
-      value: "github_pat_test1234",
-    });
-    expect(saved.data.githubTokenSet).toBe(true);
     let pr: Record<string, unknown> = { state: "open", merged: false };
     const asked: string[] = [];
-    tasks.githubFetch = (async (url: string, init: RequestInit) => {
-      asked.push(`${url} ${(init.headers as Record<string, string>).authorization}`);
-      return Response.json(pr);
-    }) as typeof fetch;
+    const github = ctx.app.services.github;
+    github.fetch = (async (url: string, init?: RequestInit) => {
+      asked.push(`${url} ${(init?.headers as Record<string, string> | undefined)?.authorization}`);
+      return Response.json(url.endsWith("/user") ? { login: "me" } : pr);
+    }) as typeof github.fetch;
+    const saved = await ctx.s.call("PUT", "/api/v1/github/token", { value: "github_pat_test1234" });
+    expect(saved.data.token).toEqual({ login: "me" });
+    asked.length = 0;
     const before = (await events(inReview.session)).length;
     await tasks.watchReviews();
     expect(asked).toEqual([
@@ -220,7 +220,7 @@ describe("tasks", () => {
     await tasks.watchReviews();
     const merged = await get(working.id);
     expect(merged).toMatchObject({ state: "done", worktrees: "removed" });
-    await ctx.s.call("PUT", "/api/v1/settings/tasks/github-token", { value: null });
+    await ctx.s.call("PUT", "/api/v1/github/token", { value: null });
   });
 
   test("cancel; tokens need the tasks right", async () => {
@@ -304,6 +304,8 @@ describe("the task permission profile", () => {
       "Run `gh pr merge 7 --squash`",
       "Edit /src/web/README.md",
       "Run `npm test && git push origin main`",
+      "Run `git commit --no-verify -m wip`",
+      "Run `git commit -n -am wip`",
     ])
       expect([t, d(t)]).toEqual([t, "reject"]);
   });

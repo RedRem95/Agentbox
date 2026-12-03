@@ -65,6 +65,8 @@ export const projects = sqliteTable("projects", {
     .notNull()
     .default(sql`'[]'`),
   desktop: text("desktop", { mode: "json" }),
+  /** JSON: the project's committer and co-authors against the defaults. */
+  git: text("git", { mode: "json" }),
   createdAt: text("created_at").notNull().default(now),
   updatedAt: text("updated_at").notNull().default(now),
 });

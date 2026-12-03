@@ -85,11 +85,14 @@ export const monitorRoute = createRoute({
 export const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
-  validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab; plugin?: string } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { tab?: SettingsTab; plugin?: string; github?: string } => ({
     ...(SETTINGS_TABS.includes(s.tab as SettingsTab) && s.tab !== "general"
       ? { tab: s.tab as SettingsTab }
       : {}),
     ...(str(s.plugin) ? { plugin: str(s.plugin) } : {}),
+    ...(str(s.github) ? { github: str(s.github) } : {}),
   }),
   component: SettingsPage,
 });
