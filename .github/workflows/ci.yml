@@ -20,15 +20,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck -S warning agentbox image/*.sh docker/*.sh docker/box/*.sh scripts/*.sh .github/scripts/*.sh
-      - uses: astral-sh/setup-uv@v7
-      - name: ruff
-        run: uvx ruff check cli
-      - name: Release version check works
-        # same script as the release workflow, against the current version
+        run: shellcheck -S warning docker/*.sh docker/box/*.sh scripts/*.sh .github/scripts/*.sh
+      - name: Release scripts work
+        # same scripts as the release workflow, against the current version
         run: |
-          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' cli/agentbox_cli/__init__.py)
+          version=$(jq -r .version package.json)
           .github/scripts/check-version.sh "v$version"
+          .github/scripts/release-notes.sh "$version" "v$version" "$GITHUB_REPOSITORY" ghcr.io/redrem95/agentbox | grep -q "^## Install"
+      - name: compose.yaml is valid
+        run: DOCKER_GID=999 docker compose -f docker/compose.yaml config -q
 
   typescript:
     name: TypeScript (lint, types, tests, build)
@@ -121,47 +121,3 @@ jobs:
       # A real box with a repository and a Postgres helper, started by the server's runner
       - name: End to end
         run: scripts/box-e2e.sh agentbox-box:ci
-
-  test:
-    name: Tests (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: ${{ matrix.python }}
-      - name: pytest
-        run: |
-          uv venv
-          uv pip install "./cli[test]"
-          uv run --no-project pytest cli/tests -q
-
-  image:
-    name: Build image
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - name: Build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          load: true
-          tags: agentbox:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Smoke test
-        run: |
-          docker run --rm --entrypoint agentbox-cli agentbox:ci --version
-          docker run --rm --entrypoint herdr agentbox:ci --version
-          docker run --rm --entrypoint bash agentbox:ci -c 'yq --version && gh --version && docker compose version && jq --version'
-          docker run --rm --entrypoint emu agentbox:ci --help
-          docker run --rm --entrypoint bash agentbox:ci -c 'command -v agentbox-agent'
-          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
-            | docker run --rm -i --entrypoint agentbox-mcp agentbox:ci | grep -q '"name": *"agentbox"'
-          echo '{"repos":["https://github.com/x/demo.git"]}' \
-            | docker run --rm -i --entrypoint agentbox-skill agentbox:ci /dev/stdin demo | grep -q '^name: agentbox$'

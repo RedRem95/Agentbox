@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Changed – release (milestone 4)
+
+- **Releases ship the new stack:** `ghcr.io/redrem95/agentbox` is now the control plane (server
+  with web UI and runner, `ui`, `cli`), `ghcr.io/redrem95/agentbox-box` the box, both for amd64
+  and arm64. Each release carries `compose.yaml` pinned to its version and the CLI as one file for
+  Linux and macOS (x64, arm64) with checksums.
+- The version lives in the root `package.json`.
+
+### Removed
+
+- **The MVP:** the Python CLI (`cli/`), the `./agentbox` wrapper, the old all-in-one image
+  (`Dockerfile`, `image/`) and its example configs. Existing MVP boxes keep running with their old
+  image; projects are created anew in the web UI (a repository's `.agentbox.yaml` does most of it).
+
 ### Added – agents and sessions (milestone 3)
 
 - **Agents:** Claude Code, Codex, Gemini CLI, Qwen Code, opencode and Cline. Defaults in

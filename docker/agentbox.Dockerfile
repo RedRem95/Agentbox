@@ -6,6 +6,7 @@
 
 FROM oven/bun:1.4.5 AS build
 WORKDIR /src
+# package.json also holds the version (AGENTS.md)
 COPY package.json bun.lock tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/runner/package.json packages/runner/
@@ -15,8 +16,6 @@ COPY packages/ui/package.json packages/ui/
 COPY packages/cli/package.json packages/cli/
 RUN bun install --frozen-lockfile
 COPY packages packages
-# the version lives only here (AGENTS.md)
-COPY cli/agentbox_cli/__init__.py cli/agentbox_cli/__init__.py
 RUN bun run --cwd packages/ui build \
  && bun build --target bun --minify packages/server/src/main.ts --outfile /out/server.js \
  && bun build --target bun --minify packages/cli/src/main.ts --outfile /out/cli.js \

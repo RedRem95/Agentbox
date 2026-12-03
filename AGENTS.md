@@ -33,8 +33,7 @@ Housekeeping:
 - **English everywhere outside the chat:** code, comments, docs, commits, PRs, issues, release
   notes, and everything users or other programs see – web UI text, CLI output and errors, logs,
   API and MCP descriptions, the text agents get. Only the conversation with the maintainer may be
-  in another language. The German CLI output is an MVP leftover; the real implementation does not
-  carry it over.
+  in another language.
 - Control plane (`packages/`: server, web UI, CLI, shared types; TypeScript on Bun): `bun install`,
   then `bun run lint`, `bun run typecheck`, `bun test`, `bun run build`. Screenshots:
   `bun run screenshots` regenerates `docs/screenshots/` from demo data. Box image:
@@ -45,7 +44,6 @@ Housekeeping:
 - Agents in tests, the demo and the e2e run are the fake ACP agent in `packages/boxd`
   (`agentboxd fake-agent`; `AGENTBOX_FAKE_AGENTS=1` in a box). It plans, reads a file, answers,
   asks for permission when a prompt mentions "install" and asks the user when it mentions "ask".
-- MVP (`cli/`, `image/`): `cd cli && uv run --with pytest pytest`. Lint: `ruff check cli` and
-  `shellcheck` on scripts.
+- Shell scripts (`docker/`, `scripts/`, `.github/scripts/`): `shellcheck -S warning`.
 - User-facing changes get an entry under "Unreleased" in CHANGELOG.md.
-- The version lives only in `cli/agentbox_cli/__init__.py`.
+- The version lives only in the root `package.json`.
