@@ -1669,3 +1669,11 @@ select.input {
     width: 112px;
   }
 }
+
+/* ---- tasks */
+.task-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+}

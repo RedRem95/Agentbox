@@ -41,6 +41,7 @@ import { FollowCard, SuggestionsCard } from "./Follow.tsx";
 import { PortsCard, ProjectPortsCard } from "./Ports.tsx";
 import { toolchainsOf } from "./Projects.tsx";
 import { ProjectSessionsCard } from "./Sessions.tsx";
+import { TasksTab } from "./Tasks.tsx";
 
 export type ProjectTab =
   | "overview"
@@ -48,6 +49,7 @@ export type ProjectTab =
   | "helpers"
   | "agents"
   | "instructions"
+  | "tasks"
   | "terminal"
   | "desktop"
   | "general";
@@ -57,6 +59,7 @@ export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [
   { id: "helpers", label: "Helpers" },
   { id: "agents", label: "Agents" },
   { id: "instructions", label: "Instructions & files" },
+  { id: "tasks", label: "Tasks" },
   { id: "terminal", label: "Terminal" },
   { id: "desktop", label: "Desktop" },
   { id: "general", label: "General" },
@@ -145,6 +148,7 @@ export function ProjectPage() {
       {tab === "helpers" && <HelpersTab p={p} box={box.data} />}
       {tab === "agents" && <ProjectAgentsTab p={p} />}
       {tab === "instructions" && <ProjectInstructionsTab p={p} />}
+      {tab === "tasks" && <TasksTab p={p} />}
       {tab === "terminal" && <TerminalTab p={p} box={box.data} />}
       {tab === "desktop" && <DesktopTab p={p} running={box.data?.state === "running"} />}
       {tab === "general" && <General p={p} />}

@@ -6,7 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
-### Added – tokens, external agents and app ports (milestone 4)
+### Added – tasks, tokens, external agents and app ports (milestone 4)
+
+- **Tasks** (Project › Tasks, API, MCP `create_task`, CLI `agentbox task new`): a prompt for one
+  agent, in worktrees of the repositories on `task/<id>` in `/src/.tasks/<id>`, with ten ports of
+  its own and its own database where a helper offers one. The box starts if needed and stops
+  afterwards if the task started it. The agent ends with `task_complete`; agentbox checks the
+  pushed branch and the pull request in the box before the task counts as done. One follow-up
+  after a turn without a result, then the task is stalled and you are notified; questions left
+  open too long and a runtime limit stall it too. Settings › Tasks: runtime limit, waiting time,
+  what counts as done, stopping the box.
+- **Permission profile for tasks:** tests, builds, commits, pushing the task's branch and opening
+  pull requests are allowed; sudo, installing packages, restarting helpers and network beyond
+  localhost ask; pushing other branches, force pushes, merging and files outside the task folder
+  are refused. A pre-push hook in the task's worktrees refuses the same pushes.
+- **Shared helpers with a space per project** (#15): a plugin can say how each project gets its
+  own space on a shared helper (`per_project`) and each task on any helper (`per_task`), with
+  attach and detach commands agentbox runs in the helper's container. The builtin postgres gives
+  each project its own role and database and each task a database; a project can't reach another
+  project's data. The Helpers tab says when a shared helper gives every project full access.
 
 - **API tokens** (Settings › Tokens): what a token may do (read, boxes, tasks, sessions, change
   projects and settings), what it may answer (nothing, offered options, anything) and which projects
@@ -26,6 +44,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   that listens in the box, with a screenshot of `http://localhost:<port>/` taken in the box (desktop
   and phone width). Uses the box's browser, or a short-lived headless Chromium next to the box.
 - `AGENTBOX_PUBLIC_URL`: the address browsers and agents use, for passkeys and the URLs in Settings.
+- **CLI for scripts:** `task ls|new|show|cancel|say` (`--wait` until a task is over), `ports`,
+  `screenshot`, `token ls|new|revoke`, `audit`; `AGENTBOX_TOKEN` takes an API token.
+
+### Changed – milestone 4
+
+- The builtin postgres plugin, used as a shared helper, gives each project its own role and
+  database instead of the superuser. Boxes using a shared postgres show it as pending until they
+  are recreated; data in the old `agentbox` database stays there, reachable only as the superuser.
+- The plugin field `per_task` has a new form (attach, detach, env); the old `{ database: … }` form
+  is accepted and ignored.
 
 ### Changed – release (milestone 4)
 

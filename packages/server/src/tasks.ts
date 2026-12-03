@@ -72,7 +72,18 @@ export class Tasks {
   private lastCleanup = 0;
   private ticking: Promise<void> | null = null;
 
-  constructor(private s: TaskServices) {}
+  /** The demo uses counted IDs, so screenshots stay the same. */
+  private nextId: () => string = newId;
+
+  constructor(
+    private s: TaskServices,
+    opts: { countedIds?: boolean } = {},
+  ) {
+    if (opts.countedIds) {
+      let n = 0;
+      this.nextId = () => `t${(++n).toString(16).padStart(6, "0")}`;
+    }
+  }
 
   // ---- settings
 
@@ -206,7 +217,7 @@ export class Tasks {
     if (!agent) throw badRequest("Turn on an agent for this project first");
     if (!eff[agent]?.enabled) throw badRequest(`${agent} is off in this project`);
     const repos = p.repos.filter((r) => r.inTasks).map((r) => r.name);
-    const id = newId();
+    const id = this.nextId();
     const title = (input.title || input.prompt.split("\n")[0] || "Task").slice(0, 120);
     this.s.db
       .insert(tasks)

@@ -126,6 +126,35 @@ The built-in runner runs in the server process and talks to Docker over its sock
   between the home folder and a volume all boxes share (newer file wins).
 - **What needs a recreate:** API keys and project secrets (environment variables) and the desktop.
 
+## Tasks, tokens and previews (milestone 4)
+
+- **Access:** every request is checked in one place: a user (cookie or CLI sign-in), a box (its box
+  token, only `/api/v1/box/*`), or an API token. A token's rights decide what a method and path
+  need (read for GET; boxes, tasks, sessions or manage for changes; tokens, passkeys and webhooks
+  only for users), its project list which paths and list entries it sees, and its answer right,
+  narrowed per project, what it may answer. Tokens and sign-in sessions are stored as hashes.
+- **External MCP:** `/api/v1/mcp`, Streamable HTTP, stateless. Each tool calls the REST API
+  in-process with the caller's credentials and an internal marker, so both are always the same and
+  the audit log says "via mcp".
+- **Link requests:** besides events and tunnels, the server asks agentboxd things and waits for
+  the answer (`req`/`res`): the ports that listen, a screenshot, a command (tasks: worktrees, git,
+  gh).
+- **Ports and previews:** agentboxd reads `/proc/net/tcp{,6}`, maps sockets to processes and walks
+  up their parents: agent sessions (`AGENTBOX_SESSION_NAME`) and terminals (`AGENTBOX_TERMINAL`,
+  sshd, herdr) are listed, agentbox's own services and agent tools are not. Screenshots are taken
+  over the Chrome DevTools protocol, by agentboxd on the box's localhost: with the Chromium in the
+  tools volume, or with a short-lived `chromedp/headless-shell` container that the runner starts in
+  the box's network namespace (`--network container:<box>`) and removes afterwards.
+- **Tasks:** a state machine in the server (queued → starting → working ⇄ needs you → done, or
+  stalled, cancelled, failed), ticked after every reconcile and every few seconds. It follows the
+  task's session and questions, decides its permission requests, and checks `task_complete` with
+  git and gh in the box.
+- **Helper spaces:** per project on shared helpers and per task, set up and torn down with the
+  plugin's commands run in the helper's container (`docker exec`), recorded so a teardown also
+  works after the plugin or the project changed.
+- **Webhooks** are posted from the server with an HMAC signature and retried; deliveries are kept
+  per webhook.
+
 ## Stack
 
 One language across server, UI, runner and CLI: **TypeScript on Bun**.

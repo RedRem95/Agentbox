@@ -16,6 +16,7 @@ import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { RustDeskSettingsCard } from "./Desktop.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
 import { AppPortsSettingsCard } from "./Ports.tsx";
+import { TaskSettingsTab } from "./Tasks.tsx";
 
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(currentTheme());
@@ -68,6 +69,7 @@ export type SettingsTab =
   | "agents"
   | "instructions"
   | "plugins"
+  | "tasks"
   | "tokens"
   | "webhooks"
   | "api";
@@ -76,6 +78,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
   "agents",
   "instructions",
   "plugins",
+  "tasks",
   "tokens",
   "webhooks",
   "api",
@@ -225,6 +228,7 @@ export function SettingsPage() {
             ["agents", "Agents"],
             ["instructions", "Instructions & files"],
             ["plugins", "Plugins"],
+            ["tasks", "Tasks"],
             ["tokens", "Tokens"],
             ["webhooks", "Webhooks"],
             ["api", "API & MCP"],
@@ -248,6 +252,7 @@ export function SettingsPage() {
       {tab === "agents" && <AgentsSettings />}
       {tab === "instructions" && <InstructionsSettingsTab />}
       {tab === "plugins" && <PluginsSettings selected={plugin} />}
+      {tab === "tasks" && <TaskSettingsTab />}
       {tab === "tokens" && <TokensSettings />}
       {tab === "webhooks" && <WebhooksSettings />}
       {tab === "api" && <ApiSettings />}

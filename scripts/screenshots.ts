@@ -192,6 +192,7 @@ async function main() {
     git.update("RedRem95/Agentbox", { ".agentbox.yaml": AGENTBOX_UPDATE });
     await api("POST", "/api/v1/projects/agentbox/follow/check");
     await seedAgents(api);
+    await seedTasks(api);
     await seedAccess(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
@@ -232,6 +233,18 @@ async function main() {
       await page.getByText("HELPER").first().waitFor();
     };
     await shoot("project-terminal", {}, terminal);
+    await shoot("project-tasks", {}, open("/projects/mosaicast?tab=tasks", "New task"));
+    await shoot(
+      "project-tasks",
+      { phone: true },
+      open("/projects/mosaicast?tab=tasks", "New task"),
+    );
+    await shoot("project-task", {}, async (page: Page) => {
+      await open("/projects/mosaicast?tab=tasks", "New task")(page);
+      await page.getByRole("button", { name: /Check that the README/ }).click();
+      await page.getByText("Checked:").waitFor();
+    });
+    await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
     const portPreview = async (page: Page) => {
       await open("/projects/mosaicast", "Mosaicast, preview build")(page);
       await page.getByRole("button", { name: "Preview of port 8100" }).click();
@@ -346,6 +359,25 @@ async function seedSettings(api: Call) {
     { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
   ]);
   await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** Three tasks in Mosaicast: one done, one stalled, one waiting for an answer. */
+async function seedTasks(api: Call) {
+  for (const prompt of [
+    "Check that the README matches the plugin API and finish.",
+    "Let the weather plugin show wind speed in km/h or mph, with a setting and tests.",
+    "Thumbnails are slow: install the system libraries for sharp and use it for the tile previews.",
+  ]) {
+    await api("POST", "/api/v1/projects/mosaicast/tasks", { prompt, agent: "claude" });
+  }
+  const want = ["done", "stalled", "needs_you"];
+  for (let i = 0; i < 200; i++) {
+    const list = (await api("GET", "/api/v1/tasks?project=mosaicast")) as { state: string }[];
+    const states = list.map((t) => t.state).reverse();
+    if (JSON.stringify(states) === JSON.stringify(want)) return;
+    await Bun.sleep(100);
+  }
+  throw new Error("the demo tasks did not settle");
 }
 
 /** API tokens (one narrowed in Jourfold) and a webhook for task events. */

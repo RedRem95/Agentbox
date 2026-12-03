@@ -771,19 +771,22 @@ export function createApp(opts: AppOptions) {
     hostKvm: () => opts.host?.kvm ?? hasKvm(),
   });
 
-  const taskService = new Tasks({
-    db,
-    projects,
-    boxes,
-    links,
-    sessions,
-    questions,
-    agents,
-    spaces,
-    settings,
-    webhooks,
-    push,
-  });
+  const taskService = new Tasks(
+    {
+      db,
+      projects,
+      boxes,
+      links,
+      sessions,
+      questions,
+      agents,
+      spaces,
+      settings,
+      webhooks,
+      push,
+    },
+    { countedIds: Boolean(opts.runner?.demo) },
+  );
   links.envOf = (s) => taskService.envOf(s);
   links.decide = (s, text, detail) => taskService.decide(s, text, detail);
   sessions.onState = (s, prev) => taskService.onSessionState(s, prev);

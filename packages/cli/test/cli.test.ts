@@ -117,6 +117,43 @@ describe("cli", () => {
     await expect(cli(["project", "ls", "--server", url])).rejects.toThrow("Not signed in");
   });
 
+  test("scripting: tokens, tasks with a token, ports, audit", async () => {
+    await cli(["login", "--server", url, "--user", "admin"], {
+      AGENTBOX_PASSWORD: "correct-horse-battery",
+    });
+    const secret = (
+      await cli([
+        "token",
+        "new",
+        "ci",
+        "--rights",
+        "read,tasks",
+        "--projects",
+        "demo",
+        "--days",
+        "30",
+      ])
+    ).out.trim();
+    expect(secret).toStartWith("abx_");
+    expect((await cli(["token", "ls"])).out).toMatch(/\d+\s+ci\s+read,tasks\s+none\s+demo\s+never/);
+
+    // a script with the token: it may create a task, not change the project
+    const withToken = { AGENTBOX_TOKEN: secret };
+    const created = await cli(["task", "new", "demo", "Look", "around", "--json"], withToken);
+    const t = JSON.parse(created.out) as { id: string; createdBy: { name: string } };
+    expect(t.createdBy.name).toBe("ci");
+    expect((await cli(["task", "ls", "--project", "demo"], withToken)).out).toContain(t.id);
+    expect((await cli(["task", "show", t.id], withToken)).out).toContain(`branch task/${t.id}`);
+    expect((await cli(["task", "cancel", t.id], withToken)).out).toBe(`${t.id} cancelled`);
+    await expect(cli(["token", "ls"], withToken)).rejects.toThrow("signed-in user");
+
+    expect((await cli(["ports", "demo"])).out).toContain("The box is not running.");
+    const audit = await cli(["audit", "--who", "ci"]);
+    expect(audit.out).toMatch(/ci\s+cli\s+task\.create\s+demo|ci\s+api\s+task\.create\s+demo/);
+    expect((await cli(["token", "revoke", "ci"])).out).toBe("ci revoked");
+    await expect(cli(["task", "ls"], withToken)).rejects.toThrow();
+  });
+
   test("wrong password and unknown commands", async () => {
     await expect(
       cli(["login", "--server", url, "--user", "admin"], { AGENTBOX_PASSWORD: "nope" }),

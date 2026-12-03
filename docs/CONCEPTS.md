@@ -141,8 +141,12 @@ A plugin definition describes:
 - **environment variables** set in the box for the agents (e.g. a connection string)
 - an **MCP server**: either a URL the helper serves itself, or a command agentbox runs in the box
 - **packages** to install in the box (e.g. a client tool)
-- **per-task** resources (e.g. one database per task) and whether its data is **synced** when a box
-  moves to another machine
+- **spaces** agentbox sets up on the helper: one **per project** on a shared helper (a role and a
+  database each, so projects can't reach each other's data) and one **per task** (e.g. a database
+  per task). Each has `attach` and `detach` shell commands that agentbox runs in the helper's
+  container, and the environment the box or the task's session gets. A shared helper without a
+  space per project gives every project full access; the Helpers tab says so.
+- whether its data is **synced** when a box moves to another machine
 - whether agents may read its logs and restart it (`agent_control`)
 - the text the agents are told about it
 
@@ -172,7 +176,20 @@ capabilities:
     command: [npx, -y, mongodb-mcp-server@latest]
     env: { MDB_MCP_CONNECTION_STRING: "{env.MONGODB_URI}" }
   box_packages: [mongosh]
-  per_task: { database: "task_{task}" }
+  # Shared: each project gets a user and a database of its own.
+  per_project:
+    secrets: { password: generate }
+    attach: >-
+      mongosh -u agentbox -p '{secret.password}' --quiet --eval '
+      const d = db.getSiblingDB("{project}");
+      const roles = [{ role: "readWrite", db: "{project}" }];
+      d.getUser("{project}") ? d.updateUser("{project}", { pwd: "{project_secret.password}" })
+        : d.createUser({ user: "{project}", pwd: "{project_secret.password}", roles })'
+    detach: >-
+      mongosh -u agentbox -p '{secret.password}' --quiet --eval '
+      const d = db.getSiblingDB("{project}"); d.dropUser("{project}"); d.dropDatabase()'
+    env:
+      MONGODB_URI: "mongodb://{project}:{project_secret.password}@{host}:27017/{project}?authSource={project}"
   sync: true
   agent_control: true
 agent_info: >-
@@ -181,10 +198,10 @@ agent_info: >-
 ```
 
 In the web UI: Settings › Plugins › New plugin › "From image" reads the image's ports and volumes
-and pre-fills the form (or write YAML, or import from a plugin source); then Project › Helpers ›
-Add helper. With the CLI: `agentbox plugin new mongodb --image mongo:8`, then
-`agentbox -p <project> helper add mongo --plugin mongodb`. Builtin plugins can be customised; the
-copy wins over the builtin one.
+and pre-fills the form (or write YAML); then Project › Helpers › Add helper. Through the API:
+`PUT /api/v1/plugins/{name}`, then `POST /api/v1/projects/{id}/helpers`. Builtin plugins can be
+customised; the copy wins over the builtin one. The builtin postgres gives each project on a shared
+instance its own role and database, and each task a database of its own.
 
 ## Agents
 
@@ -283,23 +300,31 @@ with its token name.
 
 ## Tasks
 
-A task is a prompt for one agent in one project, from the UI, the API or MCP.
+A task is a prompt for one agent in one project: from Project › Tasks, the API, the MCP server
+(`create_task`) or the CLI (`agentbox task new`).
 
 - The box is started if needed. The task gets its own session (`task-<id>`) and its own folder
   `/src/.tasks/<id>` with worktrees of all repos marked "in tasks", fresh from `origin/<base
-  branch>`, on a branch `task/<id>`. The user's checkout is never touched.
-- Each task gets its own port range (`AGENTBOX_PORT_BASE`) and, where a helper offers it, its own
-  database.
-- A task ends when the agent calls `task_complete` and agentbox has verified the result itself
-  (e.g. the pull request exists). A turn that ends without a result gets one follow-up; after that
-  the task is **stalled** and the user is notified. Questions wait for a configurable time; there is
-  a hard runtime limit.
+  branch>`, on a branch `task/<id>`. The user's checkouts are never touched.
+- Each task gets ten ports of its own inside the box (`$AGENTBOX_PORT_BASE`) and, where a helper
+  offers it, its own database (`$DATABASE_URL` for postgres).
+- A task ends when the agent calls `task_complete` and agentbox has checked the result in the box:
+  the branch is pushed with its last commit and a pull request is open (Settings › Tasks can ask
+  for less: a pushed branch, or nothing). An agent that says nothing had to change is believed only
+  if nothing changed. What is missing goes back to the agent.
+- A turn that ends without a result gets one follow-up; after that the task is **stalled** and you
+  are notified. A question left open longer than the waiting time (Settings › Tasks) and the hard
+  runtime limit stall it too. A message to the task's agent gets a stalled task going again.
+- Tasks run with a fixed permission profile that agentbox applies to the agent's permission
+  requests: allowed (tests, builds, commits, pushing `task/<id>`, opening pull requests), always
+  asking (sudo, installing packages, restarting helpers, network beyond localhost), never (pushing
+  other branches, force pushes, merging, files outside the task folder). A `pre-push` hook in the
+  task's worktrees refuses the same pushes in git.
+- States: queued, starting, working, needs you, stalled, done, cancelled, failed. Worktrees, the
+  branch in the box and the task's database are kept until its pull requests are merged or closed,
+  or until you remove them.
 - The box is stopped afterwards only if the task started it and nobody else was active in it.
-- Tasks run with a fixed permission profile: allowed (tests, builds, commits, pushing `task/*`,
-  opening PRs), always asking (restarting helpers, installing packages, unusual network access),
-  never (pushing the base branch, force push, files outside the task folder, merging).
-- States: working, needs you, stalled, done, cancelled. Worktrees are kept until the PR is merged.
-- Alternative per project: tasks in a throwaway box instead of a worktree.
+- Later, per project: tasks in a throwaway box instead of a worktree.
 
 ## External agents and tokens
 

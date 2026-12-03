@@ -36,6 +36,9 @@ import type {
   Session,
   SessionEvent,
   Suggestions,
+  Task,
+  TaskCreate,
+  TaskSettings,
   Token,
   TokenCreate,
   TokenCreated,
@@ -252,6 +255,19 @@ export const api = {
   unsubscribe: (endpoint: string) =>
     request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
   testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),
+
+  // ---- tasks
+  tasks: (project?: string) =>
+    request<Task[]>("GET", `/api/v1/tasks${project ? `?project=${enc(project)}` : ""}`),
+  createTask: (project: string, t: TaskCreate) =>
+    request<Task>("POST", `/api/v1/projects/${enc(project)}/tasks`, t),
+  cancelTask: (id: string) => request<Task>("POST", `/api/v1/tasks/${enc(id)}/cancel`),
+  followUpTask: (id: string, text: string) =>
+    request<Task>("POST", `/api/v1/tasks/${enc(id)}/follow-up`, { text }),
+  removeTaskWorktrees: (id: string) =>
+    request<Task>("DELETE", `/api/v1/tasks/${enc(id)}/worktrees`),
+  taskSettings: () => request<TaskSettings>("GET", "/api/v1/settings/tasks"),
+  setTaskSettings: (s: TaskSettings) => request<TaskSettings>("PUT", "/api/v1/settings/tasks", s),
 
   // ---- app ports and previews
   ports: (id: string) => request<ProjectPorts>("GET", `/api/v1/projects/${enc(id)}/ports`),
