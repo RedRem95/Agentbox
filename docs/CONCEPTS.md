@@ -231,13 +231,21 @@ box image stays small and a rebuild doesn't download it again. For a shared or w
 
 ### Agent plugins
 
-Plugins for the agents themselves (Claude Code plugins, Codex plugins, opencode/Cline npm or Git
-plugins, Gemini and Qwen extensions) are listed per agent – as defaults in Settings, added or
-turned off per project. agentbox installs, updates and removes them when a box starts and only
-touches what it installed itself. Plugins come only from **plugin sources** (marketplaces) that are
-explicitly allowed; versions can be pinned. A Claude-marketplace plugin can be added for Codex and
-Qwen in one step where they can read it. Install status (installed, after recreate, failed) is
-shown per plugin.
+Plugins for the agents themselves come only from **plugin sources** allowed in Settings › Agents:
+
+- **Claude Code marketplaces** (owner/repo, a git URL or a `marketplace.json` URL): Claude Code
+  installs from them, and Qwen Code too. agentbox reads the marketplace and offers its plugins.
+- **Codex marketplaces** for Codex.
+- **Git**: extensions under a URL prefix (Gemini and Qwen extensions, Cline plugins).
+- **npm**: a package or a pattern (`@acme/*`, `opencode-*`, `*` for any), for opencode and Cline.
+
+Plugins are listed per agent: defaults in Settings › Agents, and per project added or turned off
+in its Agents tab. Several agents can get the same marketplace plugin in one step. A source can be
+pinned to a ref, a plugin to a version. agentboxd installs them with each agent's own commands when
+the box starts and whenever the list changes, updates unpinned ones once per start, removes the
+ones that left the list, and only touches what it installed itself (opencode's plugins are entries
+in its config file). The project shows per plugin whether it is installed, waiting for its agent
+to be installed, or failed, with the error.
 
 ### Desktop
 
@@ -254,6 +262,16 @@ RustDesk is set up once for all boxes in Settings › General:
   gets a host port from `AGENTBOX_RUSTDESK_PORTS`.
 - **Password:** one generated per box, or one for all boxes. It is a permanent password: a client
   that knows it connects without anyone confirming in the box.
+- **Address book:** with an API server (lejianwen/rustdesk-api, RustDesk Server Pro, or another
+  server that speaks RustDesk's client API) agentbox keeps an entry per box with RustDesk in the
+  address book: in the personal address book of one or several accounts, or in a shared one. The
+  entry's name comes from a template (`{name}`, `{project}`, `{server}`, `{id}`), its tags are set
+  in Settings, the password can go in, and LAN entries are `host:port` with the host clients reach.
+  A project can stay out. agentbox signs in like the RustDesk app and only changes the entries it
+  made; when the servers move or a project is renamed, the entries follow.
+
+agentbox doesn't set up hbbs, hbbr or the API server: it works with whatever runs, wherever it runs
+(the same machine or others, e.g. over Tailscale), or with none of them for LAN only.
 
 ### Trying what agents build (app ports)
 

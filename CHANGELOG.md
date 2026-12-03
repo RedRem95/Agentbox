@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – agent plugins and the RustDesk address book (milestone 5)
+
+- **Agent plugins** from allowed sources (Settings › Agents): Claude Code and Codex marketplaces,
+  git URL prefixes for Gemini and Qwen extensions and Cline plugins, npm patterns for opencode and
+  Cline. Defaults for every project; a project adds its own or turns defaults off (Agents tab).
+  agentbox installs, updates and removes them in the boxes with each agent's own commands, touches
+  only what it installed, and shows per plugin whether it is installed, waiting or failed.
+  Marketplaces are read for their plugins; refs and versions can be pinned.
+- **RustDesk address book:** with an API server (lejianwen/rustdesk-api, Server Pro, or another
+  with RustDesk's client API) agentbox keeps an entry per box in the personal address book of one
+  or several accounts or in a shared one: name from a template, tags, the password if wanted,
+  `host:port` for LAN only. Projects can stay out; only agentbox's own entries are changed.
+- Dependencies: @simplewebauthn 14, xterm 6.
+
 ### Added – GitHub access and commits (milestone 4.5)
 
 - **GitHub App** created from Settings › Git (GitHub's manifest flow, no public address needed)

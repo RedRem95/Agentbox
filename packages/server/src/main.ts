@@ -164,6 +164,7 @@ async function server(args: string[]) {
   if (process.env.AGENTBOX_RUNNER === "demo") {
     demoDaemons(app, s.port ?? port);
     demoGithub(app);
+    demoRustdeskApi(app);
   }
   if (code) {
     console.log(
@@ -265,6 +266,26 @@ else {
   process.exit(role === "--help" || role === "-h" ? 0 : 2);
 }
 
+/** The demo's RustDesk API server: one account with a personal address book, in memory. */
+function demoRustdeskApi(app: ReturnType<typeof createApp>) {
+  const peers: { id: string; alias: string; tags: string[] }[] = [
+    { id: "811 902 377", alias: "Living room PC", tags: [] },
+  ];
+  app.services.rustdeskAb.fetch = async (url, init) => {
+    const u = new URL(url);
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    if (u.pathname === "/api/login") return Response.json({ access_token: "demo" });
+    if (u.pathname === "/api/ab/personal") return Response.json({ guid: "1-1-0", name: "Mine" });
+    if (u.pathname === "/api/ab/peers") return Response.json({ total: peers.length, data: peers });
+    if (u.pathname.startsWith("/api/ab/peer/add/")) peers.push(body);
+    if (u.pathname.startsWith("/api/ab/peer/update/")) {
+      const p = peers.find((x) => x.id === body.id);
+      if (p) Object.assign(p, body);
+    }
+    return Response.json("");
+  };
+}
+
 /**
  * The demo's GitHub: AGENTBOX_DEMO_GITHUB is a JSON file of answers by path (without the query);
  * GraphQL answers which of the listed repositories have an .agentbox.yaml (`agentboxFiles`).
@@ -302,7 +323,10 @@ function demoPreviews(project: string) {
   const dir = process.env.AGENTBOX_DEMO_PREVIEWS;
   const read = (f: string) => (dir && existsSync(join(dir, f)) ? readFileSync(join(dir, f)) : null);
   const all = JSON.parse(read("ports.json")?.toString() ?? "{}") as Record<string, never[]>;
+  // a made-up RustDesk ID, the same on every run
+  const n = [...project].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 900_000_000, 7);
   return {
+    rustdeskId: String(100_000_000 + n),
     ports: all[project] ?? [],
     screenshot: (p: number, mobile: boolean) =>
       read(`${project}-${p}-${mobile ? "phone" : "desktop"}.png`),

@@ -160,6 +160,8 @@ export class Links {
     };
   }
 
+  /** A box told its RustDesk ID (for the address book). */
+  onRustdeskId: (project: string, id: string) => void = () => {};
   /** A box reported how installing its agent plugins went. */
   onPlugins: (project: string, status: import("@agentbox/shared").PluginStatus[]) => void =
     () => {};
@@ -333,6 +335,7 @@ export class Links {
       case "hello":
         l.version = msg.version;
         l.rustdeskId = msg.rustdeskId;
+        if (msg.rustdeskId) this.onRustdeskId(project, msg.rustdeskId);
         l.desktop = msg.desktop;
         l.logins = msg.logins;
         l.installed = msg.installed;

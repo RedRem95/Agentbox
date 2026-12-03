@@ -20,8 +20,9 @@ tracking issues.
    MCP server, webhooks, app ports with previews; the new CLI and release replace the MVP.
    *(done)*
 4.5. **GitHub access and commits** – a GitHub App (or token) for the server and the boxes, tokens
-   per project, new projects from GitHub, committer and co-authors. *(in progress)*
-5. **Agent plugins and marketplaces**
+   per project, new projects from GitHub, committer and co-authors. *(done)*
+5. **Agent plugins and marketplaces** – plugin sources, plugins per agent and project, the RustDesk
+   address book. *(in progress)*
 6. **Multi-system** – remote runners, snapshots, moving boxes.
 
 ## Planned: multi-system

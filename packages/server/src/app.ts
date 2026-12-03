@@ -19,6 +19,7 @@ import {
   projectToFile,
   repoInputSchema,
   repoPatchSchema,
+  rustdeskAlias,
   rustdeskDirect,
   setupSchema,
   stringifyAgentboxFile,
@@ -59,7 +60,9 @@ import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { gitRoutes } from "./routes-git.ts";
 import { portRoutes } from "./routes-ports.ts";
+import { rustdeskAbRoutes } from "./routes-rustdesk-ab.ts";
 import { taskRoutes, taskTools } from "./routes-tasks.ts";
+import { type AbEntry, RustDeskAddressBookSync } from "./rustdesk-ab.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
 import { Spaces } from "./spaces.ts";
 import { Tasks } from "./tasks.ts";
@@ -188,6 +191,47 @@ export function createApp(opts: AppOptions) {
   const agentPlugins = new AgentPlugins(db, settings, git);
   agents.pluginsOf = (id, enabled) => agentPlugins.boxPlugins(id, enabled);
   links.onPlugins = (project, status) => agentPlugins.report(project, status);
+  // The RustDesk address book: an entry per box with RustDesk, in the accounts' books.
+  const rustdeskIds = () => settings.get<Record<string, string>>("rustdeskIds") ?? {};
+  links.onRustdeskId = (project, id) => {
+    const ids = rustdeskIds();
+    if (ids[project] === id) return;
+    settings.set("rustdeskIds", { ...ids, [project]: id });
+    rustdeskAb.schedule();
+  };
+  const rustdeskAb = new RustDeskAddressBookSync(
+    db,
+    settings,
+    vault,
+    () => agents.rustdesk().apiServer,
+    (c) => {
+      const rd = agents.rustdesk();
+      const off = new Set(rustdeskAb.off());
+      const ids = rustdeskIds();
+      const server = opts.runner?.hostName ?? hostInfo().name;
+      const out: AbEntry[] = [];
+      for (const p of projects.list()) {
+        if (!p.desktop.enabled || !p.desktop.rustdesk || off.has(p.id)) continue;
+        let id: string | null = null;
+        if (rd.mode === "lan") {
+          const port = boxes.rustdeskPort(p.id);
+          if (port) id = `${c.lanHost || server}:${port}`;
+        } else {
+          id = ids[p.id] ?? null;
+        }
+        if (!id) continue;
+        out.push({
+          id,
+          alias: rustdeskAlias(c.alias, { project: p.id, name: p.name, id, server }),
+          tags: c.tags,
+          password: c.password ? agents.rustdeskPassword(p.id) : null,
+        });
+      }
+      return out;
+    },
+  );
+  const abTimer = setInterval(() => void rustdeskAb.sync(), 10 * 60_000);
+  abTimer.unref?.();
   agents.appPorts = (id) => boxes.publishedAppPorts(id);
   const tokens = new Tokens(db);
   const passkeys = new Passkeys(db);
@@ -381,6 +425,7 @@ export function createApp(opts: AppOptions) {
     await next();
     if (!UNSAFE.has(c.req.method) || c.res.status >= 400) return;
     const m = c.req.path.match(/^\/api\/v1\/projects\/([a-z0-9-]+)(\/|$)/);
+    rustdeskAb.schedule();
     if (m?.[1]) links.pushConfig(m[1]);
     else if (/^\/api\/v1\/(settings|plugins|github)\//.test(c.req.path)) links.pushConfig(null);
   });
@@ -1011,6 +1056,7 @@ export function createApp(opts: AppOptions) {
   portRoutes(app, { ports, boxes });
   gitRoutes(app, { github: githubService, identity, projects });
   agentPluginRoutes(app, agentPlugins);
+  rustdeskAbRoutes(app, { ab: rustdeskAb, projects });
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
@@ -1093,6 +1139,7 @@ export function createApp(opts: AppOptions) {
       github: githubService,
       identity,
       agentPlugins,
+      rustdeskAb,
     },
   });
 }

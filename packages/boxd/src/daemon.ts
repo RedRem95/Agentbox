@@ -53,6 +53,8 @@ export interface DaemonOptions {
   demo?: {
     ports: Omit<ListeningPort, "label">[];
     screenshot: (port: number, mobile: boolean) => Uint8Array | null;
+    /** The box's RustDesk ID in the demo. */
+    rustdeskId?: string;
   };
   log?: (msg: string) => void;
 }
@@ -169,7 +171,7 @@ export class Daemon {
       version: VERSION,
       logins: this.logins,
       installed: this.installed,
-      rustdeskId: desktop ? await rustdeskId() : null,
+      rustdeskId: this.opts.demo?.rustdeskId ?? (desktop ? await rustdeskId() : null),
       desktop,
     });
   }

@@ -12,7 +12,7 @@ import { type AgentId, agentIdSchema } from "./agents.ts";
  * - marketplace: a Claude Code style marketplace (`.claude-plugin/marketplace.json`)
  * - codex-marketplace: a Codex marketplace
  * - git: extensions or plugins from git repositories under a URL prefix
- * - npm: npm packages matching a name or a scope (`@acme/*`, `*` for any)
+ * - npm: npm packages matching a name or a pattern (`@acme/*`, `opencode-*`, `*` for any)
  */
 export const PLUGIN_SOURCE_KINDS = ["marketplace", "codex-marketplace", "git", "npm"] as const;
 export const agentPluginSourceKindSchema = z.enum(PLUGIN_SOURCE_KINDS);
@@ -211,10 +211,13 @@ export function pluginCommands(p: BoxPlugin): {
 /** Whether a source's plugin name is allowed by the source (npm patterns, git URL prefixes). */
 export function sourceAllows(source: AgentPluginSource, plugin: string): boolean {
   if (source.kind === "npm") {
-    const name = plugin.replace(/@[^@/]+$/, "");
-    if (source.url === "*") return true;
-    if (source.url.endsWith("/*")) return name.startsWith(source.url.slice(0, -1));
-    return name === source.url;
+    // patterns: a package, `@acme/*`, `opencode-*`, `*`; `*` never crosses a scope's slash
+    const name = plugin.replace(/(.)@[^@/]+$/, "$1");
+    const re = source.url
+      .split("*")
+      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+      .join("[^/]*");
+    return new RegExp(`^${re}$`).test(name) || (source.url === "*" && /^@[^/]+\/[^/]+$/.test(name));
   }
   if (source.kind === "git") return plugin.startsWith(source.url);
   return /^[A-Za-z0-9._-]+$/.test(plugin);
