@@ -161,7 +161,10 @@ async function server(args: string[]) {
     idleTimeout: 120,
   });
   console.log(`agentbox ${VERSION} server on http://${s.hostname}:${s.port}`);
-  if (process.env.AGENTBOX_RUNNER === "demo") demoDaemons(app, s.port ?? port);
+  if (process.env.AGENTBOX_RUNNER === "demo") {
+    demoDaemons(app, s.port ?? port);
+    demoGithub(app);
+  }
   if (code) {
     console.log(
       `agentbox: no admin yet. Open the web UI and use this setup code: ${code}\n` +
@@ -260,6 +263,35 @@ else if (role === "--version" || role === "version") console.log(VERSION);
 else {
   console.log(USAGE);
   process.exit(role === "--help" || role === "-h" ? 0 : 2);
+}
+
+/**
+ * The demo's GitHub: AGENTBOX_DEMO_GITHUB is a JSON file of answers by path (without the query);
+ * GraphQL answers which of the listed repositories have an .agentbox.yaml (`agentboxFiles`).
+ */
+function demoGithub(app: ReturnType<typeof createApp>) {
+  const file = process.env.AGENTBOX_DEMO_GITHUB;
+  if (!file || !existsSync(file)) return;
+  const data = JSON.parse(readFileSync(file, "utf8")) as {
+    routes: Record<string, unknown>;
+    agentboxFiles: string[];
+  };
+  app.services.github.fetch = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/graphql")) {
+      const q = JSON.parse(String(init?.body ?? "{}")).query as string;
+      const answer: Record<string, unknown> = {};
+      for (const m of q.matchAll(/(r\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\)/g)) {
+        const has = data.agentboxFiles.includes(`${m[2]}/${m[3]}`);
+        answer[m[1] as string] = { object: has ? { id: "x" } : null };
+      }
+      return Response.json({ data: answer });
+    }
+    const body = data.routes[u.pathname];
+    return body === undefined
+      ? Response.json({ message: "Not Found" }, { status: 404 })
+      : Response.json(body);
+  };
 }
 
 /**

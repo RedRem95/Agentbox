@@ -35,6 +35,10 @@ TOKEN=$(curl -fsS -X POST "$B/api/v1/auth/login" -H 'content-type: application/j
   -d '{"username":"admin","password":"e2e-password-123","client":"cli"}' | jq -r .token)
 api() { curl -fsS -X "$1" "$B$2" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' ${3:+-d "$3"}; }
 
+# commits in the boxes: a committer and a co-author, added by the commit-msg hook
+api PUT /api/v1/settings/git '{"committer":{"mode":"custom","name":"E2E Agent","email":"agent@example.com"},
+  "coAuthors":[{"name":"Rita Schmidt","email":"1234+rita@users.noreply.github.com","login":"rita"}]}' >/dev/null
+
 api POST /api/v1/projects '{"name":"E2E","box":{"cpus":2,"memoryGb":2},
   "repos":[{"url":"https://github.com/sindresorhus/is-plain-obj.git","setup":"npm install --silent"}],
   "helpers":[{"name":"db","plugin":"postgres","memoryGb":0.5,"shared":true}]}' >/dev/null
@@ -118,6 +122,25 @@ if docker exec -u dev abe2e-e2e herdr tab list | grep -q '"label":"e2e"'; then
   exit 1
 fi
 echo "agent checks passed"
+
+# ---- git: committer, co-author trailer from the hook, the credential helper without GitHub
+for _ in $(seq 1 30); do
+  docker exec -u dev abe2e-e2e test -f /home/dev/.config/agentbox/git.json && break
+  sleep 1
+done
+docker exec -u dev abe2e-e2e bash -lc '
+  set -ex
+  cd /tmp && rm -rf e2e-commit && git init -q e2e-commit && cd e2e-commit
+  git commit -q --allow-empty -m "An empty commit"
+  git log -1 --format=%an | grep -qx "E2E Agent"
+  git log -1 --format=%B | grep -qx "Co-authored-by: Rita Schmidt <1234+rita@users.noreply.github.com>"
+  test -z "$(printf "protocol=https
+host=github.com
+path=x/y.git
+
+" | agentboxd git-credential get)"
+'
+echo "git checks passed"
 
 # ---- app ports: an app started from a terminal is published, listed and shown in a screenshot
 docker exec -d -u dev -e AGENTBOX_TERMINAL=web -w /src abe2e-e2e node -e \

@@ -155,6 +155,23 @@ The built-in runner runs in the server process and talks to Docker over its sock
 - **Webhooks** are posted from the server with an HMAC signature and retried; deliveries are kept
   per webhook.
 
+## GitHub access (milestone 4.5)
+
+- **GitHub App:** created with the manifest flow (`/api/v1/github/app/manifest`, GitHub redirects
+  the browser to `/api/v1/github/app/callback`, the code is exchanged for the app's id and private
+  key, stored encrypted). The server signs a JWT with the key (RS256) and mints installation
+  tokens: for its own reads, and per project limited to the project's repositories of one owner
+  and to contents, pull requests and checks. Tokens are cached until five minutes before they
+  expire. A personal access token is the fallback.
+- **Boxes:** git's credential helper (`agentboxd git-credential`, configured by the entrypoint
+  before the first clone) asks `GET /api/v1/box/git/credential` with the repository's path; the
+  server answers only for the project's own repositories. agentboxd keeps gh's `hosts.yml`
+  renewed unless the user signed in with gh themselves.
+- **Commit identity:** part of the box's configuration (pushed live). agentboxd sets the committer
+  and a global `core.hooksPath` whose hooks run `agentboxd git-hook <name>`: `commit-msg` adds the
+  co-authors' trailers with `git interpret-trailers`, then every hook runs the repository's own.
+  Task worktrees get the same hooks plus the task's `pre-push`.
+
 ## Stack
 
 One language across server, UI, runner and CLI: **TypeScript on Bun**.

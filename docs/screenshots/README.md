@@ -38,7 +38,8 @@ the server process with the fake ACP agent, so sessions, questions and chats are
 script sends a few prompts (`seedAgents`). Jourfold's `jourfold` session has finished one turn.
 Their port lists and previews come from `DEMO_PORTS` and `demoAppHtml` in `demo.ts`
 (rendered to PNGs by the script, `AGENTBOX_DEMO_PREVIEWS`). API tokens and a webhook are seeded
-by `seedAccess`.
+by `seedAccess`. A made-up GitHub (`demoGithub`, `AGENTBOX_DEMO_GITHUB`) has the app on two organisations,
+repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`).
 
 ## When to update
 

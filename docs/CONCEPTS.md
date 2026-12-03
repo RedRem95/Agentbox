@@ -17,8 +17,8 @@ Four areas, on desktop as a sidebar and on phones as a bottom tab bar:
 - **Monitor:** host (CPU, memory, disk, checks), containers (status, limits, restarts, leases, logs),
   agent processes (working, idle, needs you, stalled, error) and the audit log.
 - **Settings:** General (sign-in with passkeys, notifications, appearance, SSH keys, app ports,
-  RustDesk), Agents and Instructions & files (the defaults every project inherits), Plugins, Tasks,
-  Tokens, Webhooks, and API & MCP.
+  RustDesk), Agents and Instructions & files (the defaults every project inherits), Plugins, Git
+  (GitHub App or token, committer and co-authors), Tasks, Tokens, Webhooks, and API & MCP.
 
 Editing happens in sheets that slide in from the right on desktop and up from the bottom on phones.
 
@@ -274,6 +274,31 @@ session or a terminal you opened started is shown; agentbox's own services (SSH,
 RustDesk, herdr, agentboxd) and the tools it gives the agents (MCP servers, the browser) are left
 out. Ports that don't answer HTTP are folded away.
 
+## GitHub and commits
+
+agentbox reaches GitHub through a **GitHub App** of its own, created from Settings › Git with
+GitHub's manifest flow (GitHub opens, you confirm, you are back; no public address needed) and
+installed on the repositories or organisations you pick. A personal access token works instead
+where an app isn't possible; it acts as you, in every box.
+
+- **The server** reads private repositories with it (quickstart, following `.agentbox.yaml`) and
+  sees whether the pull requests of tasks are merged.
+- **Boxes** ask agentbox for a token when git needs one (`agentboxd git-credential`, set up as
+  git's credential helper; gh gets one too). It only reaches the project's own repositories, has
+  only what agents need (code, pull requests, reading checks) and expires after an hour. Nobody
+  signs in inside a box.
+- **New project › From GitHub** lists the repositories the app can see, marks the ones with an
+  `.agentbox.yaml`, and makes one project of the ones you pick. If several have a file, you choose
+  which one describes the project, or none.
+
+**Commits:** who commits in the boxes (as set in the box, the app's bot, or a name and email) and
+who is named as **co-author** on every commit. Co-authors are picked with a GitHub user search
+(their noreply address by default, so GitHub links them; the address can be changed) or written
+by hand. Settings › Git has the defaults; a project keeps them, replaces them or adds to them. A
+`commit-msg` hook in the box adds the `Co-authored-by:` trailers to every commit (and then runs the
+repository's own hook); tasks refuse `git commit --no-verify` and `task_complete` checks the
+trailers on the task's commits.
+
 ## Instructions and files
 
 Agents read three layers, later ones winning: the generated agentbox block (layout, repos, helpers
@@ -312,9 +337,10 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
   with its last commit and a pull request is open. What is missing goes back to the agent. Then the
   task is **in review** until its pull requests are merged; agentbox looks every few minutes.
   Review comments reach the agent when you send them ("Take on the review", or the chat): it is
-  the same session, so the agent still knows everything. The box may be off meanwhile when a
-  GitHub token is set in Settings › Tasks (the server asks GitHub itself); without one, gh in the
-  box asks while the box runs. Merged: done. Closed without merging: cancelled. Settings › Tasks can ask for less (a pushed branch, or nothing); an agent
+  the same session, so the agent still knows everything. The box may be off meanwhile when agentbox
+  has GitHub access (Settings › Git); without it, gh in the box asks while the box runs. Merged:
+  done. Closed without merging: cancelled. Settings › Tasks can ask for less (a pushed branch, or
+  nothing); an agent
   that says nothing had to change is believed only if nothing changed.
 - A turn that ends without a result gets one follow-up; after that the task is **stalled** and you
   are notified. A question left open longer than the waiting time (Settings › Tasks) and the hard

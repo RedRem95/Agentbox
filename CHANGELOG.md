@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – GitHub access and commits (milestone 4.5)
+
+- **GitHub App** created from Settings › Git (GitHub's manifest flow, no public address needed)
+  and installed on the repositories you pick; a personal access token works instead. The server
+  reads private repositories with it (quickstart, following), and each box gets tokens that only
+  reach its own repositories and expire after an hour, through git's credential helper and gh.
+  Nobody signs in inside a box.
+- **New project › From GitHub:** search your repositories, pick several for one project; ones
+  with an `.agentbox.yaml` are marked, and you choose whose file describes the project, or none.
+- **Commits:** who commits in the boxes (as set in the box, the app's bot, or a name and email),
+  and co-authors on every commit, picked with a GitHub user search (noreply address by default,
+  changeable) or by hand. Defaults in Settings › Git; a project keeps, replaces or adds to them. A
+  commit-msg hook adds the `Co-authored-by:` trailers; tasks refuse `--no-verify` and check them.
+
 ### Added – tasks, tokens, external agents and app ports (milestone 4)
 
 - **Tasks** (Project › Tasks, API, MCP `create_task`, CLI `agentbox task new`): a prompt for one
@@ -13,9 +27,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   its own and its own database where a helper offers one. The box starts if needed and stops
   afterwards if the task started it. The agent ends with `task_complete`; agentbox checks the
   pushed branch and the pull request in the box. The task is then in review until the pull
-  request is merged; "Take on the review" sends the agent back to it in the same session. A GitHub
-  token in Settings › Tasks lets the server watch the pull requests while the box is off; without
-  one, gh in the box does it while the box runs. One follow-up
+  request is merged; "Take on the review" sends the agent back to it in the same session. With
+  GitHub access (Settings › Git) the server watches the pull requests while the box is off;
+  without it, gh in the box does it while the box runs. One follow-up
   after a turn without a result, then the task is stalled and you are notified; questions left
   open too long and a runtime limit stall it too. Settings › Tasks: runtime limit, waiting time,
   what counts as done, stopping the box.

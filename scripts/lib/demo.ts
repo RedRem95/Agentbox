@@ -274,3 +274,56 @@ main{padding:24px 28px}.g{display:grid;grid-template-columns:repeat(auto-fill,mi
 .t b{font-size:15px;text-shadow:0 1px 2px rgba(0,0,0,.3)}p{color:#56605a}
 </style></head><body><header><h1>${title}</h1><span>${subtitle}</span></header><main><p>Twelve tiles on the living-room screen, refreshed every minute.</p><div class="g">${tiles}</div></main></body></html>`;
 }
+
+/** The demo's GitHub (AGENTBOX_DEMO_GITHUB): an app on two organisations, repositories, users. */
+export function demoGithub(pem: string) {
+  const repo = (full: string, description: string, days: number, priv = true) => ({
+    full_name: full,
+    clone_url: `https://github.com/${full}.git`,
+    private: priv,
+    default_branch: full.includes("mosaicast-edge") ? "main" : "master",
+    description,
+    pushed_at: new Date(Date.UTC(2026, 10, 30 - days)).toISOString(),
+  });
+  const install = (id: number, login: string) => ({
+    id,
+    account: { login, type: "Organization" },
+    repository_selection: "selected",
+    html_url: `https://github.com/organizations/${login}/settings/installations/${id}`,
+  });
+  return {
+    routes: {
+      "/app-manifests/demo/conversions": {
+        id: 1001,
+        slug: "agentbox-nas-01",
+        name: "agentbox-nas-01",
+        pem,
+        html_url: "https://github.com/apps/agentbox-nas-01",
+        owner: { login: "mosaicast" },
+      },
+      "/users/agentbox-nas-01%5Bbot%5D": { id: 2001 },
+      "/app/installations": [install(11, "mosaicast"), install(12, "travelrepo-org")],
+      "/app/installations/11/access_tokens": {
+        token: "ghs_demo",
+        expires_at: "2099-01-01T00:00:00Z",
+      },
+      "/app/installations/12/access_tokens": {
+        token: "ghs_demo",
+        expires_at: "2099-01-01T00:00:00Z",
+      },
+      "/installation/repositories": {
+        repositories: [
+          repo("mosaicast/mosaicast-core", "The screen and its tile engine", 0),
+          repo("mosaicast/mosaicast-plugin-weather", "Weather tile", 1),
+          repo("mosaicast/mosaicast-edge", "Edge proxy for remote screens", 2),
+          repo("mosaicast/mosaicast-plugin-sdk", "SDK for tile plugins", 4, false),
+          repo("travelrepo-org/jourfold", "Travel journal app", 3),
+          repo("travelrepo-org/travelrepo", "Shared trip data", 6),
+        ],
+      },
+      "/search/users": { items: [{ login: "mara-lind", id: 5001, avatar_url: "" }] },
+      "/users/mara-lind": { name: "Mara Lind" },
+    },
+    agentboxFiles: ["mosaicast/mosaicast-core", "travelrepo-org/jourfold"],
+  };
+}

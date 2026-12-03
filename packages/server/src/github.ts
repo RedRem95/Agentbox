@@ -420,7 +420,7 @@ export class GitHub {
       }
     }
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return [...seen.values()]
+    const list = [...seen.values()]
       .filter((r) =>
         words.every(
           (w) => r.fullName.toLowerCase().includes(w) || r.description.toLowerCase().includes(w),
@@ -428,6 +428,59 @@ export class GitHub {
       )
       .sort((a, b) => (b.pushedAt ?? "").localeCompare(a.pushedAt ?? ""))
       .slice(0, 100);
+    await this.markFiles(list.slice(0, 40), authOf).catch(() => {});
+    return list;
+  }
+
+  /** Marks repositories with an .agentbox.yaml: one GraphQL query per token, cached. */
+  private async markFiles(
+    list: GithubRepo[],
+    authOf: Map<string, { host: string; auth: string }>,
+  ): Promise<void> {
+    const todo = new Map<string, { host: string; auth: string; repos: GithubRepo[] }>();
+    for (const r of list) {
+      const key = r.fullName.toLowerCase();
+      const hit = this.files.get(key);
+      if (hit && Date.now() - hit.at < 10 * 60_000) {
+        r.agentboxFile = hit.has;
+        continue;
+      }
+      const a = authOf.get(key);
+      if (!a) continue;
+      const k = `${a.host} ${a.auth}`;
+      const group = todo.get(k) ?? { ...a, repos: [] };
+      group.repos.push(r);
+      todo.set(k, group);
+    }
+    await Promise.all(
+      [...todo.values()].map(async ({ host, auth, repos }) => {
+        const fields = repos
+          .map((r, i) => {
+            const [owner, name] = r.fullName.split("/");
+            return `r${i}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { object(expression: "HEAD:.agentbox.yaml") { id } }`;
+          })
+          .join("\n");
+        const url =
+          host === "github.com" ? "https://api.github.com/graphql" : `https://${host}/api/graphql`;
+        const res = await this.fetch(url, {
+          method: "POST",
+          headers: {
+            authorization: auth,
+            "content-type": "application/json",
+            "user-agent": "agentbox",
+          },
+          body: JSON.stringify({ query: `query {\n${fields}\n}` }),
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!res.ok) return;
+        const body = (await res.json()) as { data?: Record<string, { object: unknown } | null> };
+        repos.forEach((r, i) => {
+          const has = Boolean(body.data?.[`r${i}`]?.object);
+          r.agentboxFile = has;
+          this.files.set(r.fullName.toLowerCase(), { has, at: Date.now() });
+        });
+      }),
+    );
   }
 
   /** GitHub users for co-authors: login, name, and their noreply address. */

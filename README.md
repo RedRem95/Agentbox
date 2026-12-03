@@ -84,7 +84,8 @@ It is a client of the server's API like everything else; scripts use `AGENTBOX_S
   app ports. Docker publishes ports past ufw; set the matching `*_BIND` variable to `127.0.0.1`
   to keep them local.
 - Inside its box an agent can do anything (`dev` has passwordless sudo). Outside it, helpers, logs
-  and restarts go through the server, which checks every request.
+  and restarts go through the server, which checks every request. With a GitHub App, a box's
+  tokens only reach its own project's repositories and expire after an hour.
 
 ## Development
 
