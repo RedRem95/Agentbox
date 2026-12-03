@@ -13,6 +13,7 @@ import { VERSION } from "@agentbox/shared/version";
 import { AgentProcess } from "./agent.ts";
 import { applyGit, refreshGh } from "./git.ts";
 import { Terminals } from "./herdr.ts";
+import { syncPlugins } from "./plugins.ts";
 import {
   browserArgs,
   capture,
@@ -185,7 +186,17 @@ export class Daemon {
 
   private applyConfig(config: BoxConfig): void {
     this.config = config;
-    if (this.opts.dryRun) return;
+    if (this.opts.dryRun) {
+      // the demo shows every plugin as installed
+      if (this.opts.demo) {
+        const at = new Date().toISOString();
+        this.send({
+          t: "plugins",
+          status: config.plugins.map((p) => ({ key: p.key, state: "installed", error: null, at })),
+        });
+      }
+      return;
+    }
     const { paths } = this.opts;
     try {
       writeInstructions(paths, config);
@@ -196,7 +207,10 @@ export class Daemon {
     } catch (e) {
       this.log(`applying the configuration failed: ${(e as Error).message}`);
     }
-    if (this.opts.skipInstalls) return;
+    if (this.opts.skipInstalls) {
+      this.setupRunning = this.setupRunning.then(() => this.syncPlugins(config));
+      return;
+    }
     // Installs take a while; one at a time, in the background.
     this.setupRunning = this.setupRunning.then(async () => {
       try {
@@ -205,7 +219,29 @@ export class Daemon {
       } catch (e) {
         this.log(`installing failed: ${(e as Error).message}`);
       }
+      await this.syncPlugins(config);
     });
+  }
+
+  /** Updates plugins without a pinned version once per daemon start. */
+  private pluginsUpdated = false;
+
+  private async syncPlugins(config: BoxConfig): Promise<void> {
+    try {
+      const at = new Date().toISOString();
+      this.send({
+        t: "plugins",
+        status: config.plugins.map((p) => ({ key: p.key, state: "installing", error: null, at })),
+      });
+      const status = await syncPlugins(this.opts.paths.home, config.plugins, {
+        update: !this.pluginsUpdated,
+      });
+      this.pluginsUpdated = true;
+      this.send({ t: "plugins", status });
+      for (const s of status) if (s.state === "failed") this.log(`plugin ${s.key}: ${s.error}`);
+    } catch (e) {
+      this.log(`agent plugins: ${(e as Error).message}`);
+    }
   }
 
   private command(s: LinkSession): string[] {

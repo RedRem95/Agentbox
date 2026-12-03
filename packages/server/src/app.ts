@@ -30,6 +30,7 @@ import { getConnInfo, upgradeWebSocket } from "hono/bun";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import { checkToken, type Lookups, MCP_PATH, sees } from "./access.ts";
+import { AgentPlugins } from "./agent-plugins.ts";
 import { Agents } from "./agents.ts";
 import { record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
@@ -53,6 +54,7 @@ import { detect } from "./quickstart/detect.ts";
 import { draftFromRepo, draftFromRepos, draftFromYaml } from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
 import { accessRoutes } from "./routes-access.ts";
+import { agentPluginRoutes } from "./routes-agent-plugins.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { gitRoutes } from "./routes-git.ts";
@@ -183,6 +185,9 @@ export function createApp(opts: AppOptions) {
   const ports = new Ports(db, projects, boxes, links, settings);
   const identity = new Identity(db, settings, githubService);
   agents.gitOf = (id) => identity.boxConfig(id);
+  const agentPlugins = new AgentPlugins(db, settings, git);
+  agents.pluginsOf = (id, enabled) => agentPlugins.boxPlugins(id, enabled);
+  links.onPlugins = (project, status) => agentPlugins.report(project, status);
   agents.appPorts = (id) => boxes.publishedAppPorts(id);
   const tokens = new Tokens(db);
   const passkeys = new Passkeys(db);
@@ -270,6 +275,7 @@ export function createApp(opts: AppOptions) {
   };
   boxes.onStopped = (p) => {
     ports.drop(p);
+    agentPlugins.forget(p);
     webhooks.emit("box.stopped", p, {});
   };
   const answered = questions.onAnswered;
@@ -1004,6 +1010,7 @@ export function createApp(opts: AppOptions) {
   accessRoutes(app, { db, auth, tokens, passkeys, webhooks, projects });
   portRoutes(app, { ports, boxes });
   gitRoutes(app, { github: githubService, identity, projects });
+  agentPluginRoutes(app, agentPlugins);
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
@@ -1085,6 +1092,7 @@ export function createApp(opts: AppOptions) {
       tasks: taskService,
       github: githubService,
       identity,
+      agentPlugins,
     },
   });
 }

@@ -67,6 +67,8 @@ export const projects = sqliteTable("projects", {
   desktop: text("desktop", { mode: "json" }),
   /** JSON: the project's committer and co-authors against the defaults. */
   git: text("git", { mode: "json" }),
+  /** JSON: agent plugins this project adds or turns off. */
+  agentPlugins: text("agent_plugins", { mode: "json" }),
   createdAt: text("created_at").notNull().default(now),
   updatedAt: text("updated_at").notNull().default(now),
 });

@@ -50,6 +50,8 @@ const slug = (s: string) =>
 export const boxScope = (project: string) => `box:${project}`;
 
 export class Agents {
+  /** Agent plugins for a box (set by the app). */
+  pluginsOf: (project: string, enabled: (a: AgentId) => boolean) => BoxConfig["plugins"] = () => [];
   /** Committer, co-authors and GitHub host for a box (set by the app). */
   gitOf: (project: string) => BoxConfig["git"] = () => ({
     committer: null,
@@ -422,6 +424,7 @@ export class Agents {
       instructions: this.instructions(p),
       files,
       git: this.gitOf(projectId),
+      plugins: this.pluginsOf(projectId, (a) => eff[a].enabled),
       mcp,
       browser,
       desktop: p.desktop,

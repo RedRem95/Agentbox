@@ -160,6 +160,9 @@ export class Links {
     };
   }
 
+  /** A box reported how installing its agent plugins went. */
+  onPlugins: (project: string, status: import("@agentbox/shared").PluginStatus[]) => void =
+    () => {};
   /** Extra environment for a session's agent (set by tasks). */
   envOf: (session: string) => Record<string, string> | null = () => null;
   /**
@@ -349,6 +352,9 @@ export class Links {
       }
       case "permission.cancel":
         this.questions.cancelRequest(`${project}:${msg.request}`);
+        return;
+      case "plugins":
+        this.onPlugins(project, msg.status);
         return;
       case "res": {
         const r = l.requests.get(msg.id);
