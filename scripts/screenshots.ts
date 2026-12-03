@@ -69,6 +69,7 @@ async function main() {
         AGENTBOX_GIT_INSTEAD_OF: `${GITHUB}=${git.url}`,
         // Made-up containers: boxes "run" without Docker, the same on every machine.
         AGENTBOX_RUNNER: "demo",
+        AGENTBOX_PUBLIC_URL: "https://agentbox.example.com",
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -167,6 +168,7 @@ async function main() {
     git.update("RedRem95/Agentbox", { ".agentbox.yaml": AGENTBOX_UPDATE });
     await api("POST", "/api/v1/projects/agentbox/follow/check");
     await seedAgents(api);
+    await seedAccess(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -255,6 +257,12 @@ async function main() {
       {},
       open("/settings?tab=plugins&plugin=mosquitto", "What agents are told"),
     );
+    await shoot("settings-tokens", {}, open("/settings?tab=tokens", "home-assistant"));
+    await shoot("settings-tokens", { phone: true }, open("/settings?tab=tokens", "home-assistant"));
+    await shoot("settings-webhooks", {}, open("/settings?tab=webhooks", "assistant"));
+    await shoot("settings-api", {}, open("/settings?tab=api", "MCP server"));
+    await shoot("monitor-audit", {}, open("/monitor?tab=audit", "token.create"));
+    await shoot("monitor-audit", { phone: true }, open("/monitor?tab=audit", "token.create"));
   } finally {
     await browser?.close();
     server.kill();
@@ -294,6 +302,35 @@ async function seedSettings(api: Call) {
     { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
   ]);
   await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** API tokens (one narrowed in Jourfold) and a webhook for task events. */
+async function seedAccess(api: Call) {
+  await api("POST", "/api/v1/tokens", {
+    name: "home-assistant",
+    rights: ["read", "tasks", "sessions"],
+    answers: "options",
+    projects: null,
+    expiresInDays: null,
+  });
+  await api("POST", "/api/v1/tokens", {
+    name: "ci",
+    rights: ["read", "boxes", "tasks"],
+    answers: "none",
+    projects: ["mosaicast", "agentbox"],
+    expiresInDays: 90,
+  });
+  const ha = (await api("GET", "/api/v1/tokens")).find(
+    (t: { name: string }) => t.name === "home-assistant",
+  );
+  await api("PUT", `/api/v1/projects/jourfold/tokens/${ha.id}`, { answers: "none" });
+  await api("POST", "/api/v1/webhooks", {
+    name: "assistant",
+    url: "https://hooks.example/agentbox",
+    events: ["task.needs_you", "task.stalled", "task.done"],
+    projects: null,
+    enabled: true,
+  });
 }
 
 /** A few sessions with history and open questions. */

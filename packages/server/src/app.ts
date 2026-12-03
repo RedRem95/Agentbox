@@ -471,7 +471,16 @@ export function createApp(opts: AppOptions) {
       summary: "Version and the machine the server runs on",
       responses: { 200: json(metaSchema, "Server facts"), 401: errors[401] },
     }),
-    (c) => c.json({ version: VERSION, role: "server" as const, host: hostInfo() }, 200),
+    (c) =>
+      c.json(
+        {
+          version: VERSION,
+          role: "server" as const,
+          host: hostInfo(),
+          publicUrl: process.env.AGENTBOX_PUBLIC_URL?.replace(/\/+$/, "") || null,
+        },
+        200,
+      ),
   );
 
   // ---- projects

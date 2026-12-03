@@ -963,6 +963,7 @@ code.inline {
   gap: 16px;
   align-items: flex-start;
 }
+.grow,
 .split > .grow {
   flex: 1 1 auto;
   min-width: 0;
@@ -1570,5 +1571,41 @@ select.input {
     right: 16px;
     bottom: 84px;
     max-width: none;
+  }
+}
+
+/* ---- audit log */
+.audit-list {
+  display: flex;
+  flex-direction: column;
+}
+.audit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+  align-items: baseline;
+}
+.audit-row:first-child {
+  border-top: 0;
+}
+.audit-action {
+  overflow-wrap: anywhere;
+}
+.audit-detail {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .audit-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .audit-who {
+    grid-column: 1;
+  }
+  .audit-at {
+    grid-column: 2;
+    grid-row: 1;
   }
 }

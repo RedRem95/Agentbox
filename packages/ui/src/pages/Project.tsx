@@ -25,6 +25,7 @@ import {
   shortCommit,
   useToast,
 } from "../components.tsx";
+import { ProjectTokensCard } from "./Access.tsx";
 import { ProjectAgentsTab, ProjectInstructionsTab } from "./Agents.tsx";
 import {
   BoxActions,
@@ -685,6 +686,7 @@ function General({ p }: { p: Project }) {
 
       <FollowCard p={p} />
       <DesktopCard p={p} />
+      <ProjectTokensCard project={p.id} />
 
       <section className="card" style={{ gap: 14 }}>
         <h2 className="h2">Copy or remove</h2>

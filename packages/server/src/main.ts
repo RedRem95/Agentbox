@@ -35,6 +35,8 @@ Environment:
   AGENTBOX_ADMIN_PASSWORD   admin password; without it the server prints a setup code
   AGENTBOX_SERVER_URL       server the ui role talks to
   AGENTBOX_GIT_INSTEAD_OF   git URL rewrites, "from=to" separated by spaces (e.g. for a mirror)
+  AGENTBOX_PUBLIC_URL       how browsers and external agents reach the server (for passkeys and the
+                            URLs shown in Settings › API & MCP; default: from each request)
   AGENTBOX_SECRET_KEY       64 hex characters; default: generated into <data>/server.key
 
 Runner (boxes and helpers on this machine):
