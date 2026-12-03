@@ -290,6 +290,8 @@ export type HostInfo = z.infer<typeof hostInfoSchema>;
 
 export const metaSchema = z.object({
   version: z.string(),
+  /** The release's code name, like "Midnight Mainframe". */
+  codename: z.string(),
   role: z.enum(["server", "ui"]),
   host: hostInfoSchema,
   /** AGENTBOX_PUBLIC_URL: how browsers and external agents reach the server, if set. */

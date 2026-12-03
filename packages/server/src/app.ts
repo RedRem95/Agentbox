@@ -27,6 +27,7 @@ import {
   setupSchema,
   stringifyAgentboxFile,
 } from "@agentbox/shared";
+import { codename } from "@agentbox/shared/codename";
 import { VERSION } from "@agentbox/shared/version";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Hono, Env as HonoEnv } from "hono";
@@ -621,6 +622,7 @@ export function createApp(opts: AppOptions) {
       c.json(
         {
           version: VERSION,
+          codename: codename(VERSION),
           role: "server" as const,
           host: hostInfo(),
           publicUrl: process.env.AGENTBOX_PUBLIC_URL?.replace(/\/+$/, "") || null,

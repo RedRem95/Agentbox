@@ -190,9 +190,14 @@ jobs:
           gh release view "$tag" --json body --jq .body > existing.md
           EXISTING_NOTES=existing.md .github/scripts/release-notes.sh "$VERSION" "$tag" "$GITHUB_REPOSITORY" "$IMAGE" > notes.md
           cat notes.md
-          # keep a title written in the web UI, otherwise use ours
+          # keep a title written in the web UI, otherwise ours with the code name
+          name=$(bun packages/shared/src/codename.ts "$VERSION")
+          echo "Code name: $name" >> "$GITHUB_STEP_SUMMARY"
           title=$(gh release view "$tag" --json name --jq .name)
-          if [ -z "$title" ] || [ "$title" = "$tag" ]; then title="agentbox $VERSION"; fi
+          if [ -z "$title" ] || [ "$title" = "$tag" ] || [ "$title" = "agentbox $VERSION" ]; then
+            # shellcheck disable=SC1111 # typographic quotes are part of the title
+            title="agentbox $VERSION “$name”"
+          fi
           gh release edit "$tag" --notes-file notes.md --title "$title"
 
       - name: Mark as latest release

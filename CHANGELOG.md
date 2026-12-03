@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – code names
+
+- Every release has a code name (an alliterative adjective and object, e.g. "Midnight Mainframe"),
+  shown in the release title, the sidebar, Settings › API & MCP and the server log; `GET
+  /api/v1/meta` returns it as `codename`.
+
 ### Added – the app on the phone (milestone 7)
 
 - **Installable app (PWA):** manifest, icons (maskable, Apple touch icon), shortcuts to Sessions,

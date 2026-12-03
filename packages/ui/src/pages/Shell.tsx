@@ -165,6 +165,11 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="mono" style={{ fontSize: 11 }}>
               agentbox {meta.data?.version ?? ""}
             </span>
+            {meta.data?.codename && (
+              <span className="mono" style={{ fontSize: 11 }}>
+                “{meta.data.codename}”
+              </span>
+            )}
           </div>
         </div>
       </nav>

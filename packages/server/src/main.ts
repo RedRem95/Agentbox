@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Daemon, fakeAgentCommand } from "@agentbox/boxd";
 import { type DockerApi, DockerClient, FakeDocker, RunnerAgent } from "@agentbox/runner";
 import { DEFAULT_PORT } from "@agentbox/shared";
+import { codename } from "@agentbox/shared/codename";
 import { VERSION } from "@agentbox/shared/version";
 import { Hono } from "hono";
 import { upgradeWebSocket, websocket } from "hono/bun";
@@ -181,7 +182,9 @@ async function server(args: string[]) {
     // Log streams stay open; they send a keep-alive line in between.
     idleTimeout: 120,
   });
-  console.log(`agentbox ${VERSION} server on http://${s.hostname}:${s.port}`);
+  console.log(
+    `agentbox ${VERSION} “${codename(VERSION)}” server on http://${s.hostname}:${s.port}`,
+  );
   if (process.env.AGENTBOX_RUNNER === "demo") {
     await demoRunner(app, s.port ?? port);
     demoDaemons(app, s.port ?? port);
@@ -276,7 +279,9 @@ function ui(args: string[]) {
     fetch: app.fetch,
     websocket,
   });
-  console.log(`agentbox ${VERSION} ui on http://${s.hostname}:${s.port}, server ${target}`);
+  console.log(
+    `agentbox ${VERSION} “${codename(VERSION)}” ui on http://${s.hostname}:${s.port}, server ${target}`,
+  );
 }
 
 /** A runner on another machine: boxes and helpers here, for a server elsewhere. */
