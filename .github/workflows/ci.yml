@@ -63,7 +63,7 @@ jobs:
       # Builds the UI, takes every screenshot against demo data and fails on browser errors
       - name: Screenshots
         run: bun run screenshots --out "$RUNNER_TEMP/screenshots"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots
