@@ -13,9 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   its own and its own database where a helper offers one. The box starts if needed and stops
   afterwards if the task started it. The agent ends with `task_complete`; agentbox checks the
   pushed branch and the pull request in the box. The task is then in review until the pull
-  request is merged: review comments, requested changes and failed checks go back to the agent in
-  the same session. A GitHub token in Settings › Tasks lets the server watch reviews while the box
-  is off; without one, gh in the box does it while the box runs. One follow-up
+  request is merged; "Take on the review" sends the agent back to it in the same session. A GitHub
+  token in Settings › Tasks lets the server watch the pull requests while the box is off; without
+  one, gh in the box does it while the box runs. One follow-up
   after a turn without a result, then the task is stalled and you are notified; questions left
   open too long and a runtime limit stall it too. Settings › Tasks: runtime limit, waiting time,
   what counts as done, stopping the box.

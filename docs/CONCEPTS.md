@@ -310,12 +310,11 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
   offers it, its own database (`$DATABASE_URL` for postgres).
 - When the agent calls `task_complete`, agentbox checks the result in the box: the branch is pushed
   with its last commit and a pull request is open. What is missing goes back to the agent. Then the
-  task is **in review** until its pull requests are merged: every few minutes agentbox looks at
-  them, and new review comments, requested changes and failed checks go back to the agent in the
-  same session, so it keeps everything it knew. The box may be off meanwhile when a GitHub token
-  is set in Settings › Tasks (the server asks GitHub itself and starts the box when there is
-  feedback); without one, gh in the box asks while the box runs. Merged: done. Closed without
-  merging: cancelled. Settings › Tasks can ask for less (a pushed branch, or nothing); an agent
+  task is **in review** until its pull requests are merged; agentbox looks every few minutes.
+  Review comments reach the agent when you send them ("Take on the review", or the chat): it is
+  the same session, so the agent still knows everything. The box may be off meanwhile when a
+  GitHub token is set in Settings › Tasks (the server asks GitHub itself); without one, gh in the
+  box asks while the box runs. Merged: done. Closed without merging: cancelled. Settings › Tasks can ask for less (a pushed branch, or nothing); an agent
   that says nothing had to change is believed only if nothing changed.
 - A turn that ends without a result gets one follow-up; after that the task is **stalled** and you
   are notified. A question left open longer than the waiting time (Settings › Tasks) and the hard

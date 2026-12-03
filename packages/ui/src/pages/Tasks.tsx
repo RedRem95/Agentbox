@@ -277,19 +277,40 @@ function TaskSheet({ t, onClose }: { t: Task; onClose: () => void }) {
           <div className="stack" style={{ gap: 4 }}>
             <span className="label">Review</span>
             <span className="small">
-              Done when the pull request is merged. Review comments and failed checks go back to the
-              agent in its session.
+              Done when the pull request is merged; closed without merging, it is cancelled. When
+              there are review comments, ask the agent to take them on: it still has everything it
+              knew in its session.
             </span>
             <span className="small muted">
               {t.review.lastCheck
                 ? `Looked ${ago(t.review.lastCheck)} ${t.review.via === "token" ? "with the GitHub token" : "with gh in the box"}`
                 : "Not looked yet"}
-              {t.review.rounds ? ` · ${t.review.rounds} rounds of feedback so far` : ""}
             </span>
             {t.review.error && (
               <span className="small" style={{ color: "var(--warn-ink)" }}>
                 {t.review.error}
               </span>
+            )}
+            {t.session && t.result && (
+              <div className="actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    const urls = t.result?.pullRequests.map((pr) => pr.url) ?? [];
+                    void act(
+                      () =>
+                        api.followUpTask(
+                          t.id,
+                          `Please read the review comments and checks on ${urls.join(", ")} (gh pr view <url> --comments, gh pr checks <url>), take them on in ${t.branch}, push, and call task_complete again.`,
+                        ),
+                      "Sent to the agent",
+                    );
+                  }}
+                >
+                  Take on the review
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -433,8 +454,9 @@ export function TaskSettingsTab() {
           </fieldset>
           <span className="small muted">
             With pull requests, a task is in review once agentbox has checked the pushed branch and
-            the open pull request, and done when it is merged; review comments and failed checks go
-            back to the agent. A task that needed no changes is done when nothing changed.
+            the open pull request, and done when it is merged. Review comments reach the agent when
+            you send them, in its session. A task that needed no changes is done when nothing
+            changed.
           </span>
         </div>
         <div className="check-row">

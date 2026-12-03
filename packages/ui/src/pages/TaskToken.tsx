@@ -19,13 +19,12 @@ export function GithubTokenCard({ set }: { set: boolean }) {
   };
   return (
     <section className="card">
-      <h2 className="h2">Watching reviews</h2>
+      <h2 className="h2">Watching pull requests</h2>
       <span className="small muted">
-        Tasks in review are looked at every few minutes. With a GitHub token that may read pull
-        requests (a fine-grained token with "Pull requests: read" and "Checks: read"), the server
-        asks GitHub itself and the box can be off meanwhile; it starts again when there is feedback.
-        Without one, gh in the box asks, only while the box runs. The token is stored encrypted and
-        only sent to GitHub.
+        Every few minutes agentbox looks whether the pull requests of tasks in review are merged.
+        With a GitHub token that may read pull requests (fine-grained, "Pull requests: read"), the
+        server asks GitHub itself and the box can be off meanwhile. Without one, gh in the box asks,
+        only while the box runs. The token is stored encrypted and only sent to GitHub.
       </span>
       {set ? (
         <div className="inline">

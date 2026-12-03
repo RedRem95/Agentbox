@@ -26,16 +26,7 @@ import { badRequest, conflict, notFound } from "./errors.ts";
 import type { Links } from "./link.ts";
 import type { Projects } from "./projects.ts";
 import type { Push } from "./push.ts";
-import {
-  AGENT_MARK,
-  type Feedback,
-  feedbackMessage,
-  type GithubGet,
-  type PrRef,
-  parsePr,
-  prStatus,
-  tokenGet,
-} from "./review.ts";
+import { type GithubGet, type PrRef, parsePr, prState, tokenGet } from "./review.ts";
 import type { Questions, Sessions } from "./sessions.ts";
 import type { Spaces } from "./spaces.ts";
 import type { Settings, Vault } from "./vault.ts";
@@ -50,14 +41,11 @@ const START_TIMEOUT_MS = 15 * 60_000;
 const REVIEW_EVERY_MS = 3 * 60_000;
 const GITHUB_TOKEN: [string, string] = ["settings", "github-token"];
 
-/** Review watching, kept with the task (seen feedback is internal). */
+/** Review watching, kept with the task. */
 interface ReviewRow {
-  since: string;
   lastCheck: string | null;
   via: "token" | "box" | null;
-  rounds: number;
   error: string | null;
-  seen: string[];
 }
 
 const newId = () => `t${randomBytes(5).toString("hex").slice(0, 7)}`;
@@ -151,9 +139,7 @@ export class Tasks {
       repos: r.repos,
       portBase: r.portBase,
       result: (r.result as TaskResult | null) ?? null,
-      review: r.review
-        ? (({ seen: _seen, since: _since, ...rest }: ReviewRow) => rest)(r.review as ReviewRow)
-        : null,
+      review: (r.review as ReviewRow | null) ?? null,
       followUps: r.followUps,
       startedBox: r.startedBox,
       worktrees: r.worktrees as Task["worktrees"],
@@ -397,12 +383,6 @@ export class Tasks {
       return;
     }
     if (r.state === "in_review") return;
-    // Feedback that waited for the box to come up.
-    if (r.pendingMessage && r.sessionId && this.s.links.connected(project)) {
-      this.update(r.id, { pendingMessage: null });
-      this.s.links.prompt(r.sessionId, r.pendingMessage, SYSTEM);
-      return;
-    }
     // working, needs_you, stalled
     if (r.deadline && Date.now() > Date.parse(r.deadline) && r.state !== "stalled") {
       if (r.sessionId) {
@@ -527,7 +507,7 @@ export class Tasks {
       database ? "$DATABASE_URL is this task's own database; it is dropped after the task." : null,
       "When you are done, call `task_complete` (MCP server `agentbox`) with a short summary and the pull request URLs. If nothing had to change, call it with `no_changes: true`. If you are stuck, ask with `ask_user`.",
       repos.length && this.settings().verify === "pull_request"
-        ? `The task ends when the pull request is merged. Review comments and failed checks come back to you here; if you reply on the pull request, put ${AGENT_MARK} in the comment.`
+        ? "The task ends when the pull request is merged; the user may come back to you here with review comments."
         : null,
       "Pushing other branches, force pushes and merging are refused. Installing packages and sudo ask the user.",
     ].filter((l): l is string => l !== null);
@@ -575,7 +555,6 @@ export class Tasks {
   onSessionState(s: Session, previous: SessionState): void {
     const r = this.bySession(s.id);
     if (!r || TASK_FINAL.has(r.state as TaskState) || r.state === "in_review") return;
-    if (r.pendingMessage) return;
     if (s.state === "error") {
       this.to(r.id, "stalled", `The agent stopped: ${s.error ?? "error"}`);
       return;
@@ -718,17 +697,9 @@ export class Tasks {
       noChanges: Boolean(input.noChanges),
       checks,
     };
-    // With pull requests, the task is in review until they are merged; feedback goes back to it.
+    // With pull requests, the task is in review until they are merged.
     if (set.verify === "pull_request" && prs.length) {
-      const prev = r.review as ReviewRow | null;
-      const review: ReviewRow = {
-        since: nowIso(),
-        lastCheck: null,
-        via: null,
-        rounds: prev?.rounds ?? 0,
-        error: null,
-        seen: prev?.seen ?? [],
-      };
+      const review: ReviewRow = { lastCheck: null, via: null, error: null };
       this.to(id, "in_review", null, { result, review, followUps: 0 });
       // look soon, then every few minutes
       this.lastReview = Math.min(this.lastReview, Date.now() - REVIEW_EVERY_MS + 30_000);
@@ -785,64 +756,20 @@ export class Tasks {
       });
       return;
     }
-    const statuses = await Promise.all(
-      prs.map(async (pr) => ({ pr, s: await prStatus(gh.get, pr) })),
-    );
-    const checked = { ...review, lastCheck: nowIso(), via: gh.via, error: null };
-    if (statuses.every((x) => x.s.state === "merged")) {
+    const states = await Promise.all(prs.map((pr) => prState(gh.get, pr)));
+    const checked: ReviewRow = { lastCheck: nowIso(), via: gh.via, error: null };
+    if (states.every((x) => x === "merged")) {
       this.to(r.id, "done", null, { review: checked });
       await this.removeWorktrees(r.id, SYSTEM).catch(() => {});
       return;
     }
-    if (statuses.every((x) => x.s.state !== "open")) {
+    if (states.every((x) => x !== "open")) {
       this.to(r.id, "cancelled", "The pull request was closed without merging", {
         review: checked,
       });
       return;
     }
-    const seen = new Set(review.seen);
-    const fresh: { pr: PrRef; f: Feedback }[] = [];
-    for (const { pr, s } of statuses) {
-      for (const f of s.feedback) {
-        if (seen.has(f.id)) continue;
-        // Comments from before the agent finished were there when it finished.
-        if (f.kind !== "check" && f.at && f.at < review.since) {
-          seen.add(f.id);
-          continue;
-        }
-        seen.add(f.id);
-        fresh.push({ pr, f });
-      }
-    }
-    const next = { ...checked, seen: [...seen].slice(-2000) };
-    if (!fresh.length) {
-      this.update(r.id, { review: next });
-      return;
-    }
-    const message = feedbackMessage(r.id, fresh);
-    const runtime = r.runtimeMinutes ?? this.settings().runtimeMinutes;
-    this.to(
-      r.id,
-      "working",
-      `Review feedback: ${fresh.length} ${fresh.length === 1 ? "item" : "items"}`,
-      {
-        review: { ...next, rounds: next.rounds + 1 },
-        followUps: 0,
-        deadline: new Date(Date.now() + runtime * 60_000).toISOString(),
-        pendingMessage: message,
-      },
-    );
-    // The agent picks it up in its own session, with everything it knew; the box starts if needed.
-    if (this.s.links.connected(r.projectId)) {
-      this.update(r.id, { pendingMessage: null });
-      if (r.sessionId) this.s.links.prompt(r.sessionId, message, SYSTEM);
-    } else {
-      const running = this.s.boxes.runningProjectIds().includes(r.projectId);
-      if (!running) {
-        await this.s.boxes.setDesired(r.projectId, "running", SYSTEM).catch(() => {});
-        this.update(r.id, { startedBox: true });
-      }
-    }
+    this.update(r.id, { review: checked });
   }
 
   /** After a task: stop the box it started, if nobody else is busy in it. */

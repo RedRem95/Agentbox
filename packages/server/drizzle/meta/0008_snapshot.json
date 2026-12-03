@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d2a8c908-3934-4dd9-826e-1b4369a95d9e",
+  "id": "00ff6b5e-50df-4870-9b7b-2c14f6cb4ea8",
   "prevId": "614c9a62-209f-4cfc-9bd7-e0cf8a681461",
   "tables": {
     "agent_sessions": {
@@ -1740,13 +1740,6 @@
         },
         "review": {
           "name": "review",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "pending_message": {
-          "name": "pending_message",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
