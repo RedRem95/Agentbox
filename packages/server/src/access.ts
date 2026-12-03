@@ -94,7 +94,9 @@ export function checkToken(
   if (t.projects === null) return null;
   const project = projectOfPath(path, l);
   if (project === undefined) {
-    return GLOBAL_FOR_LIMITED.some((r) => r.test(path))
+    // Only reading lists (filtered to its projects) and the MCP endpoint; nothing global changes.
+    const reading = method === "GET" || method === "HEAD" || path === MCP_PATH;
+    return reading && GLOBAL_FOR_LIMITED.some((r) => r.test(path))
       ? null
       : `The token ${t.name} is limited to some projects`;
   }

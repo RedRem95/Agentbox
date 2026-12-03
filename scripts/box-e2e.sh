@@ -133,6 +133,25 @@ grep -qi "^x-agentbox-via: container" "$DATA/shot.headers"
 [[ -z "$(docker ps -aq --filter name=abe2e-preview)" ]] || { echo "preview container left"; exit 1; }
 echo "port checks passed"
 
+# ---- a task: real worktrees on task/<id>, the pre-push hook, task_complete checked with git
+TID=$(api POST /api/v1/projects/e2e/tasks '{"prompt":"Check that the readme is right and finish."}' | jq -r .id)
+wait_for '.state == "done"' "/api/v1/tasks/$TID" >/dev/null
+docker exec -u dev abe2e-e2e bash -lc "
+  set -ex
+  cd /src/.tasks/$TID/is-plain-obj
+  test \"\$(git branch --show-current)\" = task/$TID
+  test \"\$(git config core.hooksPath)\" = /src/.tasks/$TID/.hooks
+  # the hook refuses before anything is sent (a local remote, so no login is needed)
+  git init --quiet --bare /tmp/e2e-remote.git
+  if git push /tmp/e2e-remote.git HEAD:main >/tmp/push.log 2>&1; then echo pushed to main; exit 1; fi
+  grep -q 'pushes only to task/$TID' /tmp/push.log || { cat /tmp/push.log; exit 1; }
+  git push --quiet /tmp/e2e-remote.git HEAD:task/$TID
+" || { echo "task checks failed"; api GET "/api/v1/tasks/$TID"; exit 1; }
+jq -e '.result.noChanges and (.result.checks | length == 1)' <<<"$(api GET "/api/v1/tasks/$TID")" >/dev/null
+api DELETE "/api/v1/tasks/$TID/worktrees" >/dev/null
+docker exec abe2e-e2e test ! -e "/src/.tasks/$TID"
+echo "task checks passed"
+
 api POST /api/v1/projects/e2e/box/stop >/dev/null
 api DELETE /api/v1/projects/e2e >/dev/null
 [[ -z "$(docker ps -aq --filter name=abe2e-e2e)" ]] || { echo "containers left after delete"; exit 1; }

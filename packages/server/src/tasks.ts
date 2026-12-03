@@ -329,7 +329,12 @@ export class Tasks {
       const running = this.s.boxes.runningProjectIds().includes(project);
       let startedBox = false;
       if (!running) {
-        await this.s.boxes.setDesired(project, "running", SYSTEM);
+        try {
+          await this.s.boxes.setDesired(project, "running", SYSTEM);
+        } catch (e) {
+          this.to(r.id, "failed", (e as Error).message);
+          return;
+        }
         startedBox = true;
       }
       this.to(r.id, "starting", "Waiting for the box", {

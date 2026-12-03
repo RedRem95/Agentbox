@@ -60,6 +60,23 @@ describe("API tokens", () => {
     expect((await t.call("GET", "/api/v1/audit")).status).toBe(403);
     expect((await t.call("GET", "/api/v1/monitor")).status).toBe(403);
 
+    // a manage token limited to projects can't create new ones
+    const limited = await s.call("POST", "/api/v1/tokens", {
+      name: "limited-admin",
+      rights: ["manage"],
+      answers: "none",
+      projects: ["alpha"],
+      expiresInDays: null,
+    });
+    const la = as(limited.data.secret);
+    expect((await la.call("POST", "/api/v1/projects", { name: "Gamma", repos: [] })).status).toBe(
+      403,
+    );
+    expect((await la.call("PATCH", "/api/v1/projects/alpha", { description: "x" })).status).toBe(
+      200,
+    );
+    expect((await la.call("PUT", "/api/v1/settings/app-ports", { count: 1 })).status).toBe(403);
+
     // no right to change projects, start boxes or touch tokens
     expect((await t.call("PATCH", "/api/v1/projects/alpha", { description: "x" })).status).toBe(
       403,
