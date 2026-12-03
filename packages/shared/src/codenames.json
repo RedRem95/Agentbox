@@ -1,0 +1,357 @@
+{
+  "a": {
+    "adjectives": ["Agile", "Amber", "Astute", "Atomic"],
+    "objects": ["Anvil", "Antenna", "Abacus", "Amplifier"],
+    "patchAdjectives": [
+      "Able",
+      "Adept",
+      "Alert",
+      "Amiable",
+      "Ample",
+      "Ardent",
+      "Artful",
+      "Assured",
+      "Awake",
+      "Azure"
+    ]
+  },
+  "b": {
+    "adjectives": ["Bold", "Bright", "Brisk", "Brave"],
+    "objects": ["Beacon", "Battery", "Blueprint", "Bolt"],
+    "patchAdjectives": [
+      "Balanced",
+      "Beaming",
+      "Blithe",
+      "Bouncy",
+      "Breezy",
+      "Brilliant",
+      "Buoyant",
+      "Busy",
+      "Benign",
+      "Bubbly"
+    ]
+  },
+  "c": {
+    "adjectives": ["Clever", "Cosmic", "Crisp", "Curious"],
+    "objects": ["Capsule", "Compass", "Crate", "Circuit"],
+    "patchAdjectives": [
+      "Calm",
+      "Candid",
+      "Careful",
+      "Cheerful",
+      "Chipper",
+      "Civil",
+      "Cozy",
+      "Crafty",
+      "Crystal",
+      "Cunning"
+    ]
+  },
+  "d": {
+    "adjectives": ["Daring", "Deft", "Dapper", "Digital"],
+    "objects": ["Drone", "Dynamo", "Dial", "Diode"],
+    "patchAdjectives": [
+      "Dandy",
+      "Dashing",
+      "Dauntless",
+      "Decent",
+      "Devoted",
+      "Diligent",
+      "Dreamy",
+      "Dutiful",
+      "Dynamic",
+      "Dazzling"
+    ]
+  },
+  "e": {
+    "adjectives": ["Eager", "Electric", "Epic", "Even"],
+    "objects": ["Engine", "Easel", "Emitter", "Elevator"],
+    "patchAdjectives": [
+      "Earnest",
+      "Easy",
+      "Elegant",
+      "Eloquent",
+      "Endless",
+      "Exact",
+      "Expert",
+      "Exuberant",
+      "Effortless",
+      "Elated"
+    ]
+  },
+  "f": {
+    "adjectives": ["Fearless", "Fluent", "Frosty", "Fuzzy"],
+    "objects": ["Funnel", "Fuse", "Flashlight", "Furnace"],
+    "patchAdjectives": [
+      "Fair",
+      "Faithful",
+      "Fancy",
+      "Fast",
+      "Festive",
+      "Fine",
+      "Firm",
+      "Frank",
+      "Friendly",
+      "Fresh"
+    ]
+  },
+  "g": {
+    "adjectives": ["Gentle", "Glowing", "Grand", "Gritty"],
+    "objects": ["Gadget", "Gear", "Gyroscope", "Generator"],
+    "patchAdjectives": [
+      "Gallant",
+      "Giddy",
+      "Gifted",
+      "Gleaming",
+      "Glad",
+      "Golden",
+      "Graceful",
+      "Gracious",
+      "Groovy",
+      "Genial"
+    ]
+  },
+  "h": {
+    "adjectives": ["Happy", "Hardy", "Humble", "Hushed"],
+    "objects": ["Hammer", "Hologram", "Hinge", "Hub"],
+    "patchAdjectives": [
+      "Handy",
+      "Harmonic",
+      "Hasty",
+      "Hearty",
+      "Helpful",
+      "Heroic",
+      "Honest",
+      "Hopeful",
+      "Huge",
+      "Hyper"
+    ]
+  },
+  "i": {
+    "adjectives": ["Icy", "Ideal", "Ionic", "Indigo"],
+    "objects": ["Ingot", "Igniter", "Inverter", "Inkwell"],
+    "patchAdjectives": [
+      "Idle",
+      "Immense",
+      "Inner",
+      "Inspired",
+      "Intent",
+      "Inventive",
+      "Iridescent",
+      "Ironclad",
+      "Ivory",
+      "Intrepid"
+    ]
+  },
+  "j": {
+    "adjectives": ["Jaunty", "Jolly", "Jazzy", "Jubilant"],
+    "objects": ["Jack", "Joystick", "Jar", "Jetpack"],
+    "patchAdjectives": [
+      "Jovial",
+      "Joyful",
+      "Judicious",
+      "Jumpy",
+      "Just",
+      "Jade",
+      "Jocular",
+      "Jumbo",
+      "Juicy",
+      "Jammy"
+    ]
+  },
+  "k": {
+    "adjectives": ["Keen", "Kind", "Kinetic", "Knotty"],
+    "objects": ["Kettle", "Keyboard", "Kiln", "Kite"],
+    "patchAdjectives": [
+      "Kindly",
+      "Knowing",
+      "Kooky",
+      "Kingly",
+      "Kempt",
+      "Karmic",
+      "Khaki",
+      "Kaleidoscopic"
+    ]
+  },
+  "l": {
+    "adjectives": ["Lively", "Lucid", "Lunar", "Loyal"],
+    "objects": ["Lantern", "Laser", "Lever", "Locker"],
+    "patchAdjectives": [
+      "Lavish",
+      "Leafy",
+      "Legible",
+      "Light",
+      "Limber",
+      "Lithe",
+      "Logical",
+      "Lucky",
+      "Luminous",
+      "Lush"
+    ]
+  },
+  "m": {
+    "adjectives": ["Mellow", "Mighty", "Modest", "Magnetic"],
+    "objects": ["Magnet", "Modem", "Mirror", "Mainframe"],
+    "patchAdjectives": [
+      "Merry",
+      "Mild",
+      "Mindful",
+      "Minty",
+      "Misty",
+      "Modern",
+      "Mossy",
+      "Musical",
+      "Mystic",
+      "Majestic"
+    ]
+  },
+  "n": {
+    "adjectives": ["Neat", "Nimble", "Noble", "Neon"],
+    "objects": ["Needle", "Node", "Nozzle", "Notebook"],
+    "patchAdjectives": [
+      "Natty",
+      "Nautical",
+      "Nifty",
+      "Nice",
+      "Nippy",
+      "Nocturnal",
+      "Notable",
+      "Novel",
+      "Nuanced",
+      "Nutty"
+    ]
+  },
+  "o": {
+    "adjectives": ["Odd", "Orange", "Orbital", "Open"],
+    "objects": ["Oscillator", "Oven", "Organ", "Orb"],
+    "patchAdjectives": [
+      "Oaken",
+      "Obliging",
+      "Oceanic",
+      "Offbeat",
+      "Olive",
+      "Optimal",
+      "Opulent",
+      "Ornate",
+      "Outgoing",
+      "Overjoyed"
+    ]
+  },
+  "p": {
+    "adjectives": ["Plucky", "Polite", "Proud", "Pixel"],
+    "objects": ["Periscope", "Pager", "Pulley", "Prism"],
+    "patchAdjectives": [
+      "Patient",
+      "Peaceful",
+      "Peppy",
+      "Perky",
+      "Playful",
+      "Pleasant",
+      "Poised",
+      "Precise",
+      "Prime",
+      "Punchy"
+    ]
+  },
+  "r": {
+    "adjectives": ["Rapid", "Radiant", "Rugged", "Retro"],
+    "objects": ["Radar", "Rocket", "Relay", "Router"],
+    "patchAdjectives": [
+      "Rare",
+      "Ready",
+      "Regal",
+      "Relaxed",
+      "Resolute",
+      "Restful",
+      "Rich",
+      "Robust",
+      "Rosy",
+      "Rustic"
+    ]
+  },
+  "s": {
+    "adjectives": ["Swift", "Shiny", "Sturdy", "Sonic"],
+    "objects": ["Satellite", "Socket", "Spanner", "Switch"],
+    "patchAdjectives": [
+      "Sage",
+      "Sane",
+      "Savvy",
+      "Serene",
+      "Sharp",
+      "Silent",
+      "Sleek",
+      "Smooth",
+      "Snappy",
+      "Sunny"
+    ]
+  },
+  "t": {
+    "adjectives": ["Tidy", "Turbo", "Tough", "Thrifty"],
+    "objects": ["Toaster", "Turbine", "Telescope", "Transistor"],
+    "patchAdjectives": [
+      "Tactful",
+      "Tame",
+      "Tender",
+      "Thoughtful",
+      "Timely",
+      "Tireless",
+      "Tranquil",
+      "Trim",
+      "Trusty",
+      "Tuneful"
+    ]
+  },
+  "u": {
+    "adjectives": ["Upbeat", "Ultra", "Unfazed", "Urban"],
+    "objects": ["Umbrella", "Uplink", "Ukulele", "Utensil"],
+    "patchAdjectives": [
+      "Unbroken",
+      "Undaunted",
+      "Unhurried",
+      "Unique",
+      "United",
+      "Untamed",
+      "Upright",
+      "Useful",
+      "Utmost",
+      "Unruffled"
+    ]
+  },
+  "v": {
+    "adjectives": ["Vivid", "Valiant", "Velvet", "Vintage"],
+    "objects": ["Valve", "Vault", "Visor", "Vacuum"],
+    "patchAdjectives": [
+      "Vast",
+      "Venturous",
+      "Versatile",
+      "Vibrant",
+      "Vigilant",
+      "Virtual",
+      "Visionary",
+      "Vital",
+      "Vocal",
+      "Verdant"
+    ]
+  },
+  "w": {
+    "adjectives": ["Witty", "Warm", "Wired", "Wise"],
+    "objects": ["Widget", "Wrench", "Winch", "Waveguide"],
+    "patchAdjectives": [
+      "Wakeful",
+      "Wandering",
+      "Wary",
+      "Wavy",
+      "Whimsical",
+      "Wholesome",
+      "Wild",
+      "Willing",
+      "Wiry",
+      "Wondrous"
+    ]
+  },
+  "z": {
+    "adjectives": ["Zany", "Zealous", "Zesty", "Zippy"],
+    "objects": ["Zeppelin", "Zipper", "Zoetrope", "Zither"],
+    "patchAdjectives": ["Zen", "Zestful", "Zingy", "Zonal", "Zoomy"]
+  }
+}

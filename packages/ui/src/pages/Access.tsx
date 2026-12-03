@@ -726,7 +726,10 @@ export function ApiSettings() {
         </span>
         <div className="kv">
           <span className="muted">Version</span>
-          <span className="mono">{meta.data?.version}</span>
+          <span className="mono">
+            {meta.data?.version}
+            {meta.data?.codename ? ` “${meta.data.codename}”` : ""}
+          </span>
           <span className="muted">Base URL</span>
           <span className="mono small wrap-any">{base}/api/v1</span>
           <span className="muted">OpenAPI</span>
