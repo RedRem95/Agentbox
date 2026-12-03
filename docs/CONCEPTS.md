@@ -267,8 +267,12 @@ RustDesk is set up once for all boxes in Settings › General:
   address book: in the personal address book of one or several accounts, or in a shared one. The
   entry's name comes from a template (`{name}`, `{project}`, `{server}`, `{id}`), its tags are set
   in Settings, the password can go in, and LAN entries are `host:port` with the host clients reach.
-  A project can stay out. agentbox signs in like the RustDesk app and only changes the entries it
-  made; when the servers move or a project is renamed, the entries follow.
+  A project can stay out. agentbox signs in like the RustDesk app (with accounts that exist on the
+  API server) and only changes the entries it made; when the servers move or a project is renamed,
+  the entries follow.
+  The recommended setup: an account of its own for agentbox that owns a shared address book,
+  shared read-only with the people who should see the boxes (lejianwen/rustdesk-api: an address
+  book collection with a read rule). agentbox then never gets a person's password.
 
 agentbox doesn't set up hbbs, hbbr or the API server: it works with whatever runs, wherever it runs
 (the same machine or others, e.g. over Tailscale), or with none of them for LAN only.

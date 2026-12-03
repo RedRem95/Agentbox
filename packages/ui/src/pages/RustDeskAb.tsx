@@ -69,8 +69,8 @@ export function RustDeskAddressBookCard() {
           </fieldset>
           <span className="small muted">
             {v.target === "personal"
-              ? "Each account below gets every box in its own address book: one account for one person, several for several."
-              : "One shared address book for everyone it is shared with on the server; the first account that can write it is used."}
+              ? "Each account below gets every box in its own address book: one account for one person, several for several. agentbox needs each account's own password."
+              : "Recommended: an account of its own for agentbox owns the shared address book, shared read-only with the people who should see the boxes. agentbox only needs that account's password."}
           </span>
           {v.target === "shared" && (
             <Field label="Shared address book">
@@ -136,7 +136,8 @@ export function RustDeskAddressBookCard() {
             </button>
           </div>
           <span className="small muted">
-            An account without a second factor (agentbox signs in like the RustDesk app).
+            Accounts that exist on the API server, without a second factor: agentbox signs in like
+            the RustDesk app. Their passwords are stored encrypted and never shown again.
           </span>
           <Field
             label="Entry name"
