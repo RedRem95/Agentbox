@@ -784,6 +784,7 @@ export function createApp(opts: AppOptions) {
       settings,
       webhooks,
       push,
+      vault,
     },
     { countedIds: Boolean(opts.runner?.demo) },
   );

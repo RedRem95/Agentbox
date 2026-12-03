@@ -181,11 +181,90 @@ describe("tasks", () => {
     } finally {
       links.request = real;
     }
-    const done = await get(working.id);
-    expect(done.state).toBe("done");
-    expect(done.result.pullRequests).toEqual([
+    const inReview = await get(working.id);
+    expect(inReview.state).toBe("in_review");
+    expect(inReview.result.pullRequests).toEqual([
       { repo: "demo-web", url: "https://github.com/your-org/demo-web/pull/7", state: "OPEN" },
     ]);
+
+    // Review: the server asks GitHub with the token; feedback goes back into the same session.
+    const tasks = ctx.app.services.tasks;
+    expect(
+      (
+        await ctx.s.call("PUT", "/api/v1/settings/tasks/github-token", {
+          value: "github_pat_test1234",
+        })
+      ).data.githubTokenSet,
+    ).toBe(true);
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const earlier = "2020-01-01T00:00:00Z";
+    let pr: Record<string, unknown> = { state: "open", merged: false, head: { sha: "abc" } };
+    const asked: string[] = [];
+    const gh: Record<string, unknown> = {
+      "/reviews": [
+        {
+          id: 1,
+          user: { login: "rita" },
+          state: "CHANGES_REQUESTED",
+          body: "Please add a test.",
+          submitted_at: later,
+        },
+        { id: 2, user: { login: "rita" }, state: "APPROVED", body: "", submitted_at: later },
+      ],
+      "/pulls/7/comments": [
+        {
+          id: 3,
+          user: { login: "rita" },
+          body: "Typo here too",
+          path: "README.md",
+          line: 4,
+          created_at: later,
+        },
+      ],
+      "/issues/7/comments": [
+        { id: 4, user: { login: "old" }, body: "from before", created_at: earlier },
+        { id: 5, user: { login: "me" }, body: "Done. <!-- agentbox -->", created_at: later },
+      ],
+      "/check-runs": { check_runs: [{ name: "test", status: "completed", conclusion: "failure" }] },
+    };
+    tasks.githubFetch = (async (url: string, init: RequestInit) => {
+      asked.push(`${url} ${(init.headers as Record<string, string>).authorization}`);
+      const key = Object.keys(gh).find((k) => url.includes(k));
+      return Response.json(key ? gh[key] : pr);
+    }) as typeof fetch;
+    await tasks.watchReviews();
+    expect(asked[0]).toBe(
+      "https://api.github.com/repos/your-org/demo-web/pulls/7 Bearer github_pat_test1234",
+    );
+    const fed = await get(working.id);
+    expect(fed).toMatchObject({ state: "working", detail: "Review feedback: 3 items" });
+    expect(fed.review).toMatchObject({ rounds: 1, via: "token", error: null });
+    const msg = (await events(fed.session)).find((e) => e.includes("New review feedback"));
+    expect(msg).toContain("@rita requested changes: Please add a test.");
+    expect(msg).toContain("@rita on README.md:4: Typo here too");
+    expect(msg).toContain("Check test failed.");
+    expect(msg).not.toContain("from before");
+    expect(msg).not.toContain("Done.");
+
+    // Fixed and finished again: in review; nothing new is passed on twice.
+    links.request = (async (project: string, op: { op: string; cmd?: string[] }) =>
+      op.op === "exec" && op.cmd?.join(" ").includes("rev-list")
+        ? { code: 0, stdout: facts, stderr: "" }
+        : real(project, op as never)) as typeof links.request;
+    try {
+      expect((await tasks.complete("demo", t.id, { summary: "Added the test" })).ok).toBe(true);
+    } finally {
+      links.request = real;
+    }
+    await tasks.watchReviews();
+    expect((await get(working.id)).state).toBe("in_review");
+
+    // Merged: done, worktrees gone.
+    pr = { state: "closed", merged: true, head: { sha: "def" } };
+    await tasks.watchReviews();
+    const merged = await get(working.id);
+    expect(merged).toMatchObject({ state: "done", worktrees: "removed" });
+    await ctx.s.call("PUT", "/api/v1/settings/tasks/github-token", { value: null });
   });
 
   test("cancel; tokens need the tasks right", async () => {

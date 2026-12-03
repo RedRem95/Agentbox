@@ -308,10 +308,15 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
   branch>`, on a branch `task/<id>`. The user's checkouts are never touched.
 - Each task gets ten ports of its own inside the box (`$AGENTBOX_PORT_BASE`) and, where a helper
   offers it, its own database (`$DATABASE_URL` for postgres).
-- A task ends when the agent calls `task_complete` and agentbox has checked the result in the box:
-  the branch is pushed with its last commit and a pull request is open (Settings › Tasks can ask
-  for less: a pushed branch, or nothing). An agent that says nothing had to change is believed only
-  if nothing changed. What is missing goes back to the agent.
+- When the agent calls `task_complete`, agentbox checks the result in the box: the branch is pushed
+  with its last commit and a pull request is open. What is missing goes back to the agent. Then the
+  task is **in review** until its pull requests are merged: every few minutes agentbox looks at
+  them, and new review comments, requested changes and failed checks go back to the agent in the
+  same session, so it keeps everything it knew. The box may be off meanwhile when a GitHub token
+  is set in Settings › Tasks (the server asks GitHub itself and starts the box when there is
+  feedback); without one, gh in the box asks while the box runs. Merged: done. Closed without
+  merging: cancelled. Settings › Tasks can ask for less (a pushed branch, or nothing); an agent
+  that says nothing had to change is believed only if nothing changed.
 - A turn that ends without a result gets one follow-up; after that the task is **stalled** and you
   are notified. A question left open longer than the waiting time (Settings › Tasks) and the hard
   runtime limit stall it too. A message to the task's agent gets a stalled task going again.
@@ -320,9 +325,9 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
   asking (sudo, installing packages, restarting helpers, network beyond localhost), never (pushing
   other branches, force pushes, merging, files outside the task folder). A `pre-push` hook in the
   task's worktrees refuses the same pushes in git.
-- States: queued, starting, working, needs you, stalled, done, cancelled, failed. Worktrees, the
-  branch in the box and the task's database are kept until its pull requests are merged or closed,
-  or until you remove them.
+- States: queued, starting, working, needs you, stalled, in review, done, cancelled, failed.
+  Worktrees, the branch in the box and the task's database go when the pull requests are merged,
+  or when you remove them.
 - The box is stopped afterwards only if the task started it and nobody else was active in it.
 - Later, per project: tasks in a throwaway box instead of a worktree.
 
@@ -345,9 +350,9 @@ API or MCP. The MCP server's tools call the same REST API with the caller's toke
 allow the same.
 
 **Webhooks** (Settings › Webhooks) post events as JSON: question asked or answered, task created,
-waiting, stalled, done or cancelled, agent crashed, box started or stopped – for all projects or a
-list. Each is signed with the webhook's secret (`X-Agentbox-Signature: sha256=<HMAC>`) and tried
-three times.
+waiting, stalled, in review, done or cancelled, agent crashed, box started or stopped – for all
+projects or a list. Each is signed with the webhook's secret (`X-Agentbox-Signature:
+sha256=<HMAC>`) and tried three times.
 
 **Sign-in:** a password, and passkeys added in Settings › General. **Monitor › Audit log** shows who
 did what, filtered by project, person or token and action.

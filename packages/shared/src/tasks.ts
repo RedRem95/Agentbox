@@ -13,6 +13,7 @@ export const TASK_STATES = [
   "working",
   "needs_you",
   "stalled",
+  "in_review",
   "done",
   "cancelled",
   "failed",
@@ -57,6 +58,17 @@ export const taskResultSchema = z.object({
 });
 export type TaskResult = z.infer<typeof taskResultSchema>;
 
+/** What agentbox found on a task's pull requests while it is in review. */
+export const taskReviewSchema = z.object({
+  lastCheck: z.string().nullable(),
+  /** "token" (the server asks GitHub) or "box" (gh in the box). */
+  via: z.enum(["token", "box"]).nullable(),
+  /** Feedback passed to the agent so far. */
+  rounds: z.number().int(),
+  error: z.string().nullable(),
+});
+export type TaskReview = z.infer<typeof taskReviewSchema>;
+
 export const taskSchema = z
   .object({
     id: z.string(),
@@ -76,6 +88,7 @@ export const taskSchema = z
     /** First of the task's ten ports inside the box ($AGENTBOX_PORT_BASE). */
     portBase: z.number().int().nullable(),
     result: taskResultSchema.nullable(),
+    review: taskReviewSchema.nullable(),
     followUps: z.number().int(),
     /** The task started the box (and stops it afterwards if nobody else is active). */
     startedBox: z.boolean(),
@@ -103,13 +116,22 @@ export const taskSettingsSchema = z
       .int()
       .min(1)
       .max(7 * 24 * 60),
-    /** What task_complete needs: an open pull request, a pushed branch, or nothing. */
+    /**
+     * When a task is done: its pull requests are merged (until then it is in review, and review
+     * comments and failed checks go back to the agent), its branch is pushed, or the agent says so.
+     */
     verify: z.enum(["pull_request", "pushed", "none"]),
     /** Stop the box afterwards when the task started it and nobody else is active. */
     stopBox: z.boolean(),
   })
   .meta({ id: "TaskSettings" });
 export type TaskSettings = z.infer<typeof taskSettingsSchema>;
+
+/** Settings as the API returns them: plus whether a GitHub token is stored (never the token). */
+export const taskSettingsInfoSchema = taskSettingsSchema
+  .extend({ githubTokenSet: z.boolean() })
+  .meta({ id: "TaskSettingsInfo" });
+export type TaskSettingsInfo = z.infer<typeof taskSettingsInfoSchema>;
 
 export const DEFAULT_TASK_SETTINGS: TaskSettings = {
   runtimeMinutes: 120,

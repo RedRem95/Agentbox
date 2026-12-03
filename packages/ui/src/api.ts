@@ -39,6 +39,7 @@ import type {
   Task,
   TaskCreate,
   TaskSettings,
+  TaskSettingsInfo,
   Token,
   TokenCreate,
   TokenCreated,
@@ -266,8 +267,11 @@ export const api = {
     request<Task>("POST", `/api/v1/tasks/${enc(id)}/follow-up`, { text }),
   removeTaskWorktrees: (id: string) =>
     request<Task>("DELETE", `/api/v1/tasks/${enc(id)}/worktrees`),
-  taskSettings: () => request<TaskSettings>("GET", "/api/v1/settings/tasks"),
-  setTaskSettings: (s: TaskSettings) => request<TaskSettings>("PUT", "/api/v1/settings/tasks", s),
+  taskSettings: () => request<TaskSettingsInfo>("GET", "/api/v1/settings/tasks"),
+  setTaskSettings: (s: TaskSettings) =>
+    request<TaskSettingsInfo>("PUT", "/api/v1/settings/tasks", s),
+  setGithubToken: (value: string | null) =>
+    request<TaskSettingsInfo>("PUT", "/api/v1/settings/tasks/github-token", { value }),
 
   // ---- app ports and previews
   ports: (id: string) => request<ProjectPorts>("GET", `/api/v1/projects/${enc(id)}/ports`),

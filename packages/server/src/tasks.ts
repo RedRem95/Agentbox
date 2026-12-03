@@ -26,9 +26,19 @@ import { badRequest, conflict, notFound } from "./errors.ts";
 import type { Links } from "./link.ts";
 import type { Projects } from "./projects.ts";
 import type { Push } from "./push.ts";
+import {
+  AGENT_MARK,
+  type Feedback,
+  feedbackMessage,
+  type GithubGet,
+  type PrRef,
+  parsePr,
+  prStatus,
+  tokenGet,
+} from "./review.ts";
 import type { Questions, Sessions } from "./sessions.ts";
 import type { Spaces } from "./spaces.ts";
-import type { Settings } from "./vault.ts";
+import type { Settings, Vault } from "./vault.ts";
 import type { Webhooks } from "./webhooks.ts";
 
 type Row = typeof tasks.$inferSelect;
@@ -36,7 +46,19 @@ type Row = typeof tasks.$inferSelect;
 const PORT_FIRST = 20_000;
 const PORTS_EACH = 10;
 const START_TIMEOUT_MS = 15 * 60_000;
-const CLEANUP_EVERY_MS = 10 * 60_000;
+/** How often pull requests of tasks in review are looked at. */
+const REVIEW_EVERY_MS = 3 * 60_000;
+const GITHUB_TOKEN: [string, string] = ["settings", "github-token"];
+
+/** Review watching, kept with the task (seen feedback is internal). */
+interface ReviewRow {
+  since: string;
+  lastCheck: string | null;
+  via: "token" | "box" | null;
+  rounds: number;
+  error: string | null;
+  seen: string[];
+}
 
 const newId = () => `t${randomBytes(5).toString("hex").slice(0, 7)}`;
 const nowIso = () => new Date().toISOString();
@@ -54,6 +76,7 @@ export interface TaskServices {
   settings: Settings;
   webhooks: Webhooks;
   push: Push;
+  vault: Vault;
 }
 
 interface ExecResult {
@@ -69,7 +92,9 @@ interface ExecResult {
  */
 export class Tasks {
   private preparing = new Set<string>();
-  private lastCleanup = 0;
+  private lastReview = 0;
+  /** Tests replace this (GitHub with the token). */
+  githubFetch: typeof fetch = fetch;
   private ticking: Promise<void> | null = null;
 
   /** The demo uses counted IDs, so screenshots stay the same. */
@@ -97,6 +122,17 @@ export class Tasks {
     return this.settings();
   }
 
+  githubTokenSet(): boolean {
+    return this.s.vault.get(...GITHUB_TOKEN) !== null;
+  }
+
+  /** A token that may read pull requests, so the server watches reviews itself. */
+  setGithubToken(value: string | null, actor: Actor): void {
+    if (value === null) this.s.vault.remove(...GITHUB_TOKEN);
+    else this.s.vault.set(...GITHUB_TOKEN, value.trim());
+    record(this.s.db, actor, "settings.github-token", null, { set: value !== null });
+  }
+
   // ---- reading
 
   private view(r: Row): Task {
@@ -115,6 +151,9 @@ export class Tasks {
       repos: r.repos,
       portBase: r.portBase,
       result: (r.result as TaskResult | null) ?? null,
+      review: r.review
+        ? (({ seen: _seen, since: _since, ...rest }: ReviewRow) => rest)(r.review as ReviewRow)
+        : null,
       followUps: r.followUps,
       startedBox: r.startedBox,
       worktrees: r.worktrees as Task["worktrees"],
@@ -182,11 +221,13 @@ export class Tasks {
         ? "task.needs_you"
         : state === "stalled"
           ? "task.stalled"
-          : state === "done"
-            ? "task.done"
-            : state === "cancelled"
-              ? "task.cancelled"
-              : null;
+          : state === "in_review"
+            ? "task.in_review"
+            : state === "done"
+              ? "task.done"
+              : state === "cancelled"
+                ? "task.cancelled"
+                : null;
     if (event) this.s.webhooks.emit(event, t.project, { task: t });
     if (state === "stalled" || state === "failed") {
       void this.s.push.send({
@@ -196,7 +237,7 @@ export class Tasks {
         tag: `task-${t.id}`,
       });
     }
-    if (final) void this.afterFinal(t);
+    if (final || state === "in_review") void this.afterFinal(t);
   }
 
   private projectName(id: string): string {
@@ -317,9 +358,9 @@ export class Tasks {
         console.error(`agentbox: task ${r.id}:`, e);
       }
     }
-    if (Date.now() - this.lastCleanup > CLEANUP_EVERY_MS) {
-      this.lastCleanup = Date.now();
-      await this.cleanupMerged().catch(() => {});
+    if (Date.now() - this.lastReview > REVIEW_EVERY_MS) {
+      this.lastReview = Date.now();
+      await this.watchReviews().catch((e) => console.error("agentbox: reviews:", e));
     }
   }
 
@@ -353,6 +394,13 @@ export class Tasks {
       if (this.preparing.has(r.id)) return;
       this.preparing.add(r.id);
       void this.prepare(r.id).finally(() => this.preparing.delete(r.id));
+      return;
+    }
+    if (r.state === "in_review") return;
+    // Feedback that waited for the box to come up.
+    if (r.pendingMessage && r.sessionId && this.s.links.connected(project)) {
+      this.update(r.id, { pendingMessage: null });
+      this.s.links.prompt(r.sessionId, r.pendingMessage, SYSTEM);
       return;
     }
     // working, needs_you, stalled
@@ -478,6 +526,9 @@ export class Tasks {
       `Ports $AGENTBOX_PORT_BASE to $AGENTBOX_PORT_BASE+9 (${t.portBase}–${(t.portBase ?? 0) + 9}) are yours for servers and tests.`,
       database ? "$DATABASE_URL is this task's own database; it is dropped after the task." : null,
       "When you are done, call `task_complete` (MCP server `agentbox`) with a short summary and the pull request URLs. If nothing had to change, call it with `no_changes: true`. If you are stuck, ask with `ask_user`.",
+      repos.length && this.settings().verify === "pull_request"
+        ? `The task ends when the pull request is merged. Review comments and failed checks come back to you here; if you reply on the pull request, put ${AGENT_MARK} in the comment.`
+        : null,
       "Pushing other branches, force pushes and merging are refused. Installing packages and sudo ask the user.",
     ].filter((l): l is string => l !== null);
     return [
@@ -523,7 +574,8 @@ export class Tasks {
 
   onSessionState(s: Session, previous: SessionState): void {
     const r = this.bySession(s.id);
-    if (!r || TASK_FINAL.has(r.state as TaskState)) return;
+    if (!r || TASK_FINAL.has(r.state as TaskState) || r.state === "in_review") return;
+    if (r.pendingMessage) return;
     if (s.state === "error") {
       this.to(r.id, "stalled", `The agent stopped: ${s.error ?? "error"}`);
       return;
@@ -666,15 +718,138 @@ export class Tasks {
       noChanges: Boolean(input.noChanges),
       checks,
     };
-    this.to(id, "done", null, { result });
+    // With pull requests, the task is in review until they are merged; feedback goes back to it.
+    if (set.verify === "pull_request" && prs.length) {
+      const prev = r.review as ReviewRow | null;
+      const review: ReviewRow = {
+        since: nowIso(),
+        lastCheck: null,
+        via: null,
+        rounds: prev?.rounds ?? 0,
+        error: null,
+        seen: prev?.seen ?? [],
+      };
+      this.to(id, "in_review", null, { result, review, followUps: 0 });
+      // look soon, then every few minutes
+      this.lastReview = Math.min(this.lastReview, Date.now() - REVIEW_EVERY_MS + 30_000);
+    } else {
+      this.to(id, "done", null, { result });
+    }
     return { ok: true, task: this.get(id) };
+  }
+
+  // ---- review
+
+  /** Where to ask GitHub for a project's pull requests: the token, else gh in the running box. */
+  private github(project: string): { get: GithubGet; via: "token" | "box" } | null {
+    const token = this.s.vault.get(...GITHUB_TOKEN);
+    if (token) return { get: tokenGet(token, this.githubFetch), via: "token" };
+    if (!this.s.links.connected(project)) return null;
+    return {
+      via: "box",
+      get: async (host, path) => {
+        const res = await this.exec(project, `gh api --hostname ${sh(host)} ${sh(path)}`, 60_000);
+        if (res.code !== 0) throw new Error(res.stderr.trim().split("\n").pop() || "gh failed");
+        return JSON.parse(res.stdout);
+      },
+    };
+  }
+
+  /** Looks at the pull requests of every task in review. */
+  async watchReviews(): Promise<void> {
+    for (const r of this.s.db.select().from(tasks).where(eq(tasks.state, "in_review")).all()) {
+      await this.watch(r).catch((e) => {
+        const review = {
+          ...(r.review as ReviewRow),
+          error: (e as Error).message,
+          lastCheck: nowIso(),
+        };
+        this.update(r.id, { review });
+      });
+    }
+  }
+
+  private async watch(r: Row): Promise<void> {
+    const review = r.review as ReviewRow;
+    const prs = ((r.result as TaskResult | null)?.pullRequests ?? [])
+      .map((p) => parsePr(p.url))
+      .filter((p): p is PrRef => p !== null);
+    if (!prs.length) return;
+    const gh = this.github(r.projectId);
+    if (!gh) {
+      this.update(r.id, {
+        review: {
+          ...review,
+          error: "The box is off and there is no GitHub token in Settings › Tasks",
+        },
+      });
+      return;
+    }
+    const statuses = await Promise.all(
+      prs.map(async (pr) => ({ pr, s: await prStatus(gh.get, pr) })),
+    );
+    const checked = { ...review, lastCheck: nowIso(), via: gh.via, error: null };
+    if (statuses.every((x) => x.s.state === "merged")) {
+      this.to(r.id, "done", null, { review: checked });
+      await this.removeWorktrees(r.id, SYSTEM).catch(() => {});
+      return;
+    }
+    if (statuses.every((x) => x.s.state !== "open")) {
+      this.to(r.id, "cancelled", "The pull request was closed without merging", {
+        review: checked,
+      });
+      return;
+    }
+    const seen = new Set(review.seen);
+    const fresh: { pr: PrRef; f: Feedback }[] = [];
+    for (const { pr, s } of statuses) {
+      for (const f of s.feedback) {
+        if (seen.has(f.id)) continue;
+        // Comments from before the agent finished were there when it finished.
+        if (f.kind !== "check" && f.at && f.at < review.since) {
+          seen.add(f.id);
+          continue;
+        }
+        seen.add(f.id);
+        fresh.push({ pr, f });
+      }
+    }
+    const next = { ...checked, seen: [...seen].slice(-2000) };
+    if (!fresh.length) {
+      this.update(r.id, { review: next });
+      return;
+    }
+    const message = feedbackMessage(r.id, fresh);
+    const runtime = r.runtimeMinutes ?? this.settings().runtimeMinutes;
+    this.to(
+      r.id,
+      "working",
+      `Review feedback: ${fresh.length} ${fresh.length === 1 ? "item" : "items"}`,
+      {
+        review: { ...next, rounds: next.rounds + 1 },
+        followUps: 0,
+        deadline: new Date(Date.now() + runtime * 60_000).toISOString(),
+        pendingMessage: message,
+      },
+    );
+    // The agent picks it up in its own session, with everything it knew; the box starts if needed.
+    if (this.s.links.connected(r.projectId)) {
+      this.update(r.id, { pendingMessage: null });
+      if (r.sessionId) this.s.links.prompt(r.sessionId, message, SYSTEM);
+    } else {
+      const running = this.s.boxes.runningProjectIds().includes(r.projectId);
+      if (!running) {
+        await this.s.boxes.setDesired(r.projectId, "running", SYSTEM).catch(() => {});
+        this.update(r.id, { startedBox: true });
+      }
+    }
   }
 
   /** After a task: stop the box it started, if nobody else is busy in it. */
   private async afterFinal(t: Task): Promise<void> {
     if (!t.startedBox || !this.settings().stopBox) return;
     const others = this.list({ project: t.project }).filter(
-      (x) => x.id !== t.id && !TASK_FINAL.has(x.state),
+      (x) => x.id !== t.id && !TASK_FINAL.has(x.state) && x.state !== "in_review",
     );
     if (others.length) return;
     const busy = this.s.sessions
@@ -686,26 +861,5 @@ export class Tasks {
       );
     if (busy) return;
     await this.s.boxes.setDesired(t.project, "stopped", SYSTEM).catch(() => {});
-  }
-
-  /** Done tasks whose pull requests are merged or closed: their worktrees go. */
-  private async cleanupMerged(): Promise<void> {
-    for (const r of this.s.db
-      .select()
-      .from(tasks)
-      .where(and(eq(tasks.state, "done"), eq(tasks.worktrees, "kept")))
-      .all()) {
-      const result = r.result as TaskResult | null;
-      const prs = result?.pullRequests ?? [];
-      if (!prs.length || !this.s.links.connected(r.projectId)) continue;
-      const script = prs
-        .map((pr) => `gh pr view ${sh(pr.url)} --json state --jq .state 2>/dev/null || echo ERR`)
-        .join("\n");
-      const res = await this.exec(r.projectId, script, 60_000).catch(() => null);
-      const states = res?.stdout.trim().split("\n") ?? [];
-      if (states.length === prs.length && states.every((x) => x === "MERGED" || x === "CLOSED")) {
-        await this.removeWorktrees(r.id, SYSTEM).catch(() => {});
-      }
-    }
   }
 }

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Sheet, Spinner, Switch, useToast } from "../components.tsx";
 import { agentName } from "./Sessions.tsx";
+import { GithubTokenCard } from "./TaskToken.tsx";
 
 const STATE: Record<TaskState, { label: string; cls: string; dot: string }> = {
   queued: { label: "Queued", cls: "pill-stopped", dot: "" },
@@ -12,6 +13,7 @@ const STATE: Record<TaskState, { label: string; cls: string; dot: string }> = {
   working: { label: "Working", cls: "pill-accent", dot: "dot-accent dot-pulse" },
   needs_you: { label: "Needs you", cls: "pill-hot", dot: "dot-hot" },
   stalled: { label: "Stalled", cls: "pill-warn", dot: "dot-warn" },
+  in_review: { label: "In review", cls: "pill-accent", dot: "dot-accent" },
   done: { label: "Done", cls: "pill-running", dot: "dot-ok" },
   cancelled: { label: "Cancelled", cls: "pill-stopped", dot: "" },
   failed: { label: "Failed", cls: "pill-bad", dot: "dot-bad" },
@@ -271,6 +273,26 @@ function TaskSheet({ t, onClose }: { t: Task; onClose: () => void }) {
             </span>
           </div>
         )}
+        {t.state === "in_review" && t.review && (
+          <div className="stack" style={{ gap: 4 }}>
+            <span className="label">Review</span>
+            <span className="small">
+              Done when the pull request is merged. Review comments and failed checks go back to the
+              agent in its session.
+            </span>
+            <span className="small muted">
+              {t.review.lastCheck
+                ? `Looked ${ago(t.review.lastCheck)} ${t.review.via === "token" ? "with the GitHub token" : "with gh in the box"}`
+                : "Not looked yet"}
+              {t.review.rounds ? ` · ${t.review.rounds} rounds of feedback so far` : ""}
+            </span>
+            {t.review.error && (
+              <span className="small" style={{ color: "var(--warn-ink)" }}>
+                {t.review.error}
+              </span>
+            )}
+          </div>
+        )}
         <div className="kv">
           <span className="muted">Branch</span>
           <span className="mono small">{t.branch}</span>
@@ -348,7 +370,12 @@ export function TaskSettingsTab() {
   const [draft, setDraft] = useState<TaskSettings | null>(null);
   const v = draft ?? s.data;
   if (!v) return s.error ? <ErrorAlert error={s.error} /> : <Spinner />;
-  const set = (patch: Partial<TaskSettings>) => setDraft({ ...v, ...patch });
+  const set = (patch: Partial<TaskSettings>) => {
+    const { githubTokenSet: _t, ...rest } = { ...v, ...patch } as TaskSettings & {
+      githubTokenSet?: boolean;
+    };
+    setDraft(rest);
+  };
   const num = (key: "runtimeMinutes" | "questionMinutes", label: string, hint: string) => (
     <Field label={label} hint={hint}>
       {(id) => (
@@ -370,7 +397,7 @@ export function TaskSettingsTab() {
         <span className="small muted">
           A task is a prompt for one agent in one project. It runs in worktrees of its own on
           task/&lt;id&gt; with a fixed permission profile, and ends when agentbox has checked the
-          result.
+          result: by default when its pull request is merged.
         </span>
         {num(
           "runtimeMinutes",
@@ -388,7 +415,7 @@ export function TaskSettingsTab() {
             <legend className="sr-only">Done when</legend>
             {(
               [
-                ["pull_request", "Pull request open"],
+                ["pull_request", "Pull request merged"],
                 ["pushed", "Branch pushed"],
                 ["none", "Agent says so"],
               ] as const
@@ -405,8 +432,9 @@ export function TaskSettingsTab() {
             ))}
           </fieldset>
           <span className="small muted">
-            What agentbox checks in the box before a task counts as done. A task that needed no
-            changes is done when nothing changed.
+            With pull requests, a task is in review once agentbox has checked the pushed branch and
+            the open pull request, and done when it is merged; review comments and failed checks go
+            back to the agent. A task that needed no changes is done when nothing changed.
           </span>
         </div>
         <div className="check-row">
@@ -429,7 +457,10 @@ export function TaskSettingsTab() {
             disabled={!draft}
             onClick={async () => {
               try {
-                qc.setQueryData(["task-settings"], await api.setTaskSettings(v));
+                const { githubTokenSet: _t, ...plain } = v as TaskSettings & {
+                  githubTokenSet?: boolean;
+                };
+                qc.setQueryData(["task-settings"], await api.setTaskSettings(plain));
                 setDraft(null);
                 toast("Saved");
               } catch (e) {
@@ -441,6 +472,7 @@ export function TaskSettingsTab() {
           </button>
         </div>
       </section>
+      <GithubTokenCard set={Boolean(s.data?.githubTokenSet)} />
       <section className="card">
         <h2 className="h2">Permission profile</h2>
         <span className="small muted">

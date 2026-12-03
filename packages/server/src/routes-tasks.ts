@@ -2,6 +2,7 @@ import {
   taskCompleteSchema,
   taskCreateSchema,
   taskSchema,
+  taskSettingsInfoSchema,
   taskSettingsSchema,
   taskStateSchema,
 } from "@agentbox/shared";
@@ -25,9 +26,25 @@ export function taskRoutes(app: OpenAPIHono<Env>, tasks: Tasks) {
       path: "/api/v1/settings/tasks",
       tags: ["Tasks"],
       summary: "Runtime limit, how long tasks wait for answers, what counts as done",
-      responses: { 200: json(taskSettingsSchema, "Settings"), ...errors },
+      responses: { 200: json(taskSettingsInfoSchema, "Settings"), ...errors },
     }),
-    (c) => c.json(tasks.settings(), 200),
+    (c) => c.json({ ...tasks.settings(), githubTokenSet: tasks.githubTokenSet() }, 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/api/v1/settings/tasks/github-token",
+      tags: ["Tasks"],
+      summary:
+        "A GitHub token that may read pull requests (null removes it): the server then watches reviews itself, also while the box is off",
+      request: body(z.object({ value: z.string().trim().min(10).max(500).nullable() })),
+      responses: { 200: json(taskSettingsInfoSchema, "Settings"), ...errors },
+    }),
+    (c) => {
+      tasks.setGithubToken(c.req.valid("json").value, c.get("actor"));
+      return c.json({ ...tasks.settings(), githubTokenSet: tasks.githubTokenSet() }, 200);
+    },
   );
 
   app.openapi(
@@ -37,9 +54,16 @@ export function taskRoutes(app: OpenAPIHono<Env>, tasks: Tasks) {
       tags: ["Tasks"],
       summary: "Change the task settings",
       request: body(taskSettingsSchema),
-      responses: { 200: json(taskSettingsSchema, "Settings"), ...errors },
+      responses: { 200: json(taskSettingsInfoSchema, "Settings"), ...errors },
     }),
-    (c) => c.json(tasks.setSettings(c.req.valid("json"), c.get("actor")), 200),
+    (c) =>
+      c.json(
+        {
+          ...tasks.setSettings(c.req.valid("json"), c.get("actor")),
+          githubTokenSet: tasks.githubTokenSet(),
+        },
+        200,
+      ),
   );
 
   app.openapi(

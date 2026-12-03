@@ -381,6 +381,10 @@ export const tasks = sqliteTable(
     deadline: text("deadline"),
     /** When the task last went waiting for an answer. */
     waitingSince: text("waiting_since"),
+    /** JSON: review watching (last check, seen feedback, rounds). */
+    review: text("review", { mode: "json" }),
+    /** Feedback for the agent that waits for the box to come up. */
+    pendingMessage: text("pending_message"),
   },
   (t) => [index("tasks_project").on(t.projectId, t.createdAt)],
 );
