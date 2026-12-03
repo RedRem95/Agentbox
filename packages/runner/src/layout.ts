@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { fillTemplate, type HelperPlugin, parseMemoryGb } from "@agentbox/shared";
-import type { ContainerSpec } from "./docker.ts";
+import type { ContainerSpec, PortBinding } from "./docker.ts";
 
 /**
  * How a project maps onto Docker: container, network and volume names, labels and the container
@@ -38,6 +38,10 @@ export class Names {
   boxVolume(project: string, part: "home" | "src" | "tools" | "sshd") {
     return `${this.prefix}-${project}-${part}`;
   }
+  /** Agent logins, shared by all boxes of this server. */
+  loginsVolume() {
+    return `${this.prefix}-logins`;
+  }
   helperVolume(container: string, key: string) {
     return `${container}-${key}`;
   }
@@ -62,6 +66,8 @@ export interface BoxRun {
   memoryGb: number;
   env: Record<string, string>;
   ssh: { port: number; bind: string } | null;
+  /** More published ports (e.g. RustDesk's direct access). */
+  ports?: PortBinding[];
 }
 
 export const GB = 1024 ** 3;
@@ -105,13 +111,17 @@ export function boxSpec(names: Names, serverId: string, box: BoxRun): ContainerS
       { source: names.boxVolume(p, "src"), target: "/src" },
       { source: names.boxVolume(p, "tools"), target: "/opt/tools" },
       { source: names.boxVolume(p, "sshd"), target: "/persist" },
+      { source: names.loginsVolume(), target: "/persist/logins", shared: true },
     ],
     networks: [{ name: names.network(p), aliases: ["box"] }],
     cpus: box.cpus,
     memoryBytes: Math.round(box.memoryGb * GB),
     devices: [],
     groupAdd: [],
-    ports: box.ssh ? [{ container: 22, host: box.ssh.port, hostIp: box.ssh.bind }] : [],
+    ports: [
+      ...(box.ssh ? [{ container: 22, host: box.ssh.port, hostIp: box.ssh.bind }] : []),
+      ...(box.ports ?? []),
+    ],
     extraHosts: ["host.docker.internal:host-gateway"],
   };
   spec.labels[LABEL.spec] = specHash(spec);

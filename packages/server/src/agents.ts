@@ -1,0 +1,391 @@
+import { helperForBox, type Names } from "@agentbox/runner";
+import {
+  type Actor,
+  AGENT_IDS,
+  AGENTS,
+  type AgentDefaults,
+  type AgentId,
+  type AgentInfo,
+  type AgentOverrides,
+  type AgentSettings,
+  type BoxConfig,
+  DEFAULT_RUSTDESK,
+  defaultAgentDefaults,
+  effectiveAgent,
+  type InstructionsSettings,
+  type Project,
+  type ProjectAgents,
+  type RustDeskSettings,
+} from "@agentbox/shared";
+import { record } from "./audit.ts";
+import type { Db } from "./db/index.ts";
+import { badRequest } from "./errors.ts";
+import type { Helpers } from "./helpers.ts";
+import type { Projects } from "./projects.ts";
+import type { Settings, Vault } from "./vault.ts";
+
+/** Vault scope of the API keys agents use instead of a login. */
+const KEY_SCOPE = "agent-keys";
+const KNOWN_KEYS = new Set(Object.values(AGENTS).flatMap((a) => a.keys.map((k) => k.env)));
+
+export const BROWSER_MCP_VERSION = "0.0.86";
+
+export interface PlannedSession {
+  agent: AgentId;
+  name: string;
+  cwd: string;
+}
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "repo";
+
+/**
+ * Agent defaults (Settings › Agents), project overrides, API keys, instructions and files, and
+ * the configuration a box gets over its link.
+ */
+/** Vault scope of a box's own secrets (token, RustDesk password). */
+export const boxScope = (project: string) => `box:${project}`;
+
+export class Agents {
+  /** Called when something changed that running boxes should get at once (null: all). */
+  onChange: (project: string | null) => void = () => {};
+
+  constructor(
+    private db: Db,
+    private settings: Settings,
+    private vault: Vault,
+    private projects: Projects,
+    private helpers: Helpers,
+    private opts: { names: Names; kvmGid: number | null },
+  ) {}
+
+  // ---- defaults
+
+  defaults(): AgentDefaults {
+    const base = defaultAgentDefaults();
+    const stored = this.settings.get<Partial<AgentDefaults>>("agentDefaults");
+    if (!stored) return base;
+    for (const id of AGENT_IDS) {
+      const a = stored.agents?.[id];
+      if (a) base.agents[id] = { ...base.agents[id], ...a };
+    }
+    if (typeof stored.browser === "boolean") base.browser = stored.browser;
+    return base;
+  }
+
+  setDefaults(d: AgentDefaults, actor: Actor): AgentDefaults {
+    this.settings.set("agentDefaults", d);
+    record(this.db, actor, "agents.defaults", null, d);
+    this.onChange(null);
+    return this.defaults();
+  }
+
+  info(): AgentInfo[] {
+    const set = new Set(this.vault.names(KEY_SCOPE));
+    const logins = new Set(this.settings.get<string[]>("agentLogins") ?? []);
+    const defaults = this.defaults();
+    return AGENT_IDS.map((id) => {
+      const a = AGENTS[id];
+      return {
+        id,
+        name: a.name,
+        packages: a.packages,
+        login: a.login,
+        keys: a.keys.map((k) => ({ ...k, set: set.has(k.env) })),
+        loggedIn: logins.has(id),
+        defaults: defaults.agents[id],
+      };
+    });
+  }
+
+  setKey(env: string, value: string | null, actor: Actor): void {
+    if (!KNOWN_KEYS.has(env)) throw badRequest(`${env} is not a key any agent uses`);
+    if (value === null) this.vault.remove(KEY_SCOPE, env);
+    else this.vault.set(KEY_SCOPE, env, value);
+    record(this.db, actor, value === null ? "agents.key.clear" : "agents.key.set", null, { env });
+  }
+
+  /** API keys as environment variables for every box. */
+  keyEnv(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const env of this.vault.names(KEY_SCOPE)) {
+      const v = this.vault.get(KEY_SCOPE, env);
+      if (v) out[env] = v;
+    }
+    return out;
+  }
+
+  /** A box reported which agents have a stored login (logins are shared by all boxes). */
+  recordLogins(ids: AgentId[]): void {
+    const now = [...new Set(ids)].sort();
+    const before = this.settings.get<string[]>("agentLogins") ?? [];
+    if (JSON.stringify(before) !== JSON.stringify(now)) this.settings.set("agentLogins", now);
+  }
+
+  // ---- instructions and files
+
+  // ---- RustDesk (Settings › General)
+
+  rustdesk(): RustDeskSettings {
+    return { ...DEFAULT_RUSTDESK, ...this.settings.get<Partial<RustDeskSettings>>("rustdesk") };
+  }
+
+  setRustdesk(r: RustDeskSettings, actor: Actor): RustDeskSettings {
+    const clean: RustDeskSettings = {
+      ...r,
+      idServer: r.idServer.trim(),
+      relayServer: r.relayServer.trim(),
+      key: r.key.trim(),
+      apiServer: r.apiServer.trim(),
+    };
+    this.settings.set("rustdesk", clean);
+    record(this.db, actor, "settings.rustdesk", null, clean);
+    return this.rustdesk();
+  }
+
+  /** A box's RustDesk password: the one for all boxes, or its own. */
+  rustdeskPassword(project: string): string {
+    return this.rustdesk().password === "shared"
+      ? this.rustdeskSharedPassword()
+      : this.vault.getOrCreate(boxScope(project), "rustdesk");
+  }
+
+  /** The one password for all boxes; generated on first use unless set. */
+  rustdeskSharedPassword(): string {
+    return this.vault.getOrCreate("rustdesk", "password");
+  }
+
+  rustdeskSharedPasswordSet(): boolean {
+    return this.vault.get("rustdesk", "password") !== null;
+  }
+
+  setRustdeskSharedPassword(value: string, actor: Actor): void {
+    if (value.length < 8) throw badRequest("The password needs at least 8 characters");
+    this.vault.set("rustdesk", "password", value);
+    record(this.db, actor, "settings.rustdesk.password", null);
+  }
+
+  instructionsSettings(): InstructionsSettings {
+    return {
+      instructions: this.settings.get<string>("instructions") ?? "",
+      files: this.settings.get<InstructionsSettings["files"]>("files") ?? [],
+    };
+  }
+
+  setInstructionsSettings(s: InstructionsSettings, actor: Actor): InstructionsSettings {
+    if (s.files.some((f) => f.secret)) {
+      throw badRequest("Global files can't use project secrets; add them to the project instead");
+    }
+    this.settings.set("instructions", s.instructions);
+    this.settings.set("files", s.files);
+    record(this.db, actor, "instructions.update", null, {
+      instructions: `${s.instructions.length} characters`,
+      files: s.files.map((f) => f.path),
+    });
+    this.onChange(null);
+    return this.instructionsSettings();
+  }
+
+  // ---- projects
+
+  effective(p: Project): Record<AgentId, AgentSettings> {
+    const d = this.defaults();
+    return Object.fromEntries(
+      AGENT_IDS.map((id) => [id, effectiveAgent(d.agents[id], p.agents[id])]),
+    ) as Record<AgentId, AgentSettings>;
+  }
+
+  browser(p: Project): boolean {
+    return p.browser ?? this.defaults().browser;
+  }
+
+  /** Named sessions of one agent: `<prefix><project or repo><suffix>` in /src or a repository. */
+  sessionsOf(p: Project, id: AgentId, s: AgentSettings): PlannedSession[] {
+    if (!s.enabled) return [];
+    const out: PlannedSession[] = [];
+    const repoNames = p.repos.map((r) => slug(r.name));
+    if (s.start === "root" || s.start === "both" || p.repos.length === 0) {
+      // Only next to a repository session of the same name does the root one need a suffix.
+      const root = s.start === "both" && repoNames.includes(p.id) ? `${p.id}-root` : p.id;
+      out.push({ agent: id, name: `${s.prefix}${root}${s.suffix}`, cwd: "/src" });
+    }
+    if (s.start === "each-repo" || s.start === "both") {
+      p.repos.forEach((r, i) => {
+        out.push({
+          agent: id,
+          name: `${s.prefix}${repoNames[i]}${s.suffix}`,
+          cwd: `/src/${r.name}`,
+        });
+      });
+    }
+    return out;
+  }
+
+  plan(projectId: string): PlannedSession[] {
+    const p = this.projects.get(projectId);
+    const eff = this.effective(p);
+    return AGENT_IDS.flatMap((id) => this.sessionsOf(p, id, eff[id]));
+  }
+
+  project(projectId: string): ProjectAgents {
+    const p = this.projects.get(projectId);
+    const d = this.defaults();
+    const eff = this.effective(p);
+    return {
+      agents: AGENT_IDS.map((id) => ({
+        id,
+        name: AGENTS[id].name,
+        defaults: d.agents[id],
+        override: p.agents[id] ?? {},
+        effective: eff[id],
+        sessions: this.sessionsOf(p, id, eff[id]).map(({ name, cwd }) => ({ name, cwd })),
+      })),
+      browser: { default: d.browser, override: p.browser },
+    };
+  }
+
+  setProject(
+    projectId: string,
+    agents: AgentOverrides,
+    browser: boolean | null,
+    actor: Actor,
+  ): ProjectAgents {
+    // Drop empty overrides so "reset" leaves nothing behind.
+    const clean: AgentOverrides = {};
+    for (const [id, o] of Object.entries(agents)) {
+      const kept = Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined));
+      if (Object.keys(kept).length) clean[id as AgentId] = kept;
+    }
+    this.projects.setAgents(projectId, clean, browser, actor);
+    this.onChange(projectId);
+    return this.project(projectId);
+  }
+
+  // ---- what a box gets
+
+  /** The agentbox block every agent reads: the box, then global, then project instructions. */
+  instructions(p: Project): string {
+    const runs = this.helpers.runs(p.id);
+    const helpers = runs.map((h) => helperForBox(h, p.id, this.opts.kvmGid));
+    const toolchains = [...new Set(p.repos.flatMap((r) => r.toolchains))];
+    const browser = this.browser(p);
+    const lines: string[] = [
+      "# agentbox",
+      "",
+      `You work in the agentbox box of the project "${p.name}" (${p.id}), as user dev with sudo.`,
+      "The user manages the box in the agentbox web UI; ask them when something there must change.",
+      "",
+      "## Layout",
+      "",
+      p.repos.length
+        ? `- Repositories in /src: ${p.repos.map((r) => `${r.name} (base branch ${r.baseBranch})`).join(", ")}.`
+        : "- /src has no repositories yet.",
+      "- Your session name is in $AGENTBOX_SESSION_NAME. agentbox resumes the session by that name; don't rename it.",
+      "- These survive restarts and recreates: /src, /home/dev, /opt/tools. Everything else (apt packages, /tmp, /etc) is lost on a recreate: tell the user what to add to the project instead.",
+      toolchains.length
+        ? `- Toolchains: ${toolchains.join(", ")} (in /opt/tools). Node, git, gh, jq and ripgrep are always there.`
+        : "- Node, git, gh, jq and ripgrep are installed; more toolchains are set per repository in the project.",
+      `- Limits: ${p.box.cpus} CPUs, ${p.box.memoryGb} GB memory. \`free\` and \`nproc\` show the host; the real limit is in /sys/fs/cgroup/memory.max.`,
+      "",
+      "## Talking to the user",
+      "",
+      "- The MCP server `agentbox` has `ask_user`: use it for decisions you can't make yourself. With `blocking: false` you keep working and the answer arrives later as a message. Set `needs_human: true` when only a person may answer.",
+    ];
+    if (helpers.length) {
+      lines.push(
+        "",
+        "## Helpers",
+        "",
+        "Containers next to this box, reachable by name:",
+        "",
+        ...helpers.map(
+          (h) =>
+            `- \`${h.name}\` (${h.plugin}${h.shared ? ", shared with other projects" : ""}): ${h.info}`,
+        ),
+        "",
+        "`agentbox` MCP tools: `helpers` lists them, `helper_logs` and `helper_restart` where the plugin allows it, `lease` and `release` reserve a shared helper before you change it. The same is available as the `agentbox-box` command.",
+      );
+    }
+    if (browser) {
+      lines.push(
+        "",
+        "## Browser",
+        "",
+        "The MCP server `browser` (Playwright) opens pages, also on localhost in this box: click through what you build, take screenshots, read the console.",
+      );
+    }
+    if (p.desktop.enabled) {
+      lines.push(
+        "",
+        "## Desktop",
+        "",
+        "A desktop runs on DISPLAY=:0; GUI apps you start show up there and the user can watch it in the web UI.",
+      );
+    }
+    const global = this.instructionsSettings().instructions.trim();
+    if (global) lines.push("", "## Instructions", "", global);
+    if (p.instructions.trim()) lines.push("", "## Project instructions", "", p.instructions.trim());
+    return `${lines.join("\n")}\n`;
+  }
+
+  boxConfig(projectId: string): BoxConfig {
+    const p = this.projects.get(projectId);
+    const eff = this.effective(p);
+    const runs = this.helpers.runs(projectId);
+    const mcp: BoxConfig["mcp"] = {
+      agentbox: { command: "agentboxd", args: ["mcp"], env: {} },
+    };
+    for (const h of runs.map((r) => helperForBox(r, projectId, this.opts.kvmGid))) {
+      if (!h.mcp) continue;
+      const [command, ...args] = h.mcp.command ?? [];
+      mcp[h.mcp.name] = h.mcp.url
+        ? { url: h.mcp.url }
+        : { command: command ?? "true", args, env: h.mcp.env ?? {} };
+    }
+    const browser = this.browser(p);
+    if (browser) {
+      mcp.browser = {
+        command: "npx",
+        args: [
+          "-y",
+          `@playwright/mcp@${BROWSER_MCP_VERSION}`,
+          ...(p.desktop.enabled ? [] : ["--headless"]),
+          "--browser",
+          "chromium",
+        ],
+        env: {
+          PLAYWRIGHT_BROWSERS_PATH: "/opt/tools/ms-playwright",
+          ...(p.desktop.enabled ? { DISPLAY: ":0" } : {}),
+        },
+      };
+    }
+    const files: BoxConfig["files"] = [];
+    for (const f of [...this.instructionsSettings().files, ...p.files]) {
+      if (f.secret) {
+        const v = this.projects.secretValue(projectId, f.secret);
+        if (v !== null) files.push({ path: f.path, content: v, mode: 0o600 });
+      } else {
+        files.push({ path: f.path, content: f.content ?? "", mode: 0o644 });
+      }
+    }
+    return {
+      project: { id: p.id, name: p.name },
+      agents: AGENT_IDS.map((id) => ({
+        id,
+        enabled: eff[id].enabled,
+        packages: AGENTS[id].packages,
+        credentials: AGENTS[id].credentials,
+        instructions: AGENTS[id].instructions,
+        mcp: AGENTS[id].mcp,
+      })),
+      instructions: this.instructions(p),
+      files,
+      mcp,
+      browser,
+      desktop: p.desktop,
+    };
+  }
+}

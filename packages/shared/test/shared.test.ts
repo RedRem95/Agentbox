@@ -63,9 +63,8 @@ describe(".agentbox.yaml", () => {
     const { file } = parseAgentboxFile(
       "version: 1\nagents:\n  claude: { start: both }\n  codex: { enabled: false }\nhelpers:\n  db: { plugin: postgres }\n",
     );
-    expect(pendingSections(file)).toEqual([
-      { section: "Agents", items: ["claude (/src + each repo)", "codex (off)"] },
-    ]);
+    // Agents are applied since milestone 3; only tasks are kept.
+    expect(pendingSections(file)).toEqual([]);
     expect(() =>
       parseAgentboxFile("version: 1\nagents: { claude: { start: everywhere } }\n"),
     ).toThrow("agents.claude.start");

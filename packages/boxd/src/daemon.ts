@@ -1,0 +1,291 @@
+import {
+  type AgentId,
+  type BoxConfig,
+  type BoxToServer,
+  type LinkSession,
+  parseTunnelFrame,
+  type ServerToBox,
+  tunnelFrame,
+} from "@agentbox/shared";
+import { VERSION } from "@agentbox/shared/version";
+import { AgentProcess } from "./agent.ts";
+import { Terminals } from "./herdr.ts";
+import {
+  desktopRunning,
+  installAgents,
+  installBrowser,
+  installedAgents,
+  registerMcp,
+  rustdeskId,
+  type SetupPaths,
+  syncLogins,
+  writeFiles,
+  writeInstructions,
+} from "./setup.ts";
+
+export interface DaemonOptions {
+  serverUrl: string;
+  token: string;
+  paths: SetupPaths;
+  /**
+   * The command for an agent's ACP side. Default: the agent's own; the fake agent replaces it in
+   * tests, the demo and the end-to-end run.
+   */
+  agentCommand?: (s: LinkSession) => string[];
+  /** Demo and tests: don't install, register or write anything outside the paths. */
+  dryRun?: boolean;
+  /** Fake agents: configure everything, but install no agents or browser. */
+  skipInstalls?: boolean;
+  log?: (msg: string) => void;
+}
+
+interface TcpSocket {
+  write(d: Uint8Array): number;
+  end(): void;
+}
+
+/**
+ * agentboxd: the box's end of the link to the server. Dials out (no ports opened in the box),
+ * applies the configuration it gets, runs agents over ACP, hands sessions to herdr and tunnels
+ * the desktop.
+ */
+export class Daemon {
+  private ws: WebSocket | null = null;
+  private stopped = false;
+  private backoff = 1000;
+  private agents = new Map<string, AgentProcess>();
+  private tunnels = new Map<number, TcpSocket>();
+  private terminals: Terminals;
+  private config: BoxConfig | null = null;
+  private logins: AgentId[] = [];
+  private installed: AgentId[] = [];
+  private loginTimer: ReturnType<typeof setInterval> | null = null;
+  private setupRunning: Promise<void> = Promise.resolve();
+  private log: (msg: string) => void;
+  /** Resolves once connected the first time (tests). */
+  readonly connected: Promise<void>;
+  private onConnected: () => void = () => {};
+
+  constructor(private opts: DaemonOptions) {
+    this.terminals = new Terminals(opts.paths.run);
+    this.log = opts.log ?? ((m) => console.error(`[agentboxd] ${m}`));
+    this.connected = new Promise((r) => {
+      this.onConnected = r;
+    });
+  }
+
+  start(): void {
+    this.connect();
+    if (!this.opts.dryRun) {
+      this.loginTimer = setInterval(() => this.refreshLogins(), 10_000);
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.loginTimer) clearInterval(this.loginTimer);
+    for (const a of this.agents.values()) a.close();
+    this.agents.clear();
+    for (const t of this.tunnels.values()) t.end();
+    this.ws?.close();
+  }
+
+  private connect(): void {
+    if (this.stopped) return;
+    const url = `${this.opts.serverUrl.replace(/^http/, "ws")}/api/v1/box/connect`;
+    const ws = new WebSocket(url, {
+      headers: { authorization: `Bearer ${this.opts.token}` },
+    } as never);
+    ws.binaryType = "arraybuffer";
+    this.ws = ws;
+    ws.onopen = () => {
+      this.backoff = 1000;
+      void this.hello();
+      this.onConnected();
+    };
+    ws.onmessage = (e) => {
+      if (typeof e.data === "string") {
+        try {
+          this.handle(JSON.parse(e.data) as ServerToBox);
+        } catch (err) {
+          this.log(`bad message: ${(err as Error).message}`);
+        }
+      } else {
+        const { ch, data } = parseTunnelFrame(new Uint8Array(e.data as ArrayBuffer));
+        this.tunnels.get(ch)?.write(data);
+      }
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      // The server ends every session with the connection.
+      for (const a of this.agents.values()) a.close();
+      this.agents.clear();
+      for (const t of this.tunnels.values()) t.end();
+      this.tunnels.clear();
+      if (this.stopped) return;
+      setTimeout(() => this.connect(), this.backoff);
+      this.backoff = Math.min(this.backoff * 2, 30_000);
+    };
+    ws.onerror = () => {};
+  }
+
+  private send(msg: BoxToServer): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  private async hello(): Promise<void> {
+    if (!this.opts.dryRun) {
+      this.logins = syncLogins(this.opts.paths, this.log);
+      this.installed = installedAgents();
+    }
+    const desktop = this.opts.dryRun ? false : desktopRunning();
+    this.send({
+      t: "hello",
+      version: VERSION,
+      logins: this.logins,
+      installed: this.installed,
+      rustdeskId: desktop ? await rustdeskId() : null,
+      desktop,
+    });
+  }
+
+  private refreshLogins(): void {
+    const logins = syncLogins(this.opts.paths, this.log);
+    const installed = installedAgents();
+    if (JSON.stringify([logins, installed]) !== JSON.stringify([this.logins, this.installed])) {
+      this.logins = logins;
+      this.installed = installed;
+      this.send({ t: "logins", logins, installed });
+    }
+  }
+
+  private applyConfig(config: BoxConfig): void {
+    this.config = config;
+    if (this.opts.dryRun) return;
+    const { paths } = this.opts;
+    try {
+      writeInstructions(paths, config);
+      for (const a of config.agents) registerMcp(paths, a.id, config.mcp);
+      writeFiles(config, this.log);
+    } catch (e) {
+      this.log(`applying the configuration failed: ${(e as Error).message}`);
+    }
+    if (this.opts.skipInstalls) return;
+    // Installs take a while; one at a time, in the background.
+    this.setupRunning = this.setupRunning.then(async () => {
+      try {
+        if (await installAgents(paths, config, this.log)) this.refreshLogins();
+        await installBrowser(paths, config, this.log);
+      } catch (e) {
+        this.log(`installing failed: ${(e as Error).message}`);
+      }
+    });
+  }
+
+  private command(s: LinkSession): string[] {
+    return this.opts.agentCommand?.(s) ?? s.acp;
+  }
+
+  private agentFor(s: LinkSession): AgentProcess {
+    let a = this.agents.get(s.id);
+    if (!a) {
+      a = new AgentProcess(s, (m) => this.send(m), {
+        command: this.command(s),
+        // Inside a box these are set already; the demo and tests run daemons in one process.
+        env: { AGENTBOX_SERVER_URL: this.opts.serverUrl, AGENTBOX_TOKEN: this.opts.token },
+      });
+      this.agents.set(s.id, a);
+      const created = a;
+      void created.exited().then(() => {
+        if (this.agents.get(s.id) === created) this.agents.delete(s.id);
+      });
+    }
+    return a;
+  }
+
+  handle(msg: ServerToBox): void {
+    switch (msg.t) {
+      case "config":
+        this.applyConfig(msg.config);
+        return;
+      case "open": {
+        const s = msg.session;
+        if (!this.opts.agentCommand && !Bun.which(s.acp[0] ?? "")) {
+          const installing = this.config?.agents.find((a) => a.id === s.agent)?.enabled;
+          this.send({
+            t: "state",
+            session: s.id,
+            state: "error",
+            error: installing
+              ? `${s.agent} is still being installed in this box; try again in a minute.`
+              : `${s.agent} is not installed in this box. Turn it on in the project's agents.`,
+          });
+          return;
+        }
+        this.agentFor(s);
+        return;
+      }
+      case "prompt":
+        this.agents.get(msg.session)?.prompt(msg.text);
+        return;
+      case "cancel":
+        this.agents.get(msg.session)?.cancel();
+        return;
+      case "close": {
+        const a = this.agents.get(msg.session);
+        this.agents.delete(msg.session);
+        a?.close();
+        void this.terminals.close(msg.session).catch(() => {});
+        return;
+      }
+      case "terminal": {
+        const a = this.agents.get(msg.session.id);
+        const acpId = a?.acpSessionId ?? msg.session.acpSessionId;
+        this.agents.delete(msg.session.id);
+        a?.close();
+        void this.terminals.open(msg.session, acpId).catch((e) => {
+          this.send({ t: "notice", session: msg.session.id, text: (e as Error).message });
+        });
+        return;
+      }
+      case "chat":
+        void this.terminals.close(msg.session).catch(() => {});
+        return;
+      case "permission.answer":
+        for (const a of this.agents.values())
+          if (a.answer(msg.request, msg.option, msg.text)) return;
+        return;
+      case "tunnel.open":
+        void this.openTunnel(msg.ch, msg.port);
+        return;
+      case "tunnel.close":
+        this.tunnels.get(msg.ch)?.end();
+        this.tunnels.delete(msg.ch);
+        return;
+    }
+  }
+
+  private async openTunnel(ch: number, port: number): Promise<void> {
+    try {
+      const sock = await Bun.connect({
+        hostname: "127.0.0.1",
+        port,
+        socket: {
+          data: (_s, d) => {
+            this.ws?.send(tunnelFrame(ch, new Uint8Array(d)));
+          },
+          close: () => {
+            if (this.tunnels.delete(ch)) this.send({ t: "tunnel.close", ch });
+          },
+          error: () => {
+            if (this.tunnels.delete(ch)) this.send({ t: "tunnel.close", ch });
+          },
+        },
+      });
+      this.tunnels.set(ch, sock);
+    } catch {
+      this.send({ t: "tunnel.close", ch });
+    }
+  }
+}

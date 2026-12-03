@@ -1,7 +1,27 @@
 # syntax=docker/dockerfile:1
 # agentbox-box: the container the agents work in. One per project; the runner starts it with the
-# project's settings in AGENTBOX_SPEC. Toolchains are installed on first start into /opt/tools
-# (a volume), so the image stays small and a recreate doesn't download them again.
+# project's settings in AGENTBOX_SPEC. Toolchains and agents are installed on first start into
+# /opt/tools (a volume), so the image stays small and a recreate doesn't download them again.
+
+# agentboxd: the daemon that links the box to the server (one file, built from packages/boxd).
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS boxd
+ARG TARGETARCH
+WORKDIR /src
+COPY package.json bun.lock tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/runner/package.json packages/runner/
+COPY packages/boxd/package.json packages/boxd/
+COPY packages/server/package.json packages/server/
+COPY packages/ui/package.json packages/ui/
+COPY packages/cli/package.json packages/cli/
+RUN bun install --frozen-lockfile
+COPY packages/shared packages/shared
+COPY packages/boxd packages/boxd
+# the version lives only here (AGENTS.md)
+COPY cli/agentbox_cli/__init__.py cli/agentbox_cli/__init__.py
+RUN case "${TARGETARCH:-amd64}" in arm64) t=bun-linux-arm64 ;; *) t=bun-linux-x64 ;; esac \
+ && bun build --compile --minify --target="$t" packages/boxd/src/main.ts --outfile /out/agentboxd
+
 FROM node:22-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -34,7 +54,7 @@ RUN set -e; \
 
 RUN userdel -r node \
     && useradd -m -u 1000 -s /bin/bash dev \
-    && mkdir -p /src /opt/tools/bin /persist /run/sshd /etc/agentbox \
+    && mkdir -p /src /opt/tools/bin /persist/logins /run/sshd /etc/agentbox \
     && chown -R dev:dev /src /opt/tools \
     && rm -f /etc/ssh/ssh_host_*
 
@@ -64,7 +84,10 @@ RUN { \
 COPY docker/box/entrypoint.sh /usr/local/bin/agentbox-entrypoint
 COPY docker/box/agentbox-box.sh /usr/local/bin/agentbox-box
 COPY docker/box/adb-watch.sh /usr/local/bin/adb-watch
-RUN chmod +x /usr/local/bin/agentbox-entrypoint /usr/local/bin/agentbox-box /usr/local/bin/adb-watch
+COPY docker/box/desktop.sh /usr/local/bin/agentbox-desktop
+COPY --from=boxd /out/agentboxd /usr/local/bin/agentboxd
+RUN chmod +x /usr/local/bin/agentbox-entrypoint /usr/local/bin/agentbox-box /usr/local/bin/adb-watch \
+        /usr/local/bin/agentbox-desktop /usr/local/bin/agentboxd
 
 EXPOSE 22
 # Ready once toolchains are installed and repositories cloned (can take a while the first time).

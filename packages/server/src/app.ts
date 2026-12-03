@@ -20,6 +20,7 @@ import {
   projectToFile,
   repoInputSchema,
   repoPatchSchema,
+  rustdeskDirect,
   setupSchema,
   stringifyAgentboxFile,
 } from "@agentbox/shared";
@@ -29,6 +30,7 @@ import type { Hono, Env as HonoEnv } from "hono";
 import { getConnInfo, upgradeWebSocket } from "hono/bun";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
+import { Agents } from "./agents.ts";
 import { listAudit, record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
 import { Boxes, type BoxOptions } from "./boxes.ts";
@@ -38,12 +40,16 @@ import { Follows } from "./follow.ts";
 import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
 import { Leases } from "./leases.ts";
+import { type LinkSocket, Links } from "./link.ts";
 import { Plugins } from "./plugins.ts";
-import { Projects } from "./projects.ts";
+import { Projects, projectSecretScope } from "./projects.ts";
+import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
 import { draftFromRepo, draftFromYaml } from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
+import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
+import { Hub, Questions, Sessions } from "./sessions.ts";
 import { Settings, Vault } from "./vault.ts";
 
 export interface AppOptions {
@@ -56,6 +62,8 @@ export interface AppOptions {
   secretKey?: Buffer;
   /** The runner. Without docker, projects can be configured but boxes don't start. */
   runner?: Partial<BoxOptions>;
+  /** Extra environment for every box (tests: AGENTBOX_FAKE_AGENTS=1). */
+  boxEnv?: Record<string, string>;
   /** What this host offers to helper plugins; default: looked up. */
   host?: { kvm: boolean; gpu: boolean };
 }
@@ -96,10 +104,10 @@ function hostInfo() {
 
 export function createApp(opts: AppOptions) {
   const { db, auth } = opts;
-  const projects = new Projects(db);
   const git = opts.git ?? {};
   const settings = new Settings(db);
   const vault = new Vault(db, opts.secretKey ?? randomBytes(32));
+  const projects = new Projects(db, vault);
   const names = opts.runner?.names ?? new Names(process.env.AGENTBOX_NAME_PREFIX || "agentbox");
   const plugins = new Plugins(
     db,
@@ -117,12 +125,76 @@ export function createApp(opts: AppOptions) {
     serverUrl: null,
     selfContainer: null,
     ssh: { bind: "0.0.0.0", from: 2222, to: 2299 },
+    rustdesk: { bind: "0.0.0.0", from: 21200, to: 21299 },
     kvmGid: kvmGid(),
     hostName: hostInfo().name,
     ...opts.runner,
     names,
   });
   const follows = new Follows(db, projects, helpers, git);
+
+  // Agents, sessions and questions (milestone 3).
+  const hub = new Hub();
+  const agents = new Agents(db, settings, vault, projects, helpers, {
+    names,
+    kvmGid: kvmGid(),
+  });
+  const sessions = new Sessions(db, hub);
+  const questions = new Questions(db, hub, sessions);
+  const links = new Links(db, sessions, questions, agents);
+  const push = new Push(db, vault);
+  agents.onChange = (p) => links.pushConfig(p);
+  follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });
+  questions.onAsked = (q) => {
+    const p = (() => {
+      try {
+        return projects.get(q.project).name;
+      } catch {
+        return q.project;
+      }
+    })();
+    void push.send({
+      title: q.sessionName ? `${q.sessionName} · ${p}` : p,
+      body: q.text,
+      url: q.session ? `/sessions/${q.session}` : "/sessions",
+      tag: `question-${q.id}`,
+    });
+  };
+  // What a box needs from the agent side: API keys, project secrets, the desktop.
+  boxes.extras = (p) => {
+    const env: Record<string, string> = { ...opts.boxEnv, ...agents.keyEnv() };
+    const secretEnv: Record<string, string> = {};
+    for (const sec of p.secrets) {
+      const v = sec.env ? vault.get(projectSecretScope(p.id), sec.name) : null;
+      if (sec.env && v !== null) secretEnv[sec.env] = v;
+    }
+    Object.assign(env, secretEnv);
+    if (p.desktop.enabled) env.DISPLAY = ":0";
+    const rd = p.desktop.enabled && p.desktop.rustdesk ? agents.rustdesk() : null;
+    if (rd) env.RUSTDESK_PASSWORD = agents.rustdeskPassword(p.id);
+    const server = rd && {
+      mode: rd.mode,
+      direct: rustdeskDirect(rd),
+      ...(rd.mode === "own"
+        ? {
+            idServer: rd.idServer,
+            relayServer: rd.relayServer,
+            key: rd.key,
+            apiServer: rd.apiServer,
+          }
+        : {}),
+    };
+    return {
+      env,
+      spec: { desktop: server ? { ...p.desktop, server } : p.desktop },
+      areas: {
+        keys: agents.keyEnv(),
+        secrets: secretEnv,
+        desktop: [p.desktop, server, env.RUSTDESK_PASSWORD ?? null],
+      },
+      rustdeskDirect: Boolean(server?.direct),
+    };
+  };
   // A box that just started: is there a newer .agentbox.yaml?
   boxes.onStarted = (p) => void follows.check(p).catch(() => {});
 
@@ -200,6 +272,15 @@ export function createApp(opts: AppOptions) {
       return c.json(errorBody("unauthorized", "Sign in first"), 401);
     }
     await next();
+  });
+
+  // Running boxes get configuration changes at once (instructions, files, helpers, agents).
+  app.use("/api/v1/*", async (c, next) => {
+    await next();
+    if (!UNSAFE.has(c.req.method) || c.res.status >= 400) return;
+    const m = c.req.path.match(/^\/api\/v1\/projects\/([a-z0-9-]+)(\/|$)/);
+    if (m?.[1]) links.pushConfig(m[1]);
+    else if (/^\/api\/v1\/(settings|plugins)\//.test(c.req.path)) links.pushConfig(null);
   });
 
   const isHttps = (c: { req: { url: string; header(n: string): string | undefined } }) =>
@@ -589,6 +670,55 @@ export function createApp(opts: AppOptions) {
     hostKvm: () => opts.host?.kvm ?? hasKvm(),
   });
 
+  agentRoutes(app, { db, agents, projects, sessions, questions, links, push, hub, vault, boxes });
+
+  // The box's daemon (agentboxd) dials in here with its box token.
+  app.get(
+    "/api/v1/box/connect",
+    async (c, next) => {
+      if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+        return c.json(errorBody("bad_request", "WebSocket expected"), 400);
+      }
+      await next();
+    },
+    upgradeWebSocket((c) => {
+      const project = c.get("boxProject") as string;
+      let sock: LinkSocket | null = null;
+      return {
+        onOpen(_e, ws) {
+          sock = {
+            send: (d) => ws.send(d as string),
+            close: (code, reason) => ws.close(code, reason),
+          };
+          links.attach(project, sock);
+        },
+        async onMessage(e) {
+          const d = e.data as unknown;
+          if (typeof d === "string") {
+            try {
+              links.handle(project, JSON.parse(d));
+            } catch {
+              // ignore malformed frames
+            }
+            return;
+          }
+          const bytes =
+            d instanceof Uint8Array
+              ? d
+              : d instanceof ArrayBuffer
+                ? new Uint8Array(d)
+                : d instanceof Blob
+                  ? new Uint8Array(await d.arrayBuffer())
+                  : null;
+          if (bytes) links.handleBinary(project, bytes);
+        },
+        onClose() {
+          if (sock) links.detach(project, sock);
+        },
+      };
+    }),
+  );
+
   // Terminal into a running box over a WebSocket. Text frames are JSON: {"t":"in","d":"..."} or
   // {"t":"resize","cols":80,"rows":24}; the box's output comes back as binary frames.
   app.get(
@@ -608,7 +738,13 @@ export function createApp(opts: AppOptions) {
     },
     upgradeWebSocket((c) => {
       const id = c.req.param("id") as string;
-      const shell = c.req.query("shell") === "herdr" ? "herdr" : "bash";
+      const agentSession = c.req.query("session");
+      const shell: "bash" | "herdr" | string[] =
+        agentSession && /^[a-z0-9]{1,20}$/.test(agentSession)
+          ? ["agentboxd", "attach", agentSession]
+          : c.req.query("shell") === "herdr"
+            ? "herdr"
+            : "bash";
       const cols = Math.min(500, Math.max(10, Number(c.req.query("cols")) || 100));
       const rows = Math.min(200, Math.max(5, Number(c.req.query("rows")) || 30));
       const actor = c.get("actor");
@@ -617,7 +753,9 @@ export function createApp(opts: AppOptions) {
         async onOpen(_e, ws) {
           try {
             session = await boxes.terminal(id, shell, { cols, rows });
-            record(db, actor, "box.terminal", id, { shell });
+            record(db, actor, "box.terminal", id, {
+              shell: agentSession ? `session ${agentSession}` : shell,
+            });
             session.onData((chunk) => ws.send(new Uint8Array(chunk)));
             session.onExit(() => ws.close(1000, "exited"));
           } catch (e) {
@@ -642,6 +780,58 @@ export function createApp(opts: AppOptions) {
         },
         onClose() {
           session?.close();
+        },
+      };
+    }),
+  );
+
+  // The box's desktop (VNC) through its link, for the noVNC viewer in the web UI.
+  app.get(
+    "/api/v1/projects/:id/desktop/vnc",
+    async (c, next) => {
+      const origin = c.req.header("origin");
+      const host = c.req.header("x-forwarded-host") ?? c.req.header("host");
+      if (origin && new URL(origin).host !== host) {
+        return c.json(errorBody("forbidden_origin", "Request from a foreign origin"), 403);
+      }
+      if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+        return c.json(errorBody("bad_request", "WebSocket expected"), 400);
+      }
+      if (!projects.get(c.req.param("id")).desktop.enabled) {
+        return c.json(errorBody("no_desktop", "The desktop is off for this project"), 409);
+      }
+      await next();
+    },
+    upgradeWebSocket((c) => {
+      const id = c.req.param("id") as string;
+      const actor = c.get("actor");
+      let tunnel: { send(d: Uint8Array): void; close(): void } | null = null;
+      return {
+        onOpen(_e, ws) {
+          try {
+            tunnel = links.openTunnel(id, 5900, {
+              onData: (d) => ws.send(d as unknown as ArrayBuffer),
+              onClose: () => ws.close(1000, "closed"),
+            });
+            record(db, actor, "desktop.view", id);
+          } catch {
+            ws.close(1011, "The box is not running");
+          }
+        },
+        async onMessage(e) {
+          const d = e.data as unknown;
+          const bytes =
+            d instanceof Uint8Array
+              ? d
+              : d instanceof ArrayBuffer
+                ? new Uint8Array(d)
+                : d instanceof Blob
+                  ? new Uint8Array(await d.arrayBuffer())
+                  : null;
+          if (bytes) tunnel?.send(bytes);
+        },
+        onClose() {
+          tunnel?.close();
         },
       };
     }),
@@ -680,7 +870,22 @@ export function createApp(opts: AppOptions) {
 
   if (opts.uiDir) mountUi(app, opts.uiDir);
   return Object.assign(app, {
-    services: { projects, helpers, plugins, leases, boxes, settings, vault, follows },
+    services: {
+      projects,
+      helpers,
+      plugins,
+      leases,
+      boxes,
+      settings,
+      vault,
+      follows,
+      agents,
+      sessions,
+      questions,
+      links,
+      push,
+      hub,
+    },
   });
 }
 

@@ -22,6 +22,14 @@ const ICONS = {
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",
   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
   repo: "M6 3h11v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M4 17a2 2 0 0 1 2-2h11",
+  send: "M4 12l16-8-6 16-3-7z M11 13l9-9",
+  stop: "M7 7h10v10H7z",
+  terminal: "M4 5h16v14H4z M7 9l3 3-3 3 M12 15h5",
+  chat: "M4 5h16v11H9l-5 4z",
+  bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0",
+  desktop: "M3 4h18v12H3z M8 20h8 M12 16v4",
+  agent: "M8 4h8v4H8z M5 8h14v11H5z M9 12h0 M15 12h0 M9 16h6",
+  trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
 } as const;
 export type IconName = keyof typeof ICONS;
 

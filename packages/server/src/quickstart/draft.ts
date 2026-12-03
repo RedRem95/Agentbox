@@ -1,13 +1,22 @@
 import {
+  AGENT_IDS,
   type AgentboxFile,
   AgentboxFileError,
+  type AgentId,
+  type AgentOverrides,
+  agentOverrideSchema,
   DEFAULT_BASE_BRANCH,
   DEFAULT_BOX,
+  DEFAULT_DESKTOP,
   type Decision,
   type Draft,
+  type FileEntry,
+  fileEntrySchema,
   formatMemoryLabel,
   type HelperInput,
   type HelperPlugin,
+  isInstructionsPath,
+  type ProjectCreate,
   parseAgentboxFile,
   parseHelperPlugin,
   parseMemoryGb,
@@ -16,6 +25,7 @@ import {
   type RepoInput,
   repoKey,
   repoNameFromUrl,
+  secretDeclSchema,
 } from "@agentbox/shared";
 import { badRequest } from "../errors.ts";
 import type { Plugins } from "../plugins.ts";
@@ -41,7 +51,12 @@ interface ReadRepo {
   fileError: string | null;
   warnings: string[];
   detection: Detection;
+  /** Files the `.agentbox.yaml` points to (instructions, files[].from). */
+  referenced: Map<string, string>;
 }
+
+const MAX_REFERENCED = 20;
+const MAX_REFERENCED_CHARS = 100_000;
 
 async function readRepo(url: string, git: GitOptions): Promise<ReadRepo> {
   const repo = await openRepo(url, git);
@@ -74,9 +89,22 @@ async function readRepo(url: string, git: GitOptions): Promise<ReadRepo> {
         plugins.set(name, { yaml, plugin: null, error: (e as Error).message });
       }
     }
+    const referenced = new Map<string, string>();
+    const wanted = [
+      ...(file?.instructions && isInstructionsPath(file.instructions) ? [file.instructions] : []),
+      ...(file?.files ?? []).flatMap((f) => (f.from ? [f.from] : [])),
+    ]
+      .map((x) => x.replace(/^\.\//, ""))
+      .filter((x) => !x.split("/").includes(".."))
+      .slice(0, MAX_REFERENCED);
+    for (const path of wanted) {
+      const text = await repo.read(path);
+      if (text !== null && text.length <= MAX_REFERENCED_CHARS) referenced.set(path, text);
+    }
     return {
       url,
       plugins,
+      referenced,
       commit: repo.commit,
       defaultBranch: repo.defaultBranch,
       fileText,
@@ -202,6 +230,89 @@ function helpersOf(
   return { helpers, decisions };
 }
 
+/** Agents, browser, instructions, files, secrets and desktop from the file. */
+function agentPart(
+  file: AgentboxFile,
+  primary: ReadRepo | undefined,
+  notes: string[],
+): Partial<ProjectCreate> {
+  const out: Partial<ProjectCreate> = {};
+  const fromRepo = (path: string): string | null => {
+    const key = path.replace(/^\.\//, "");
+    if (!primary) {
+      notes.push(`${path} can only be read from a repository; left out.`);
+      return null;
+    }
+    const text = primary.referenced.get(key);
+    if (text === undefined) notes.push(`${path} was not found in the repository; left out.`);
+    return text ?? null;
+  };
+  if (file.agents) {
+    const agents: AgentOverrides = {};
+    for (const [name, a] of Object.entries(file.agents)) {
+      if (!(AGENT_IDS as readonly string[]).includes(name)) {
+        notes.push(`Unknown agent "${name}" ignored.`);
+        continue;
+      }
+      const parsed = agentOverrideSchema.safeParse({
+        enabled: a.enabled,
+        start: a.start,
+        resume: a.resume,
+        prefix: a.prefix,
+        suffix: a.suffix,
+      });
+      if (!parsed.success) {
+        notes.push(`Agent ${name}: ${parsed.error.issues[0]?.message ?? "invalid"}; left out.`);
+        continue;
+      }
+      agents[name as AgentId] = Object.fromEntries(
+        Object.entries(parsed.data).filter(([, v]) => v !== undefined),
+      );
+    }
+    if (Object.keys(agents).length) out.agents = agents;
+  }
+  if (file.browser !== undefined) out.browser = file.browser;
+  if (file.instructions) {
+    const text = isInstructionsPath(file.instructions)
+      ? fromRepo(file.instructions)
+      : file.instructions;
+    if (text) out.instructions = text.slice(0, 50_000);
+  }
+  const secrets = [];
+  for (const sec of file.secrets ?? []) {
+    const parsed = secretDeclSchema.safeParse({
+      name: sec.name,
+      description: sec.description ?? "",
+      env: sec.env ?? null,
+    });
+    if (parsed.success) secrets.push(parsed.data);
+    else
+      notes.push(`Secret ${sec.name}: ${parsed.error.issues[0]?.message ?? "invalid"}; left out.`);
+  }
+  if (secrets.length) out.secrets = secrets;
+  const files: FileEntry[] = [];
+  for (const f of file.files ?? []) {
+    const content = f.from ? fromRepo(f.from) : f.content;
+    if (f.from && content === null) continue;
+    if (f.secret && !secrets.some((x) => x.name === f.secret)) {
+      notes.push(`${f.path} uses the undeclared secret ${f.secret}; left out.`);
+      continue;
+    }
+    const parsed = fileEntrySchema.safeParse(
+      f.secret ? { path: f.path, secret: f.secret } : { path: f.path, content: content ?? "" },
+    );
+    if (parsed.success) files.push(parsed.data);
+    else notes.push(`${f.path}: ${parsed.error.issues[0]?.message ?? "invalid"}; left out.`);
+  }
+  if (files.length) out.files = files;
+  if (file.desktop) {
+    const d = { ...DEFAULT_DESKTOP, ...file.desktop };
+    if (/^\d{3,4}x\d{3,4}$/.test(d.resolution)) out.desktop = d;
+    else notes.push(`Desktop resolution "${d.resolution}" is not a size like 1600x900; left out.`);
+  }
+  return out;
+}
+
 /**
  * Builds the pre-filled project form from a parsed file. `primary` is the repository the file
  * came from (absent for a pasted export); `others` are the further repositories it lists, as far as
@@ -259,6 +370,7 @@ export function fileToDraft(
   const { box, decision } = boxDecision(file, notes);
   const name = file.project?.name ?? (primary ? repoNameFromUrl(primary.url) : "New project");
   const helpers = helpersOf(file, opts.plugins, primary?.plugins ?? new Map(), notes);
+  const agentSettings = agentPart(file, primary, notes);
   return {
     project: {
       name,
@@ -266,6 +378,7 @@ export function fileToDraft(
       box,
       repos,
       ...(helpers.helpers.length ? { helpers: helpers.helpers } : {}),
+      ...agentSettings,
     },
     decisions: [...(decision ? [decision] : []), ...helpers.decisions],
     kept: pendingSections(file),

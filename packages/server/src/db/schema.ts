@@ -42,8 +42,25 @@ export const projects = sqliteTable("projects", {
   source: text("source", { mode: "json" }),
   /** Host port for SSH into the box; assigned on first start. */
   sshPort: integer("ssh_port").unique(),
+  /** Host port for RustDesk's direct access, while it is on. */
+  rustdeskPort: integer("rustdesk_port").unique(),
   /** JSON: the `.agentbox.yaml` the project follows, and what was read last. */
   follow: text("follow", { mode: "json" }),
+  /** JSON: changes against the agent defaults, per agent. */
+  agents: text("agents", { mode: "json" })
+    .$type<Record<string, Record<string, unknown>>>()
+    .notNull()
+    .default(sql`'{}'`),
+  /** null: the default from Settings. */
+  browser: integer("browser", { mode: "boolean" }),
+  instructions: text("instructions").notNull().default(""),
+  files: text("files", { mode: "json" }).$type<unknown[]>().notNull().default(sql`'[]'`),
+  /** Declared secrets (name, description, env); values are in `secrets`. */
+  secretDecls: text("secret_decls", { mode: "json" })
+    .$type<unknown[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  desktop: text("desktop", { mode: "json" }),
   createdAt: text("created_at").notNull().default(now),
   updatedAt: text("updated_at").notNull().default(now),
 });
@@ -153,3 +170,78 @@ export const leases = sqliteTable(
   },
   (t) => [uniqueIndex("leases_container").on(t.container)],
 );
+
+/** Agent sessions: named ones from the agent settings, and ones added by hand. */
+export const agentSessions = sqliteTable(
+  "agent_sessions",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    agent: text("agent").notNull(),
+    name: text("name").notNull(),
+    cwd: text("cwd").notNull(),
+    named: integer("named", { mode: "boolean" }).notNull().default(false),
+    /** The agent's own session ID (ACP), to resume it. */
+    acpSessionId: text("acp_session_id"),
+    state: text("state").notNull().default("stopped"),
+    title: text("title"),
+    lastText: text("last_text"),
+    error: text("error"),
+    createdAt: text("created_at").notNull().default(now),
+    lastActivityAt: text("last_activity_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("agent_sessions_project_agent_name").on(t.projectId, t.agent, t.name)],
+);
+
+/** What happened in a session: messages, tool calls, plans, questions. */
+export const sessionEvents = sqliteTable(
+  "session_events",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => agentSessions.id, { onDelete: "cascade" }),
+    at: text("at").notNull().default(now),
+    kind: text("kind").notNull(),
+    data: text("data", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [index("session_events_session").on(t.sessionId, t.id)],
+);
+
+/** Questions from agents and who answered them. */
+export const questions = sqliteTable(
+  "questions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    sessionId: text("session_id").references(() => agentSessions.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(),
+    blocking: integer("blocking", { mode: "boolean" }).notNull(),
+    text: text("text").notNull(),
+    detail: text("detail"),
+    options: text("options", { mode: "json" }).$type<unknown[]>().notNull(),
+    allowText: integer("allow_text", { mode: "boolean" }).notNull(),
+    needsHuman: integer("needs_human", { mode: "boolean" }).notNull().default(false),
+    state: text("state").notNull().default("open"),
+    answer: text("answer", { mode: "json" }),
+    answeredBy: text("answered_by", { mode: "json" }),
+    /** The box's request ID for permission requests. */
+    request: text("request"),
+    createdAt: text("created_at").notNull().default(now),
+    answeredAt: text("answered_at"),
+  },
+  (t) => [index("questions_state").on(t.state, t.id)],
+);
+
+/** Browsers that get web push notifications. */
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  endpoint: text("endpoint").primaryKey(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  createdAt: text("created_at").notNull().default(now),
+});

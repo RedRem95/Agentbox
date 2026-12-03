@@ -152,6 +152,7 @@ async function main() {
 
     // The quickstart above shows Mosaicast as a new project; now create it like a user would.
     await createFromRepo(api, MOSAICAST_URL);
+    await seedSettings(api);
     for (const p of ["mosaicast", "jourfold", "agentbox"]) {
       await api("POST", `/api/v1/projects/${p}/box/start`);
     }
@@ -165,6 +166,7 @@ async function main() {
     // agentbox's file changes upstream: the overview suggests the changes.
     git.update("RedRem95/Agentbox", { ".agentbox.yaml": AGENTBOX_UPDATE });
     await api("POST", "/api/v1/projects/agentbox/follow/check");
+    await seedAgents(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -208,8 +210,46 @@ async function main() {
     await shoot("monitor-containers", {}, open("/monitor", "Recent logs"));
     await shoot("monitor-containers", { phone: true }, open("/monitor", "agentbox-shared-phone"));
     await shoot("monitor-system", {}, open("/monitor?tab=system", "Checks"));
+    await shoot("sessions-list", {}, open("/sessions", "Needs you"));
+    await shoot("sessions-list", { phone: true }, open("/sessions", "Needs you"));
+    const chat = (name: string, text: string) => async (page: Page) => {
+      const list = await api("GET", "/api/v1/sessions?project=mosaicast");
+      const s = list.find(
+        (x: { name: string; agent: string }) => x.name === name && x.agent === "claude",
+      );
+      await open(`/sessions/${s.id}`, text)(page);
+    };
+    await shoot("session-chat", {}, chat(CORE_SESSION, "all green"));
+    await shoot("session-chat", { phone: true }, chat(CORE_SESSION, "all green"));
+    await shoot("session-chat", { theme: "light" }, chat(CORE_SESSION, "all green"));
+    await shoot("session-question", {}, chat("mosaicast", "Always allow"));
+    await shoot("session-question", { phone: true }, chat("mosaicast", "Always allow"));
+    await shoot("project-agents", {}, open("/projects/mosaicast?tab=agents", "Browser for agents"));
+    await shoot(
+      "project-instructions",
+      {},
+      open("/projects/mosaicast?tab=instructions", "Project instructions"),
+    );
+    await shoot("monitor-agents", {}, open("/monitor?tab=agents", "Agent processes"));
+    await shoot("settings-agents", {}, open("/settings?tab=agents", "What every agent gets"));
+    await shoot(
+      "settings-instructions",
+      {},
+      open("/settings?tab=instructions", "Placed into every box"),
+    );
     await shoot("settings-general", {}, open("/settings", "Appearance"));
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
+    const rustdesk = async (page: Page) => {
+      await open("/settings", "Appearance")(page);
+      await page.getByRole("heading", { name: "RustDesk" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
+      });
+    };
+    await shoot("settings-rustdesk", {}, rustdesk);
+    await shoot("settings-rustdesk-lan", {}, async (page) => {
+      await rustdesk(page);
+      await page.getByRole("button", { name: "LAN only" }).click();
+    });
     await shoot(
       "settings-plugins",
       {},
@@ -227,6 +267,91 @@ async function main() {
     process.exit(1);
   }
 }
+
+const CORE_SESSION = "mosaicast-core";
+
+/** Agent settings, instructions and a secret: before the boxes start, so nothing is pending. */
+async function seedSettings(api: Call) {
+  await api("PUT", "/api/v1/settings/instructions", {
+    instructions: DEMO_INSTRUCTIONS,
+    files: [{ path: "/home/dev/.npmrc", content: "fund=false\naudit=false\n" }],
+  });
+  await api("PUT", "/api/v1/settings/rustdesk", {
+    mode: "own",
+    idServer: "rustdesk.example.com",
+    relayServer: "",
+    key: "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=",
+    apiServer: "",
+    direct: true,
+    password: "shared",
+  });
+  await api("PUT", "/api/v1/projects/mosaicast/agents", {
+    agents: { claude: { enabled: true, start: "both" }, codex: { enabled: true } },
+    browser: null,
+  });
+  await api("PATCH", "/api/v1/projects/mosaicast", { instructions: MOSAICAST_INSTRUCTIONS });
+  await api("PUT", "/api/v1/projects/mosaicast/secrets", [
+    { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
+  ]);
+  await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** A few sessions with history and open questions. */
+async function seedAgents(api: Call) {
+  const find = async (project: string, name: string, agent = "claude") => {
+    for (let i = 0; i < 100; i++) {
+      const list = await api("GET", `/api/v1/sessions?project=${project}`);
+      const s = list.find(
+        (x: { name: string; agent: string }) => x.name === name && x.agent === agent,
+      );
+      if (s) return s.id as string;
+      await Bun.sleep(100);
+    }
+    throw new Error(`no session ${name} in ${project}`);
+  };
+  const idle = async (id: string) => {
+    for (let i = 0; i < 200; i++) {
+      const s = await api("GET", `/api/v1/sessions/${id}`);
+      if (s.state === "idle") return;
+      await Bun.sleep(50);
+    }
+    throw new Error(`session ${id} did not finish`);
+  };
+  const waitQuestion = async (session: string) => {
+    for (let i = 0; i < 200; i++) {
+      const q = await api("GET", `/api/v1/questions?state=open&session=${session}`);
+      if (q.length) return;
+      await Bun.sleep(50);
+    }
+    throw new Error(`no question from ${session}`);
+  };
+  const core = await find("mosaicast", CORE_SESSION);
+  await api("POST", `/api/v1/sessions/${core}/prompt`, {
+    text: "Tiles from zoom 14 on miss the cache every time. Find out why and fix it.",
+  });
+  await idle(core);
+  const journal = await find("jourfold", "jourfold");
+  await api("POST", `/api/v1/sessions/${journal}/prompt`, {
+    text: "Offline maps: resume a download that broke off instead of starting over.",
+  });
+  await idle(journal);
+  const root = await find("mosaicast", "mosaicast");
+  await api("POST", `/api/v1/sessions/${root}/prompt`, {
+    text: "Thumbnails are slow. Install libvips and use it for the tile previews.",
+  });
+  await waitQuestion(root);
+  const codex = await find("agentbox", "agentbox", "codex");
+  await api("POST", `/api/v1/sessions/${codex}/prompt`, {
+    text: "Write tests for the session queue. Ask me which database they should use.",
+  });
+  await waitQuestion(codex);
+}
+
+const DEMO_INSTRUCTIONS = `Write commit messages, code comments and docs in English.
+Run the tests before you push, and open pull requests against the base branch.`;
+
+const MOSAICAST_INSTRUCTIONS = `Tiles are cached in the postgres helper (table tile_cache).
+Never truncate it in tests: create a database of your own and drop it when you are done.`;
 
 // biome-ignore lint/suspicious/noExplicitAny: demo seeding reads loosely typed JSON
 type Call = (method: string, path: string, body?: unknown) => Promise<any>;

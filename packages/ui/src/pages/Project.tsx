@@ -25,6 +25,7 @@ import {
   shortCommit,
   useToast,
 } from "../components.tsx";
+import { ProjectAgentsTab, ProjectInstructionsTab } from "./Agents.tsx";
 import {
   BoxActions,
   BoxBanner,
@@ -34,15 +35,28 @@ import {
   TerminalTab,
   useBox,
 } from "./Box.tsx";
+import { DesktopCard, DesktopTab } from "./Desktop.tsx";
 import { FollowCard, SuggestionsCard } from "./Follow.tsx";
 import { toolchainsOf } from "./Projects.tsx";
+import { ProjectSessionsCard } from "./Sessions.tsx";
 
-export type ProjectTab = "overview" | "repos" | "helpers" | "terminal" | "general";
+export type ProjectTab =
+  | "overview"
+  | "repos"
+  | "helpers"
+  | "agents"
+  | "instructions"
+  | "terminal"
+  | "desktop"
+  | "general";
 export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "repos", label: "Repositories" },
   { id: "helpers", label: "Helpers" },
+  { id: "agents", label: "Agents" },
+  { id: "instructions", label: "Instructions & files" },
   { id: "terminal", label: "Terminal" },
+  { id: "desktop", label: "Desktop" },
   { id: "general", label: "General" },
 ];
 
@@ -108,7 +122,7 @@ export function ProjectPage() {
         </div>
       </div>
       <div role="tablist" aria-label="Project sections" className="ptabs">
-        {PROJECT_TABS.map((t) => (
+        {PROJECT_TABS.filter((t) => t.id !== "desktop" || p.desktop.enabled).map((t) => (
           <Link
             key={t.id}
             role="tab"
@@ -127,7 +141,10 @@ export function ProjectPage() {
       {tab === "overview" && <Overview p={p} box={box.data} />}
       {tab === "repos" && <Repositories p={p} />}
       {tab === "helpers" && <HelpersTab p={p} box={box.data} />}
+      {tab === "agents" && <ProjectAgentsTab p={p} />}
+      {tab === "instructions" && <ProjectInstructionsTab p={p} />}
       {tab === "terminal" && <TerminalTab p={p} box={box.data} />}
+      {tab === "desktop" && <DesktopTab p={p} running={box.data?.state === "running"} />}
       {tab === "general" && <General p={p} />}
     </div>
   );
@@ -187,6 +204,7 @@ function Overview({ p, box }: { p: Project; box: BoxStatus | undefined }) {
       </div>
 
       <div className="col">
+        <ProjectSessionsCard p={p} />
         <ConnectCard p={p} box={box} />
         {pending.length > 0 && (
           <section className="card">
@@ -666,6 +684,7 @@ function General({ p }: { p: Project }) {
       </form>
 
       <FollowCard p={p} />
+      <DesktopCard p={p} />
 
       <section className="card" style={{ gap: 14 }}>
         <h2 className="h2">Copy or remove</h2>

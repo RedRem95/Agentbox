@@ -1,4 +1,12 @@
 import { z } from "zod";
+import { actorSchema } from "./actor.ts";
+import {
+  agentOverridesSchema,
+  desktopSchema,
+  fileEntrySchema,
+  projectSecretSchema,
+  secretDeclSchema,
+} from "./agents.ts";
 import { helperInputSchema } from "./boxes.ts";
 import { isRepoUrl } from "./repo-url.ts";
 
@@ -103,6 +111,14 @@ export const projectSchema = z
     repos: z.array(repoSchema),
     status: projectStatusSchema,
     source: projectSourceSchema,
+    /** Changes against the agent defaults in Settings › Agents. */
+    agents: agentOverridesSchema,
+    /** null: the default from Settings › Agents. */
+    browser: z.boolean().nullable(),
+    instructions: z.string().max(50_000),
+    files: z.array(fileEntrySchema),
+    secrets: z.array(projectSecretSchema),
+    desktop: desktopSchema,
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -118,6 +134,16 @@ export const projectCreateSchema = z.object({
   /** Defaults to `{ kind: "manual" }`. */
   source: projectSourceSchema.optional(),
   helpers: z.array(helperInputSchema).max(30).optional(),
+  agents: agentOverridesSchema.optional(),
+  browser: z.boolean().nullable().optional(),
+  instructions: z.string().max(50_000).optional(),
+  files: z.array(fileEntrySchema).max(50).optional(),
+  /** Declared secrets; values entered in the form are stored encrypted. */
+  secrets: z
+    .array(secretDeclSchema.extend({ value: z.string().max(20_000).optional() }))
+    .max(50)
+    .optional(),
+  desktop: desktopSchema.optional(),
   /** Helper plugins to install first (from the repository's .agentbox/plugins/). Existing ones stay. */
   plugins: z
     .array(z.object({ yaml: z.string().min(1).max(100_000) }))
@@ -158,6 +184,9 @@ export const projectPatchSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().max(500).optional(),
   box: boxSchema.optional(),
+  instructions: z.string().max(50_000).optional(),
+  files: z.array(fileEntrySchema).max(50).optional(),
+  desktop: desktopSchema.optional(),
 });
 export type ProjectPatch = z.infer<typeof projectPatchSchema>;
 
@@ -196,12 +225,7 @@ export const draftRequestSchema = z.union([
 ]);
 export type DraftRequest = z.infer<typeof draftRequestSchema>;
 
-export const actorSchema = z.object({
-  kind: z.enum(["user", "token", "system"]),
-  name: z.string(),
-  via: z.enum(["web", "cli", "api", "mcp", "system"]),
-});
-export type Actor = z.infer<typeof actorSchema>;
+export { type Actor, actorSchema } from "./actor.ts";
 
 export const auditEventSchema = z
   .object({

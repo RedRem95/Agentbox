@@ -1,5 +1,12 @@
 import { hostname } from "node:os";
-import { DEFAULT_PORT, formatMemoryLabel, type Project, toolchainLabel } from "@agentbox/shared";
+import {
+  DEFAULT_PORT,
+  formatMemoryLabel,
+  type Project,
+  type Question,
+  type Session,
+  toolchainLabel,
+} from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import { CliError, Client } from "./client.ts";
 import { type CliConfig, clearConfig, loadConfig, saveConfig } from "./config.ts";
@@ -16,6 +23,10 @@ Usage:
   agentbox project export <id>                  the project as YAML (.agentbox.yaml format)
   agentbox project start|stop|recreate <id>     the project's box and helpers
   agentbox project status <id> [--json]         state of the box and its containers
+  agentbox session ls [--project ID] [--json]    agent sessions
+  agentbox session send <session> <text>        send a message (queued while the agent works)
+  agentbox question ls [--json]                  open questions from agents
+  agentbox question answer <id> <option|text>   answer by option label or number, or in words
 
 Environment:
   AGENTBOX_SERVER   server URL (default from login, else http://localhost:${DEFAULT_PORT})
@@ -172,6 +183,80 @@ export async function run(argv: string[], io: Io): Promise<number> {
         return 0;
       }
       throw new CliError(`Unknown command: project ${sub ?? ""}\n\n${USAGE}`, 2);
+    }
+    case "session":
+    case "sessions": {
+      const c = new Client(server, token);
+      const json = bool(rest, "--json");
+      const project = flag(rest, "--project");
+      if (sub === "ls" || sub === "list" || (sub === undefined && cmd === "sessions")) {
+        const list = await c.get<Session[]>(
+          `/api/v1/sessions${project ? `?project=${encodeURIComponent(project)}` : ""}`,
+        );
+        if (json) io.out(JSON.stringify(list, null, 2));
+        else if (!list.length) io.out("No sessions yet.");
+        else
+          io.out(
+            table([
+              ["ID", "PROJECT", "NAME", "AGENT", "STATE"],
+              ...list.map((x) => [
+                x.id,
+                x.project,
+                x.name,
+                x.agent,
+                x.openQuestions ? "needs you" : x.state,
+              ]),
+            ]),
+          );
+        return 0;
+      }
+      if (sub === "send") {
+        const [id, ...words] = rest.filter((a) => !a.startsWith("--"));
+        if (!id || !words.length) throw new CliError("agentbox session send <session> <text>", 2);
+        const x = await c.post<Session>(`/api/v1/sessions/${encodeURIComponent(id)}/prompt`, {
+          text: words.join(" "),
+        });
+        io.out(`${x.name}: ${x.queued ? "queued" : "sent"}`);
+        return 0;
+      }
+      throw new CliError(`Unknown command: session ${sub ?? ""}\n\n${USAGE}`, 2);
+    }
+    case "question":
+    case "questions": {
+      const c = new Client(server, token);
+      if (sub === "ls" || sub === "list" || (sub === undefined && cmd === "questions")) {
+        const list = await c.get<Question[]>("/api/v1/questions?state=open");
+        if (bool(rest, "--json")) io.out(JSON.stringify(list, null, 2));
+        else if (!list.length) io.out("No open questions.");
+        else
+          for (const q of list) {
+            io.out(`#${q.id} ${q.project}${q.sessionName ? `/${q.sessionName}` : ""}: ${q.text}`);
+            q.options.forEach((o, i) => {
+              io.out(`    ${i + 1}) ${o.label}`);
+            });
+          }
+        return 0;
+      }
+      if (sub === "answer") {
+        const [id, ...words] = rest;
+        const text = words.join(" ").trim();
+        if (!id || !text) throw new CliError("agentbox question answer <id> <option|text>", 2);
+        const q = (await c.get<Question[]>("/api/v1/questions?state=open")).find(
+          (x) => String(x.id) === id.replace(/^#/, ""),
+        );
+        if (!q) throw new CliError(`No open question #${id}`, 1);
+        const n = Number(text);
+        const opt =
+          q.options.find((o) => o.label.toLowerCase() === text.toLowerCase()) ??
+          (Number.isInteger(n) ? q.options[n - 1] : undefined);
+        const a = await c.post<Question>(
+          `/api/v1/questions/${q.id}/answer`,
+          opt ? { option: opt.id } : { text },
+        );
+        io.out(`#${a.id} answered`);
+        return 0;
+      }
+      throw new CliError(`Unknown command: question ${sub ?? ""}\n\n${USAGE}`, 2);
     }
     default:
       throw new CliError(`Unknown command: ${cmd}\n\n${USAGE}`, 2);

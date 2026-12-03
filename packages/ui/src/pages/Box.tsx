@@ -197,7 +197,7 @@ export function StatusCard({ p, box }: { p: Project; box: BoxStatus | undefined 
   );
 }
 
-function Copyable({ label, value }: { label: string; value: string }) {
+export function Copyable({ label, value }: { label: string; value: string }) {
   const toast = useToast();
   return (
     <div className="stack" style={{ gap: 4 }}>
@@ -652,7 +652,7 @@ function themeColors() {
   return { background: v("--term-bg"), foreground: v("--term-fg"), cursor: v("--accent") };
 }
 
-function Xterm({ url }: { url: (cols: number, rows: number) => string }) {
+export function Xterm({ url }: { url: (cols: number, rows: number) => string }) {
   const host = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState(false);
   useEffect(() => {

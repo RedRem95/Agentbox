@@ -42,6 +42,9 @@ Housekeeping:
   agentbox-box:dev` runs a real box end to end (needs Docker).
 - Tests never touch Docker: they use `FakeDocker` from `packages/runner`. Only the e2e script and
   the CI job of the same name start real containers.
+- Agents in tests, the demo and the e2e run are the fake ACP agent in `packages/boxd`
+  (`agentboxd fake-agent`; `AGENTBOX_FAKE_AGENTS=1` in a box). It plans, reads a file, answers,
+  asks for permission when a prompt mentions "install" and asks the user when it mentions "ask".
 - MVP (`cli/`, `image/`): `cd cli && uv run --with pytest pytest`. Lint: `ruff check cli` and
   `shellcheck` on scripts.
 - User-facing changes get an entry under "Unreleased" in CHANGELOG.md.

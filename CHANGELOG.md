@@ -6,6 +6,52 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – agents and sessions (milestone 3)
+
+- **Agents:** Claude Code, Codex, Gemini CLI, Qwen Code, opencode and Cline. Defaults in
+  Settings › Agents (on/off, where named sessions start, resume, name prefix and suffix); a project
+  changes any of them in its Agents tab and can reset to the default. agentbox installs the agents
+  into the box's tools volume.
+- **Logins** are done once in any box's terminal and shared by all boxes (a volume of their own).
+  API keys and tokens can be stored in Settings › Agents instead.
+- **Sessions:** a new area lists every agent session, grouped by project, sorted per group and
+  filtered by "Needs you" and "Working". A session opens as a chat (messages, thinking, tool
+  calls, the agent's plan) or in the terminal: the agent's own terminal UI on the same session in
+  herdr, taken back into the chat with one click. Messages sent while the agent works wait in a
+  queue. Named sessions (`<prefix><project or repository><suffix>`) are resumed after restarts.
+- **Questions:** permission requests and questions from agents show as cards with options and a
+  free-text answer, in the chat and in the Sessions list. Every answer records who gave it. Agents
+  ask with `ask_user` (blocking, or non-blocking with the answer arriving later as a message) and
+  can mark a question as needing a human.
+- **agentboxd** in the box image: links the box to the server over an outbound WebSocket, drives
+  the agents over ACP, hands sessions to herdr and runs the `agentbox` MCP server (`ask_user`,
+  helpers, logs, restarts, leases) for every agent.
+- **Instructions and files:** global ones in Settings › Instructions & files, the project's in its
+  own tab. Every agent gets an agentbox block in its instructions file (the box, then global, then
+  project instructions). Files are placed into the box on every start and on change, without a
+  recreate.
+- **Secrets** per project: declared with a name, a description and an optional environment
+  variable; values are stored encrypted and never shown again. Files can hold a secret.
+- **Browser for agents:** Playwright with Chromium as the MCP server `browser`, on by default,
+  installed on first use into the tools volume.
+- **Desktop** per project: Xvfb and Openbox in the box, shown in the project's Desktop tab
+  (noVNC through the box's link, no port published), optionally RustDesk. The agents' browser
+  opens visibly there. RustDesk is set up once in Settings › General for all boxes: RustDesk's
+  public servers, your own server (ID and relay server, key, API server) or LAN only without any
+  server; direct connections in the LAN on a port per box (`AGENTBOX_RUSTDESK_PORTS`, default
+  21200-21299); a password per box or one for all boxes. The password is all a client needs, no
+  confirmation in the box. The Desktop tab has copy buttons for ID, address and password.
+- Port ranges (`AGENTBOX_SSH_PORTS`, `AGENTBOX_RUSTDESK_PORTS`) can be moved: a project whose port
+  is outside the range gets a new one from it on its next start.
+- **Notifications:** web push on the devices you turn it on for (Settings › General), when an agent
+  asks something.
+- **Monitor › Agents:** running agent processes, what waits for you and what failed.
+- **Quickstart and following:** agents, browser, instructions (inline or a file in the
+  repository), files, declared secrets and the desktop come from `.agentbox.yaml`; secret values
+  are entered in the form. A followed file suggests agent, browser, desktop and secret changes too.
+- **CLI:** `session ls|send`, `question ls|answer`.
+- `AGENTBOX_BOX_ENV` adds environment variables to every box.
+
 ### Added – boxes, helpers and monitor (milestone 2)
 
 - **Boxes:** Start, Stop and Recreate in the web UI. Saved changes to a running box show as

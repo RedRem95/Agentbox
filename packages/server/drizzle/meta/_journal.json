@@ -15,6 +15,20 @@
       "when": 1796184638241,
       "tag": "0001_boxes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796192697248,
+      "tag": "0002_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796209861636,
+      "tag": "0003_rustdesk_port",
+      "breakpoints": true
     }
   ]
 }

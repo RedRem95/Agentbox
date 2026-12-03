@@ -225,7 +225,7 @@ export const suggestionItemSchema = z.object({
 });
 
 export const suggestionSectionSchema = z.object({
-  key: z.enum(["box", "repos", "helpers"]),
+  key: z.enum(["box", "repos", "helpers", "agents"]),
   title: z.string(),
   conflict: z.boolean(),
   items: z.array(suggestionItemSchema),
@@ -245,5 +245,5 @@ export type Suggestions = z.infer<typeof suggestionsSchema>;
 
 export const applySuggestionsSchema = z.object({
   /** Sections to take from the file. The others keep the project's values. */
-  sections: z.array(z.enum(["box", "repos", "helpers"])),
+  sections: z.array(z.enum(["box", "repos", "helpers", "agents"])),
 });

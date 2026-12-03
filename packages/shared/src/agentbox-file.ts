@@ -53,14 +53,41 @@ export const agentboxFileSchema = z.looseObject({
         enabled: z.boolean().optional(),
         /** Where the agent starts: /src, each repository, or both. */
         start: z.enum(["root", "each-repo", "both"]).optional(),
+        resume: z.boolean().optional(),
+        prefix: z.string().optional(),
+        suffix: z.string().optional(),
       }),
     )
     .optional(),
   browser: z.boolean().optional(),
-  instructions: z.string().optional(),
-  files: z.array(z.looseObject({ path: z.string() })).optional(),
+  /** Project instructions: a path in this repository, or the text itself. */
+  instructions: z.string().max(50_000).optional(),
+  files: z
+    .array(
+      z.looseObject({
+        path: z.string(),
+        /** A file in this repository. */
+        from: z.string().optional(),
+        content: z.string().optional(),
+        secret: z.string().optional(),
+      }),
+    )
+    .optional(),
   secrets: z
-    .array(z.looseObject({ name: z.string(), description: z.string().optional() }))
+    .array(
+      z.looseObject({
+        name: z.string(),
+        description: z.string().optional(),
+        env: z.string().optional(),
+      }),
+    )
+    .optional(),
+  desktop: z
+    .object({
+      enabled: z.boolean().optional(),
+      rustdesk: z.boolean().optional(),
+      resolution: z.string().optional(),
+    })
     .optional(),
   tasks: z.record(z.string(), z.unknown()).optional(),
 });
@@ -131,7 +158,32 @@ export function projectToFile(project: Project, helpers: Helper[] = []): Agentbo
           ),
         }
       : {}),
+    ...(Object.keys(project.agents).length ? { agents: project.agents } : {}),
+    ...(project.browser !== null ? { browser: project.browser } : {}),
+    ...(project.instructions ? { instructions: project.instructions } : {}),
+    ...(project.files.length
+      ? {
+          files: project.files.map((f) =>
+            f.secret ? { path: f.path, secret: f.secret } : { path: f.path, content: f.content },
+          ),
+        }
+      : {}),
+    ...(project.secrets.length
+      ? {
+          secrets: project.secrets.map((x) => ({
+            name: x.name,
+            ...(x.description ? { description: x.description } : {}),
+            ...(x.env ? { env: x.env } : {}),
+          })),
+        }
+      : {}),
+    ...(project.desktop.enabled ? { desktop: project.desktop } : {}),
   };
+}
+
+/** A value of `instructions` that names a file in the repository rather than being the text. */
+export function isInstructionsPath(value: string): boolean {
+  return /^[\w./-]+\.(md|txt|markdown)$/i.test(value.trim()) && !value.includes("\n");
 }
 
 export interface PendingSection {
@@ -139,32 +191,9 @@ export interface PendingSection {
   items: string[];
 }
 
-const START_LABELS = { root: "/src", "each-repo": "each repo", both: "/src + each repo" } as const;
-
-/**
- * Sections of the file this version of agentbox keeps with the project but does not apply yet.
- * Helpers are applied since milestone 2.
- */
+/** Sections of the file this version of agentbox keeps with the project but does not apply yet. */
 export function pendingSections(file: AgentboxFile): PendingSection[] {
   const kept: PendingSection[] = [];
-  if (file.agents && Object.keys(file.agents).length) {
-    kept.push({
-      section: "Agents",
-      items: Object.entries(file.agents).map(([name, a]) =>
-        a.enabled === false
-          ? `${name} (off)`
-          : `${name}${a.start ? ` (${START_LABELS[a.start]})` : ""}`,
-      ),
-    });
-  }
-  if (file.browser !== undefined) {
-    kept.push({ section: "Browser", items: [file.browser ? "on" : "off"] });
-  }
-  if (file.instructions) kept.push({ section: "Instructions", items: [file.instructions] });
-  if (file.files?.length) kept.push({ section: "Files", items: file.files.map((f) => f.path) });
-  if (file.secrets?.length) {
-    kept.push({ section: "Secrets", items: file.secrets.map((s) => s.name) });
-  }
   if (file.tasks) {
     kept.push({
       section: "Tasks",

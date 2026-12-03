@@ -50,14 +50,17 @@ describe("following the .agentbox.yaml", () => {
           "  db: { plugin: postgres, cpus: 2 }\n  browser: { plugin: playwright }",
         )
         .replace("repos:\n", "repos:\n  - url: https://git.example/your-org/plain.git\n")
-        .concat("agents:\n  claude: { start: root }\n"),
+        .concat("agents:\n  claude: { start: both }\n"),
     });
     f = (await s.call("POST", `/api/v1/projects/${id}/follow/check`)).data;
     expect(f.incoming?.commit).toMatch(/^[0-9a-f]{40}$/);
 
     const sug = (await s.call("GET", `/api/v1/projects/${id}/suggestions`)).data;
-    expect(sug.kept).toEqual(["Agents"]);
+    expect(sug.kept).toEqual([]);
     const byKey = Object.fromEntries(sug.sections.map((x: { key: string }) => [x.key, x]));
+    expect(byKey.agents.items).toEqual([
+      { label: "claude: start", current: "root", next: "both", conflict: false },
+    ]);
     // Box: changed on both sides → conflict.
     expect(byKey.box).toMatchObject({
       conflict: true,

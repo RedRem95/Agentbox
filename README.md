@@ -25,8 +25,11 @@ The only thing you need on the host is **Docker**.
 >
 > **Status:** the web UI is in development ([roadmap](docs/ROADMAP.md)). It manages projects
 > (with the [quickstart from `.agentbox.yaml`](docs/CONCEPTS.md#quickstart-from-a-repository-agentboxyaml)),
-> starts boxes and their helpers, and has a monitor and a terminal. Agents in the boxes come with
-> milestone 3; until then the MVP CLI below runs them.
+> starts boxes and their helpers, runs agents in them with a chat and a terminal per session,
+> shows their questions, and has a monitor and a desktop view. Tasks, API tokens and external
+> agents come next; until the web UI is released, the MVP CLI below is the stable way.
+
+![A session: the agent's plan, a tool call and a question waiting for an answer](docs/screenshots/session-question-dark-desktop.png)
 
 Under the hood each box looks like this:
 
