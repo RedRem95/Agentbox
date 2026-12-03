@@ -55,6 +55,7 @@ import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { portRoutes } from "./routes-ports.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
+import { Spaces } from "./spaces.ts";
 import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
 import { Settings, Vault } from "./vault.ts";
 import { Webhooks } from "./webhooks.ts";
@@ -143,6 +144,22 @@ export function createApp(opts: AppOptions) {
     names,
   });
   const follows = new Follows(db, projects, helpers, git);
+  const spaces = new Spaces(
+    db,
+    helpers,
+    names,
+    () => boxes.dockerApi(),
+    kvmGid(),
+    (c) => boxes.containerRunning(c),
+    (c) => boxes.containerExists(c),
+  );
+  helpers.onRemoved = (project, helper) => spaces.release(project, { helper });
+  boxes.afterSync = () => {
+    void (async () => {
+      for (const p of boxes.runningProjectIds()) await spaces.ensureProject(p).catch(() => {});
+      await spaces.work();
+    })();
+  };
 
   // Agents, sessions and questions (milestone 3).
   const hub = new Hub();
@@ -583,6 +600,7 @@ export function createApp(opts: AppOptions) {
     async (c) => {
       const id = c.req.valid("param").id;
       projects.remove(id, c.get("actor"));
+      spaces.release(id);
       helpers.pruneShared();
       await boxes.purge(id).catch((e) => console.error(`agentbox: cleaning up ${id}:`, e));
       return c.body(null, 204);
@@ -1003,6 +1021,7 @@ export function createApp(opts: AppOptions) {
       webhooks,
       mcpTools,
       ports,
+      spaces,
     },
   });
 }

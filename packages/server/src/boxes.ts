@@ -157,6 +157,8 @@ export class Boxes {
   private cpu = new CpuSampler();
   /** Called after every sync with the projects whose box just became ready. */
   onStarted: (project: string) => void = () => {};
+  /** After every reconcile (helper spaces, tasks). */
+  afterSync: () => void = () => {};
   /** A box that was up is gone or stopped. */
   onStopped: (project: string) => void = () => {};
 
@@ -174,6 +176,11 @@ export class Boxes {
 
   get enabled(): boolean {
     return this.opts.docker !== null;
+  }
+
+  /** The runner's Docker, or null without one. */
+  dockerApi(): DockerApi | null {
+    return this.opts.docker;
   }
 
   private get docker(): DockerApi {
@@ -257,6 +264,7 @@ export class Boxes {
         (await docker.list({ [LABEL.server]: this.serverId })).map((c) => [c.name, c]),
       );
       this.dockerError = null;
+      this.looked = true;
     } catch (e) {
       this.dockerError = (e as Error).message;
     }
@@ -274,6 +282,7 @@ export class Boxes {
       }
     }
     for (const p of wasReady) if (!ready.has(p)) this.onStopped(p);
+    this.afterSync();
   }
 
   private joined = new Set<string>();
@@ -503,6 +512,22 @@ export class Boxes {
       }
     }
     return null;
+  }
+
+  /** Whether one of this server's containers runs (as of the last reconcile). */
+  containerRunning(name: string): boolean {
+    return this.actual.get(name)?.status === "running";
+  }
+
+  /** Whether the container exists at all (running or not); true until Docker was asked once. */
+  containerExists(name: string): boolean {
+    return !this.looked || this.actual.has(name);
+  }
+  private looked = false;
+
+  /** Projects whose box should run. */
+  runningProjectIds(): string[] {
+    return this.runningProjects();
   }
 
   appRange(): PortRange {

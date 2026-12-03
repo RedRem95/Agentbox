@@ -301,6 +301,12 @@ export function HelpersTab({ p, box }: { p: Project; box: BoxStatus | undefined 
                   {h.sharedWith.length
                     ? `Also used by ${h.sharedWith.join(", ")}`
                     : "Only this project so far"}
+                  {h.isolation === "own" && " · this project has its own space on it"}
+                </span>
+              )}
+              {h.isolation === "full" && (
+                <span className="small" style={{ color: "var(--warn-ink)" }}>
+                  Every project using it has full access to all of its data.
                 </span>
               )}
               {c?.lease && <span className="small accent-text">Leased by {c.lease.holder}</span>}

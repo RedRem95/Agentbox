@@ -16,6 +16,11 @@ export const helperSchema = z
     container: z.string(),
     /** Other projects using the same shared helper. */
     sharedWith: z.array(z.string()),
+    /**
+     * Shared: "own" when each project gets a space of its own (the plugin's per_project), "full"
+     * when every project using it has full access to all of its data. null for exclusive ones.
+     */
+    isolation: z.enum(["own", "full"]).nullable(),
   })
   .meta({ id: "Helper" });
 export type Helper = z.infer<typeof helperSchema>;

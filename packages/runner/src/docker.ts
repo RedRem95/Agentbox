@@ -100,6 +100,12 @@ export interface ExecOptions {
   rows?: number;
 }
 
+/** A command run to its end in a container: exit code and output (stdout and stderr). */
+export interface RunResult {
+  code: number;
+  output: string;
+}
+
 /** An interactive process in a container (a terminal). */
 export interface ExecSession {
   write(data: string | Uint8Array): void;
@@ -135,6 +141,8 @@ export interface DockerApi {
   removeVolume(name: string): Promise<void>;
   listVolumes(labels: Record<string, string>): Promise<string[]>;
   exec(name: string, opts: ExecOptions): Promise<ExecSession>;
+  /** Runs a command and waits for it (helper spaces: attach, detach). */
+  run(name: string, opts: ExecOptions & { timeoutMs?: number }): Promise<RunResult>;
 }
 
 export class DockerError extends Error {
@@ -560,6 +568,39 @@ export class DockerClient implements DockerApi {
       },
     );
     return attachExec(this, this.socketPath, created.Id);
+  }
+
+  async run(name: string, opts: ExecOptions & { timeoutMs?: number }): Promise<RunResult> {
+    const created = await this.json<{ Id: string }>(
+      "POST",
+      `/containers/${encodeURIComponent(name)}/exec`,
+      {
+        AttachStdin: false,
+        AttachStdout: true,
+        AttachStderr: true,
+        Tty: true,
+        Cmd: opts.cmd,
+        User: opts.user,
+        WorkingDir: opts.workdir,
+        Env: Object.entries(opts.env ?? {}).map(([k, v]) => `${k}=${v}`),
+      },
+    );
+    const session = await attachExec(this, this.socketPath, created.Id);
+    const chunks: Uint8Array[] = [];
+    session.onData((c) => chunks.push(c));
+    const timedOut = await new Promise<boolean>((resolve) => {
+      const t = setTimeout(() => {
+        session.close();
+        resolve(true);
+      }, opts.timeoutMs ?? 60_000);
+      session.onExit(() => {
+        clearTimeout(t);
+        resolve(false);
+      });
+    });
+    const info = await this.json<{ ExitCode: number | null }>("GET", `/exec/${created.Id}/json`);
+    const output = Buffer.concat(chunks).toString("utf8").replace(/\r\n/g, "\n");
+    return { code: timedOut ? -1 : (info.ExitCode ?? -1), output: output.slice(-20_000) };
   }
 
   async resizeExec(id: string, cols: number, rows: number): Promise<void> {

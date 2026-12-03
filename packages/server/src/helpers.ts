@@ -63,6 +63,9 @@ export class Helpers {
         env: s?.env ?? {},
         container: this.names.sharedHelper(r.name),
         sharedWith: users,
+        isolation: this.plugins.get(s?.plugin ?? r.plugin)?.plugin.capabilities.per_project
+          ? "own"
+          : "full",
       };
     }
     return {
@@ -74,6 +77,7 @@ export class Helpers {
       env: r.env,
       container: this.names.helper(r.projectId, r.name),
       sharedWith: [],
+      isolation: null,
     };
   }
 
@@ -169,7 +173,11 @@ export class Helpers {
       this.db.delete(sharedHelpers).where(eq(sharedHelpers.name, name)).run();
     }
     record(this.db, actor, "helper.remove", projectId, { helper: name });
+    this.onRemoved(projectId, name);
   }
+
+  /** A helper left a project (its spaces on the helper are torn down). */
+  onRemoved: (project: string, helper: string) => void = () => {};
 
   /** Called after a project was deleted: drops shared helpers nobody uses any more. */
   pruneShared(): void {
@@ -198,6 +206,14 @@ export class Helpers {
       for (const key of Object.keys(resolved.plugin.secrets)) {
         secrets[key] = this.vault.getOrCreate(scope, key);
       }
+      const space = h.shared ? resolved.plugin.capabilities.per_project : undefined;
+      let projectSecrets: Record<string, string> | undefined;
+      if (space) {
+        projectSecrets = {};
+        for (const key of Object.keys(space.secrets)) {
+          projectSecrets[key] = this.vault.getOrCreate(`${scope}:${projectId}`, key);
+        }
+      }
       out.push({
         name: h.name,
         shared: h.shared,
@@ -207,6 +223,7 @@ export class Helpers {
         memoryGb: h.memoryGb,
         env: h.env,
         secrets,
+        ...(projectSecrets ? { projectSecrets } : {}),
       });
     }
     return out;

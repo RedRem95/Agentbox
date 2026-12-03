@@ -144,6 +144,57 @@ describe("boxes", () => {
     expect((await s.call("GET", "/api/v1/projects/one/helpers")).data[0].cpus).toBe(3);
   });
 
+  test("a shared postgres: each project gets its own role and database", async () => {
+    const { app, s, docker, project } = await setup();
+    const fake = docker as FakeDocker;
+    await project("One");
+    await project("Two");
+    for (const p of ["one", "two"]) {
+      await s.call("POST", `/api/v1/projects/${p}/helpers`, {
+        name: "db",
+        plugin: "postgres",
+        shared: true,
+      });
+    }
+    const listed = (await s.call("GET", "/api/v1/projects/one/helpers")).data[0];
+    expect(listed.isolation).toBe("own");
+    await s.call("POST", "/api/v1/projects/one/box/start");
+    await s.call("POST", "/api/v1/projects/two/box/start");
+    await app.services.boxes.sync();
+    const ran = async (n: number) => {
+      for (let i = 0; i < 100 && fake.runs.length < n; i++) await Bun.sleep(10);
+      return fake.runs;
+    };
+    const runs = await ran(2);
+    const scripts = runs.map((r) => r.cmd.join(" "));
+    expect(runs.every((r) => r.name === "agentbox-shared-db")).toBe(true);
+    expect(scripts.some((x) => x.includes('CREATE ROLE "one"'))).toBe(true);
+    expect(scripts.some((x) => x.includes('CREATE DATABASE "two" OWNER "two"'))).toBe(true);
+
+    // each box gets its own credentials, not the superuser's
+    const env = (p: string) => docker.containers.get(`agentbox-${p}`)?.spec.env ?? {};
+    expect(env("one").PGUSER).toBe("one");
+    expect(env("one").DATABASE_URL).toMatch(/^postgres:\/\/one:[^@]+@db:5432\/one$/);
+    expect(env("two").PGPASSWORD).not.toBe(env("one").PGPASSWORD);
+    const secret = app.services.vault.get("helper:agentbox-shared-db", "password");
+    expect(env("one").PGPASSWORD).not.toBe(secret);
+    expect(app.services.agents.instructions(app.services.projects.get("one"))).toContain(
+      "can't see other projects' data",
+    );
+
+    // a second reconcile doesn't attach again
+    await app.services.boxes.sync();
+    await Bun.sleep(30);
+    expect(fake.runs.length).toBe(2);
+
+    // leaving the helper drops the project's role and data
+    await s.call("DELETE", "/api/v1/projects/one/helpers/db");
+    await ran(3);
+    expect(fake.runs[2]?.cmd.join(" ")).toContain('DROP ROLE IF EXISTS "one"');
+    expect(app.services.spaces.list("one")).toEqual([]);
+    expect(app.services.spaces.list("two")).toMatchObject([{ helper: "db", state: "attached" }]);
+  });
+
   test("KVM plugins need KVM; non-shareable plugins can't be shared", async () => {
     const { s, project } = await setup({ kvm: false });
     await project("Demo");

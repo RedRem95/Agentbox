@@ -7,6 +7,7 @@ import type {
   ExecSession,
   HostFacts,
   ImageInfo,
+  RunResult,
   Stats,
 } from "./docker.ts";
 import { LABEL } from "./layout.ts";
@@ -249,6 +250,17 @@ export class FakeDocker implements DockerApi {
       .filter(([, l]) => Object.entries(labels).every(([k, v]) => l[k] === v))
       .map(([n]) => n)
       .sort();
+  }
+
+  /** Commands run with `run` (tests look at them); `onRun` decides the answer. */
+  runs: { name: string; cmd: string[]; user?: string }[] = [];
+  onRun: (name: string, cmd: string[]) => RunResult = () => ({ code: 0, output: "" });
+
+  async run(name: string, opts: ExecOptions): Promise<RunResult> {
+    const c = this.get(name);
+    if (c.state.status !== "running") throw new Error(`Container ${name} is not running`);
+    this.runs.push({ name, cmd: opts.cmd, user: opts.user });
+    return this.onRun(name, opts.cmd);
   }
 
   async exec(name: string, opts: ExecOptions): Promise<ExecSession> {

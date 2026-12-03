@@ -326,3 +326,27 @@ export const portLabels = sqliteTable(
   },
   (t) => [uniqueIndex("port_labels_pk").on(t.projectId, t.port)],
 );
+
+/**
+ * Spaces agentbox set up on helpers: per project on a shared helper, per task on any helper.
+ * Rows stay while the space exists; "detach" ones are torn down when their container runs.
+ */
+export const helperSpaces = sqliteTable(
+  "helper_spaces",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** The helper's container. */
+    container: text("container").notNull(),
+    helper: text("helper").notNull(),
+    /** Not a foreign key: the space outlives a deleted project until it is torn down. */
+    projectId: text("project_id").notNull(),
+    /** "" for a project's space. */
+    task: text("task").notNull().default(""),
+    /** The filled detach command, so it still works after the plugin or the project changed. */
+    detach: text("detach").notNull(),
+    state: text("state", { enum: ["attached", "detach"] }).notNull(),
+    error: text("error"),
+    updatedAt: text("updated_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("helper_spaces_key").on(t.container, t.projectId, t.task)],
+);

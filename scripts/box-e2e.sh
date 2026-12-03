@@ -17,7 +17,7 @@ SERVER_PID=""
 
 cleanup() {
   [[ -n "$SERVER_PID" ]] && kill "$SERVER_PID" 2>/dev/null || true
-  docker ps -aq --filter name=abe2e- | xargs -r docker rm -f >/dev/null
+  docker ps -aq --filter name=abe2e | xargs -r docker rm -f >/dev/null
   docker volume ls -q --filter name=abe2e- | xargs -r docker volume rm >/dev/null
   docker network ls -q --filter name=abe2e- | xargs -r docker network rm >/dev/null
   rm -rf "$DATA"
@@ -37,7 +37,7 @@ api() { curl -fsS -X "$1" "$B$2" -H "authorization: Bearer $TOKEN" -H 'content-t
 
 api POST /api/v1/projects '{"name":"E2E","box":{"cpus":2,"memoryGb":2},
   "repos":[{"url":"https://github.com/sindresorhus/is-plain-obj.git","setup":"npm install --silent"}],
-  "helpers":[{"name":"db","plugin":"postgres","memoryGb":0.5}]}' >/dev/null
+  "helpers":[{"name":"db","plugin":"postgres","memoryGb":0.5,"shared":true}]}' >/dev/null
 api POST /api/v1/projects/e2e/box/start >/dev/null
 
 state=""
@@ -57,6 +57,11 @@ docker exec -u dev abe2e-e2e bash -lc '
   set -e
   test -f /src/is-plain-obj/package.json
   test -f /src/is-plain-obj/.git/agentbox-setup-done
+  # the shared postgres: a role and a database of its own, no superuser
+  for _ in $(seq 1 30); do psql -tAc "select current_user" 2>/dev/null | grep -qx e2e && break; sleep 1; done
+  psql -tAc "select current_user, current_database()" | grep -qx "e2e|e2e"
+  psql -tAc "select rolsuper from pg_roles where rolname = current_user" | grep -qx f
+  ! psql -d agentbox -tAc "select 1" 2>/dev/null
   psql -tAc "select 40 + 2" | grep -qx 42
   agentbox-box helpers | grep -q "^db "
   agentbox-box lease db 5 e2e | grep -q "is yours"

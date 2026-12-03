@@ -18,7 +18,52 @@ capabilities:
     PGPASSWORD: "{secret.password}"
     PGDATABASE: agentbox
   box_packages: [postgresql-client]
-  per_task: { database: "task_{task}" }
+  # Shared by several projects: each gets a role and a database of its own, no superuser.
+  per_project:
+    secrets: { password: generate }
+    attach: |
+      set -e
+      psql -v ON_ERROR_STOP=1 -U agentbox -d agentbox <<'SQL'
+      REVOKE ALL ON DATABASE agentbox FROM PUBLIC;
+      SELECT 'CREATE ROLE "{project}" LOGIN CREATEDB'
+        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{project}')\gexec
+      ALTER ROLE "{project}" PASSWORD '{project_secret.password}';
+      SELECT 'CREATE DATABASE "{project}" OWNER "{project}"'
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{project}')\gexec
+      REVOKE ALL ON DATABASE "{project}" FROM PUBLIC;
+      SQL
+    detach: |
+      set -e
+      psql -v ON_ERROR_STOP=1 -U agentbox -d agentbox <<'SQL'
+      SELECT format('DROP DATABASE %I WITH (FORCE)', d.datname)
+        FROM pg_database d JOIN pg_roles r ON d.datdba = r.oid
+        WHERE r.rolname = '{project}'\gexec
+      DROP ROLE IF EXISTS "{project}";
+      SQL
+    env:
+      DATABASE_URL: "postgres://{project}:{project_secret.password}@{host}:5432/{project}"
+      PGHOST: "{host}"
+      PGUSER: "{project}"
+      PGPASSWORD: "{project_secret.password}"
+      PGDATABASE: "{project}"
+    agent_info: >-
+      PostgreSQL 17 at {host}:5432, shared with other projects. This project has its own role and
+      database "{project}"; the connection string is in $DATABASE_URL and psql, createdb and
+      dropdb work without arguments. The role may create databases (they belong to this project)
+      but can't see other projects' data. Drop the databases you created when you are done.
+  # A database per task, owned by the box's role, dropped when the task's worktrees go.
+  per_task:
+    attach: |
+      set -e
+      psql -v ON_ERROR_STOP=1 -U agentbox -d agentbox <<'SQL'
+      SELECT 'CREATE DATABASE "task_{task}" OWNER "{env.PGUSER}"'
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'task_{task}')\gexec
+      REVOKE ALL ON DATABASE "task_{task}" FROM PUBLIC;
+      SQL
+    detach: psql -v ON_ERROR_STOP=1 -U agentbox -d agentbox -c 'DROP DATABASE IF EXISTS "task_{task}" WITH (FORCE)'
+    env:
+      DATABASE_URL: "postgres://{env.PGUSER}:{env.PGPASSWORD}@{host}:5432/task_{task}"
+      PGDATABASE: "task_{task}"
   sync: true
   agent_control: true
 agent_info: >-
