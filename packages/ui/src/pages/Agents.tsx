@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Icon, Sheet, Spinner, Switch, useToast } from "../components.tsx";
+import { AgentPluginSettings, ProjectAgentPlugins } from "./AgentPlugins.tsx";
 
 const START: Record<AgentStart, string> = {
   root: "/src",
@@ -306,6 +307,7 @@ export function AgentsSettings() {
             </li>
           </ul>
         </section>
+        <AgentPluginSettings />
       </div>
       {current && (
         <AgentSheet
@@ -431,6 +433,10 @@ export function ProjectAgentsTab({ p }: { p: Project }) {
           visibly there.
         </span>
       </section>
+      <ProjectAgentPlugins
+        project={p.id}
+        enabled={(a) => Boolean(v.agents.find((x) => x.id === a)?.effective.enabled)}
+      />
       {current && (
         <ProjectAgentSheet
           a={current}

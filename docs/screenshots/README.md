@@ -39,7 +39,7 @@ script sends a few prompts (`seedAgents`). Jourfold's `jourfold` session has fin
 Their port lists and previews come from `DEMO_PORTS` and `demoAppHtml` in `demo.ts`
 (rendered to PNGs by the script, `AGENTBOX_DEMO_PREVIEWS`). API tokens and a webhook are seeded
 by `seedAccess`. A made-up GitHub (`demoGithub`, `AGENTBOX_DEMO_GITHUB`) has the app on two organisations,
-repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`).
+repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`). Agent plugins come from a demo marketplace (`mosaicast/agent-plugins`) and npm; Jourfold has a desktop with RustDesk, and an in-memory RustDesk API server holds the address book (`seedPlugins`).
 
 ## When to update
 

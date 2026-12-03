@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Switch, useToast } from "../components.tsx";
 import { Copyable } from "./Box.tsx";
+import { ProjectAddressBookSwitch } from "./RustDeskAb.tsx";
 
 /** The box's desktop in the browser (noVNC over the box's link), and how to reach it with RustDesk. */
 export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
@@ -182,6 +183,7 @@ export function DesktopCard({ p }: { p: Project }) {
               onChange={(rustdesk) => setD({ ...d, rustdesk })}
             />
           </div>
+          {d.rustdesk && <ProjectAddressBookSwitch project={p.id} />}
           <Field label="Resolution">
             {(id) => (
               <input

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Actor, Passkey } from "@agentbox/shared";
 import {
   type AuthenticationResponseJSON,
-  type AuthenticatorTransportFuture,
+  type AuthenticatorTransport,
   generateAuthenticationOptions,
   generateRegistrationOptions,
   type PublicKeyCredentialCreationOptionsJSON,
@@ -79,7 +79,7 @@ export class Passkeys {
       attestationType: "none",
       excludeCredentials: existing.map((r) => ({
         id: r.id,
-        transports: r.transports as AuthenticatorTransportFuture[],
+        transports: r.transports as AuthenticatorTransport[],
       })),
       authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
     });
@@ -170,7 +170,7 @@ export class Passkeys {
           id: r.id,
           publicKey: unb64(r.publicKey),
           counter: r.counter,
-          transports: r.transports as AuthenticatorTransportFuture[],
+          transports: r.transports as AuthenticatorTransport[],
         },
       });
     } catch (e) {

@@ -202,6 +202,7 @@ async function main() {
     await seedTasks(api);
     await seedAccess(api);
     await seedGit(api);
+    await seedPlugins(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -253,6 +254,31 @@ async function main() {
       await page.getByText("Checked:").waitFor();
     });
     await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
+    const scrollTo = (path: string, heading: string) => async (page: Page) => {
+      await open(path, heading)(page);
+      await page
+        .getByRole("heading", { name: heading })
+        .first()
+        .evaluate((el) => {
+          window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
+        });
+    };
+    await shoot("settings-agent-plugins", {}, scrollTo("/settings?tab=agents", "Plugin sources"));
+    await shoot(
+      "project-agent-plugins",
+      {},
+      scrollTo("/projects/mosaicast?tab=agents", "Agent plugins"),
+    );
+    await shoot("settings-rustdesk-ab", {}, async (page: Page) => {
+      await open("/settings", "Appearance")(page);
+      await page
+        .getByText("Address book")
+        .first()
+        .evaluate((el) => {
+          window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
+        });
+      await page.getByText("entries, synced").waitFor();
+    });
     await shoot("settings-git", {}, open("/settings?tab=git", "Installed on"));
     await shoot("settings-git", { phone: true }, open("/settings?tab=git", "Installed on"));
     const fromGithub = async (page: Page) => {
@@ -366,7 +392,7 @@ async function seedSettings(api: Call) {
     idServer: "rustdesk.example.com",
     relayServer: "",
     key: "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=",
-    apiServer: "",
+    apiServer: "https://rustdesk.example.com",
     direct: true,
     password: "shared",
   });
@@ -375,10 +401,58 @@ async function seedSettings(api: Call) {
     browser: null,
   });
   await api("PATCH", "/api/v1/projects/mosaicast", { instructions: MOSAICAST_INSTRUCTIONS });
+  // Jourfold's box has a desktop with RustDesk (an entry in the address book)
+  await api("PATCH", "/api/v1/projects/jourfold", {
+    desktop: { enabled: true, rustdesk: true, resolution: "1600x900" },
+  });
   await api("PUT", "/api/v1/projects/mosaicast/secrets", [
     { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
   ]);
   await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** Agent plugins from a demo marketplace and npm; the RustDesk address book. */
+async function seedPlugins(api: Call) {
+  await api("PUT", "/api/v1/settings/agent-plugins", {
+    sources: [
+      {
+        id: "mosaicast",
+        kind: "marketplace",
+        url: "https://github.com/mosaicast/agent-plugins.git",
+        marketplace: "mosaicast",
+        ref: null,
+        description: "The team's plugins",
+      },
+      {
+        id: "opencode-npm",
+        kind: "npm",
+        url: "opencode-*",
+        marketplace: null,
+        ref: null,
+        description: "",
+      },
+    ],
+    plugins: [
+      { agent: "claude", source: "mosaicast", plugin: "tile-review", version: null },
+      { agent: "claude", source: "mosaicast", plugin: "release-notes", version: null },
+      { agent: "opencode", source: "opencode-npm", plugin: "opencode-wakatime", version: "1.2.0" },
+    ],
+  });
+  await api("PUT", "/api/v1/projects/mosaicast/agent-plugins", {
+    add: [{ agent: "claude", source: "mosaicast", plugin: "flyway-guard", version: null }],
+    off: ["claude:mosaicast:release-notes"],
+  });
+  await api("PUT", "/api/v1/settings/rustdesk/address-book", {
+    enabled: true,
+    target: "personal",
+    sharedName: "",
+    accounts: [{ username: "nas-boxes", password: "demo-password" }],
+    alias: "{name} ({server})",
+    tags: ["agentbox", "nas-01"],
+    password: true,
+    lanHost: "",
+  });
+  await api("POST", "/api/v1/settings/rustdesk/address-book/sync");
 }
 
 /** GitHub connected through the demo app; commits as its bot, with a co-author. */

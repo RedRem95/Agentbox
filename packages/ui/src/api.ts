@@ -24,6 +24,7 @@ import type {
   Monitor,
   Passkey,
   PluginInfo,
+  PluginSettings,
   Project,
   ProjectAgents,
   ProjectAgentsSet,
@@ -31,16 +32,21 @@ import type {
   ProjectGit,
   ProjectGitInfo,
   ProjectPatch,
+  ProjectPlugins,
+  ProjectPluginsInfo,
   ProjectPorts,
   ProjectToken,
   Question,
   RepoInput,
   RepoPatch,
+  RustDeskAddressBook,
+  RustDeskAddressBookInfo,
   RustDeskSettings,
   RustDeskSettingsInfo,
   SecretDecl,
   Session,
   SessionEvent,
+  SourcePlugin,
   Suggestions,
   Task,
   TaskCreate,
@@ -261,6 +267,36 @@ export const api = {
   unsubscribe: (endpoint: string) =>
     request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
   testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),
+
+  // ---- RustDesk address book
+  rustdeskAddressBook: () =>
+    request<RustDeskAddressBookInfo>("GET", "/api/v1/settings/rustdesk/address-book"),
+  setRustdeskAddressBook: (v: RustDeskAddressBook) =>
+    request<RustDeskAddressBookInfo>("PUT", "/api/v1/settings/rustdesk/address-book", v),
+  syncRustdeskAddressBook: () =>
+    request<RustDeskAddressBookInfo>("POST", "/api/v1/settings/rustdesk/address-book/sync"),
+  setProjectAddressBook: (id: string, off: boolean) =>
+    request<{ off: boolean }>("PUT", `/api/v1/projects/${enc(id)}/rustdesk/address-book`, { off }),
+
+  // ---- agent plugins
+  agentPluginSettings: () => request<PluginSettings>("GET", "/api/v1/settings/agent-plugins"),
+  setAgentPluginSettings: (v: PluginSettings) =>
+    request<PluginSettings>("PUT", "/api/v1/settings/agent-plugins", v),
+  inspectPluginSource: (s: {
+    kind: string;
+    url: string;
+    ref: string | null;
+    marketplace: string | null;
+  }) =>
+    request<{ marketplace: string | null; plugins: SourcePlugin[] }>(
+      "POST",
+      "/api/v1/agent-plugins/inspect",
+      s,
+    ),
+  projectAgentPlugins: (id: string) =>
+    request<ProjectPluginsInfo>("GET", `/api/v1/projects/${enc(id)}/agent-plugins`),
+  setProjectAgentPlugins: (id: string, v: ProjectPlugins) =>
+    request<ProjectPluginsInfo>("PUT", `/api/v1/projects/${enc(id)}/agent-plugins`, v),
 
   // ---- git and GitHub
   github: () => request<GithubStatus>("GET", "/api/v1/github"),

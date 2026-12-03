@@ -122,6 +122,27 @@ export const DEMO_SSH_KEY =
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRlbW8ta2V5LWZvci1zY3JlZW5zaG90cy1vbmx5 you@laptop";
 
 export const DEMO_REPOS: Record<string, RepoFiles> = {
+  "mosaicast/agent-plugins": {
+    ".claude-plugin/marketplace.json": JSON.stringify({
+      name: "mosaicast",
+      plugins: [
+        {
+          name: "tile-review",
+          description: "Reviews tile plugins against the SDK rules",
+          version: "1.4.0",
+        },
+        {
+          name: "release-notes",
+          description: "Writes release notes from merged pull requests",
+          version: "0.9.2",
+        },
+        {
+          name: "flyway-guard",
+          description: "Checks database migrations before they are committed",
+        },
+      ],
+    }),
+  },
   "mosaicast/mosaicast-core": {
     ".branch": "master",
     ".agentbox.yaml": MOSAICAST,

@@ -160,6 +160,11 @@ export class Links {
     };
   }
 
+  /** A box told its RustDesk ID (for the address book). */
+  onRustdeskId: (project: string, id: string) => void = () => {};
+  /** A box reported how installing its agent plugins went. */
+  onPlugins: (project: string, status: import("@agentbox/shared").PluginStatus[]) => void =
+    () => {};
   /** Extra environment for a session's agent (set by tasks). */
   envOf: (session: string) => Record<string, string> | null = () => null;
   /**
@@ -330,6 +335,7 @@ export class Links {
       case "hello":
         l.version = msg.version;
         l.rustdeskId = msg.rustdeskId;
+        if (msg.rustdeskId) this.onRustdeskId(project, msg.rustdeskId);
         l.desktop = msg.desktop;
         l.logins = msg.logins;
         l.installed = msg.installed;
@@ -349,6 +355,9 @@ export class Links {
       }
       case "permission.cancel":
         this.questions.cancelRequest(`${project}:${msg.request}`);
+        return;
+      case "plugins":
+        this.onPlugins(project, msg.status);
         return;
       case "res": {
         const r = l.requests.get(msg.id);

@@ -26,6 +26,7 @@ trap cleanup EXIT
 
 AGENTBOX_PORT=$PORT AGENTBOX_ADMIN_PASSWORD=e2e-password-123 AGENTBOX_BOX_IMAGE=$IMAGE \
   AGENTBOX_NAME_PREFIX=abe2e AGENTBOX_SSH_PORTS=2390-2399 AGENTBOX_APP_PORTS=8390-8399 \
+  AGENTBOX_RUSTDESK_PORTS=21391-21399 \
   AGENTBOX_BOX_ENV=AGENTBOX_FAKE_AGENTS=1 \
   bun "$ROOT/packages/server/src/main.ts" server --data "$DATA" --no-ui > "$DATA/server.log" 2>&1 &
 SERVER_PID=$!
@@ -142,6 +143,13 @@ path=x/y.git
 '
 echo "git checks passed"
 
+# ---- agent plugins: the box gets the list and reports back (the fake agents install no claude)
+api PUT /api/v1/settings/agent-plugins '{"sources":[{"id":"acme","kind":"marketplace","url":"acme/claude-plugins",
+  "marketplace":"acme","ref":null,"description":""}],
+  "plugins":[{"agent":"claude","source":"acme","plugin":"formatter","version":null}]}' >/dev/null
+wait_for '.effective[0].status.state == "waiting"' /api/v1/projects/e2e/agent-plugins >/dev/null
+echo "plugin checks passed"
+
 # ---- app ports: an app started from a terminal is published, listed and shown in a screenshot
 docker exec -d -u dev -e AGENTBOX_TERMINAL=web -w /src abe2e-e2e node -e \
   "require('http').createServer((q, s) => s.end('<h1>e2e app</h1>')).listen(8390, '0.0.0.0')"
@@ -174,6 +182,61 @@ jq -e '.result.noChanges and (.result.checks | length == 1)' <<<"$(api GET "/api
 api DELETE "/api/v1/tasks/$TID/worktrees" >/dev/null
 docker exec abe2e-e2e test ! -e "/src/.tasks/$TID"
 echo "task checks passed"
+
+# ---- RustDesk address book against a real API server (lejianwen/rustdesk-api), LAN only
+docker run -d --name abe2e-rdapi -p 127.0.0.1:21390:21114 lejianwen/rustdesk-api:v2.7 >/dev/null
+for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:21390/api/version >/dev/null 2>&1 && break; sleep 1; done
+RD_PW=$(docker logs abe2e-rdapi 2>&1 | sed -n 's/.*Admin Password Is: \([^ ]*\).*/\1/p' | head -1)
+api PUT /api/v1/settings/rustdesk '{"mode":"lan","idServer":"","relayServer":"","key":"",
+  "apiServer":"http://127.0.0.1:21390","direct":false,"password":"box"}' >/dev/null
+api POST /api/v1/projects '{"name":"Remote Desk","repos":[],
+  "desktop":{"enabled":true,"rustdesk":true,"resolution":"1600x900"}}' >/dev/null
+api PUT /api/v1/settings/rustdesk/address-book "{\"enabled\":true,\"target\":\"personal\",\"sharedName\":\"\",
+  \"accounts\":[{\"username\":\"admin\",\"password\":\"$RD_PW\"}],\"alias\":\"{name}\",\"tags\":[\"agentbox\"],
+  \"password\":true,\"lanHost\":\"box.example\"}" >/dev/null
+jq -e '.status[0].ok and .status[0].entries == 1' \
+  <<<"$(api POST /api/v1/settings/rustdesk/address-book/sync)" >/dev/null
+RD_TOKEN=$(curl -fsS -X POST http://127.0.0.1:21390/api/login -H 'content-type: application/json' \
+  -d "{\"username\":\"admin\",\"password\":\"$RD_PW\",\"id\":\"e2e\",\"uuid\":\"e2e\"}" | jq -r .access_token)
+RD_GUID=$(curl -fsS -X POST http://127.0.0.1:21390/api/ab/personal -H "authorization: Bearer $RD_TOKEN" | jq -r .guid)
+curl -fsS -X POST "http://127.0.0.1:21390/api/ab/peers?ab=$RD_GUID" -H "authorization: Bearer $RD_TOKEN" \
+  | jq -e '.data | any(.id == "box.example:21391" and .alias == "Remote Desk" and (.tags | index("agentbox")))' >/dev/null
+# The recommended setup: an account of its own for agentbox owns a shared address book, shared
+# read-only with the person who should see the boxes; agentbox never gets that person's password.
+RD_ADMIN=$(curl -fsS -X POST http://127.0.0.1:21390/api/admin/login -H 'content-type: application/json' \
+  -d "{\"username\":\"admin\",\"password\":\"$RD_PW\"}" | jq -r .data.token)
+rd_admin() { curl -fsS -X POST "http://127.0.0.1:21390$1" -H "api-token: $RD_ADMIN" -H 'content-type: application/json' -d "$2" >/dev/null; }
+rd_admin /api/admin/user/create '{"username":"agentbox","group_id":1,"is_admin":false,"status":1}'
+rd_admin /api/admin/user/create '{"username":"person","group_id":1,"is_admin":false,"status":1}'
+rd_user() { curl -fsS "http://127.0.0.1:21390/api/admin/user/list?page=1&page_size=50" -H "api-token: $RD_ADMIN" \
+  | jq -r --arg u "$1" '.data.list[] | select(.username == $u) | .id'; }
+RD_BOT=$(rd_user agentbox); RD_PERSON=$(rd_user person)
+rd_admin /api/admin/user/changePwd "{\"id\":$RD_BOT,\"password\":\"agentbox-pw-1\"}"
+rd_admin /api/admin/user/changePwd "{\"id\":$RD_PERSON,\"password\":\"person-pw-1\"}"
+rd_admin /api/admin/address_book_collection/create "{\"user_id\":$RD_BOT,\"name\":\"agentbox\"}"
+RD_CID=$(curl -fsS "http://127.0.0.1:21390/api/admin/address_book_collection/list?page=1&page_size=50" \
+  -H "api-token: $RD_ADMIN" | jq -r '.data.list[] | select(.name == "agentbox") | .id')
+rd_admin /api/admin/address_book_collection_rule/create \
+  "{\"user_id\":$RD_BOT,\"collection_id\":$RD_CID,\"type\":1,\"to_id\":$RD_PERSON,\"rule\":1}"
+api PUT /api/v1/settings/rustdesk/address-book '{"enabled":true,"target":"shared","sharedName":"agentbox",
+  "accounts":[{"username":"agentbox","password":"agentbox-pw-1"}],"alias":"{name}","tags":["agentbox"],
+  "password":true,"lanHost":"box.example"}' >/dev/null
+jq -e '.status[0].ok and .status[0].entries == 1' \
+  <<<"$(api POST /api/v1/settings/rustdesk/address-book/sync)" >/dev/null
+RD_PT=$(curl -fsS -X POST http://127.0.0.1:21390/api/login -H 'content-type: application/json' \
+  -d '{"username":"person","password":"person-pw-1","id":"e2e-person","uuid":"e2e-person"}' | jq -r .access_token)
+RD_SHARED=$(curl -fsS -X POST http://127.0.0.1:21390/api/ab/shared/profiles -H "authorization: Bearer $RD_PT" \
+  | jq -r '.data[] | select(.name == "agentbox" and .owner == "agentbox" and .rule == 1) | .guid')
+curl -fsS -X POST "http://127.0.0.1:21390/api/ab/peers?ab=$RD_SHARED" -H "authorization: Bearer $RD_PT" \
+  | jq -e '.data | any(.alias == "Remote Desk" and .password != "")' >/dev/null
+
+api DELETE /api/v1/projects/remote-desk >/dev/null
+api POST /api/v1/settings/rustdesk/address-book/sync >/dev/null
+curl -fsS -X POST "http://127.0.0.1:21390/api/ab/peers?ab=$RD_SHARED" -H "authorization: Bearer $RD_PT" \
+  | jq -e '.data | length == 0' >/dev/null
+curl -fsS -X POST "http://127.0.0.1:21390/api/ab/peers?ab=$RD_GUID" -H "authorization: Bearer $RD_TOKEN" \
+  | jq -e '.data | length == 0' >/dev/null
+echo "rustdesk address book checks passed"
 
 api POST /api/v1/projects/e2e/box/stop >/dev/null
 api DELETE /api/v1/projects/e2e >/dev/null

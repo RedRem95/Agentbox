@@ -17,6 +17,7 @@ import { RustDeskSettingsCard } from "./Desktop.tsx";
 import { GitSettings } from "./Git.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
 import { AppPortsSettingsCard } from "./Ports.tsx";
+import { RustDeskAddressBookCard } from "./RustDeskAb.tsx";
 import { TaskSettingsTab } from "./Tasks.tsx";
 
 function Appearance() {
@@ -274,7 +275,10 @@ function GeneralSettings() {
       <Notifications />
       <SshKeys />
       <AppPortsSettingsCard />
-      <RustDeskSettingsCard />
+      <div className="col">
+        <RustDeskSettingsCard />
+        <RustDeskAddressBookCard />
+      </div>
       <div className="stack" style={{ gap: 16 }}>
         <PasskeysCard user={auth.data?.user?.name} />
         <div className="actions">

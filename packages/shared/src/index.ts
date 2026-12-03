@@ -1,4 +1,5 @@
 export * from "./actor.ts";
+export * from "./agent-plugins.ts";
 export * from "./agentbox-file.ts";
 export * from "./agents.ts";
 export * from "./boxes.ts";
@@ -6,6 +7,7 @@ export * from "./defaults.ts";
 export * from "./git.ts";
 export * from "./helper-plugin.ts";
 export * from "./repo-url.ts";
+export * from "./rustdesk.ts";
 export * from "./schemas.ts";
 export * from "./tasks.ts";
 export * from "./tokens.ts";

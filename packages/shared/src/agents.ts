@@ -520,6 +520,8 @@ export interface BoxConfig {
   >;
   browser: boolean;
   desktop: Desktop;
+  /** Agent plugins to have installed (agentbox's own; others are left alone). */
+  plugins: import("./agent-plugins.ts").BoxPlugin[];
   /** Who commits and with which co-authors; the GitHub host the credential helper serves. */
   git: {
     committer: { name: string; email: string } | null;
@@ -617,7 +619,8 @@ export type BoxToServer =
   | { t: "permission.cancel"; request: string }
   | { t: "logins"; logins: AgentId[]; installed: AgentId[] }
   | { t: "tunnel.close"; ch: number }
-  | { t: "res"; id: number; ok: boolean; data?: unknown; error?: string };
+  | { t: "res"; id: number; ok: boolean; data?: unknown; error?: string }
+  | { t: "plugins"; status: import("./agent-plugins.ts").PluginStatus[] };
 
 /** Binary frames on the link: 4-byte channel number, then the payload. */
 export function tunnelFrame(ch: number, data: Uint8Array): Uint8Array {
