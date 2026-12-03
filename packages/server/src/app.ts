@@ -33,7 +33,7 @@ import { checkToken, type Lookups, MCP_PATH, sees } from "./access.ts";
 import { Agents } from "./agents.ts";
 import { record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
-import { Boxes, type BoxOptions } from "./boxes.ts";
+import { Boxes, type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import { Follows } from "./follow.ts";
@@ -41,9 +41,10 @@ import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
 import { Leases } from "./leases.ts";
 import { type LinkSocket, Links } from "./link.ts";
-import { type ApiCall, handleMcp, type ToolSet } from "./mcp-server.ts";
+import { type ApiBytes, type ApiCall, handleMcp, type ToolSet } from "./mcp-server.ts";
 import { Passkeys } from "./passkeys.ts";
 import { Plugins } from "./plugins.ts";
+import { Ports } from "./ports.ts";
 import { Projects, projectSecretScope } from "./projects.ts";
 import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
@@ -52,6 +53,7 @@ import { type GitOptions, openRepo } from "./quickstart/git.ts";
 import { accessRoutes } from "./routes-access.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
+import { portRoutes } from "./routes-ports.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
 import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
 import { Settings, Vault } from "./vault.ts";
@@ -133,6 +135,8 @@ export function createApp(opts: AppOptions) {
     selfContainer: null,
     ssh: { bind: "0.0.0.0", from: 2222, to: 2299 },
     rustdesk: { bind: "0.0.0.0", from: 21200, to: 21299 },
+    apps: { bind: "0.0.0.0", from: 8100, to: 8199 },
+    previewImage: PREVIEW_IMAGE,
     kvmGid: kvmGid(),
     hostName: hostInfo().name,
     ...opts.runner,
@@ -150,6 +154,8 @@ export function createApp(opts: AppOptions) {
   const questions = new Questions(db, hub, sessions);
   const links = new Links(db, sessions, questions, agents);
   const push = new Push(db, vault);
+  const ports = new Ports(db, projects, boxes, links, settings);
+  agents.appPorts = (id) => boxes.publishedAppPorts(id);
   const tokens = new Tokens(db);
   const passkeys = new Passkeys(db);
   const webhooks = new Webhooks(db, vault);
@@ -228,7 +234,10 @@ export function createApp(opts: AppOptions) {
     void follows.check(p).catch(() => {});
     webhooks.emit("box.started", p, {});
   };
-  boxes.onStopped = (p) => webhooks.emit("box.stopped", p, {});
+  boxes.onStopped = (p) => {
+    ports.drop(p);
+    webhooks.emit("box.stopped", p, {});
+  };
   const answered = questions.onAnswered;
   questions.onAnswered = (q, request) => {
     answered(q, request);
@@ -258,7 +267,7 @@ export function createApp(opts: AppOptions) {
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:"],
+        imgSrc: ["'self'", "data:", "blob:"],
         fontSrc: ["'self'", "data:"],
         connectSrc: ["'self'"],
         frameAncestors: ["'none'"],
@@ -916,6 +925,7 @@ export function createApp(opts: AppOptions) {
   );
 
   accessRoutes(app, { db, auth, tokens, passkeys, webhooks, projects });
+  portRoutes(app, { ports, boxes });
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
@@ -936,8 +946,8 @@ export function createApp(opts: AppOptions) {
   app.all(MCP_PATH, async (c) => {
     const auth = c.req.header("authorization");
     const cookie = c.req.header("cookie");
-    const call: ApiCall = async (method, path, payload) => {
-      const res = await app.request(path, {
+    const send = (method: string, path: string, payload?: unknown) =>
+      app.request(path, {
         method,
         headers: {
           ...(auth ? { authorization: auth } : {}),
@@ -947,20 +957,26 @@ export function createApp(opts: AppOptions) {
         },
         body: payload === undefined ? undefined : JSON.stringify(payload),
       });
-      const raw = await res.text();
-      let data: unknown = raw;
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        // plain text
-      }
-      if (!res.ok) {
-        const msg = (data as { error?: { message?: string } })?.error?.message;
-        throw new Error(msg ?? `HTTP ${res.status}`);
-      }
-      return data;
+    const failed = async (res: Response) => {
+      const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+      return new Error(data?.error?.message ?? `HTTP ${res.status}`);
     };
-    return handleMcp(c.req.raw, call, mcpTools);
+    const call: ApiCall = async (method, path, payload) => {
+      const res = await send(method, path, payload);
+      if (!res.ok) throw await failed(res);
+      const raw = await res.text();
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
+    };
+    const bytes: ApiBytes = async (path) => {
+      const res = await send("GET", path);
+      if (!res.ok) throw await failed(res);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    return handleMcp(c.req.raw, call, bytes, mcpTools);
   });
 
   app.all("/api/*", (c) => c.json(errorBody("not_found", "No such API endpoint"), 404));
@@ -986,6 +1002,7 @@ export function createApp(opts: AppOptions) {
       passkeys,
       webhooks,
       mcpTools,
+      ports,
     },
   });
 }

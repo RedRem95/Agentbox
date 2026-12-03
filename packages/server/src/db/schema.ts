@@ -44,6 +44,10 @@ export const projects = sqliteTable("projects", {
   sshPort: integer("ssh_port").unique(),
   /** Host port for RustDesk's direct access, while it is on. */
   rustdeskPort: integer("rustdesk_port").unique(),
+  /** Host ports for the apps agents build: the same number inside and outside the box. */
+  appPorts: text("app_ports", { mode: "json" }).$type<number[]>().notNull().default(sql`'[]'`),
+  /** How many app ports the box gets; null: the default from Settings. */
+  appPortCount: integer("app_port_count"),
   /** JSON: the `.agentbox.yaml` the project follows, and what was read last. */
   follow: text("follow", { mode: "json" }),
   /** JSON: changes against the agent defaults, per agent. */
@@ -307,3 +311,18 @@ export const webhooks = sqliteTable("webhooks", {
   deliveries: text("deliveries", { mode: "json" }).$type<unknown[]>().notNull().default(sql`'[]'`),
   createdAt: text("created_at").notNull().default(now),
 });
+
+/** What agents said a port in their box is (announce_port). */
+export const portLabels = sqliteTable(
+  "port_labels",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    port: integer("port").notNull(),
+    label: text("label").notNull(),
+    session: text("session"),
+    updatedAt: text("updated_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("port_labels_pk").on(t.projectId, t.port)],
+);

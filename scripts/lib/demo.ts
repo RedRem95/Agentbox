@@ -213,3 +213,64 @@ export const GREENHOUSE: { project: ProjectCreate; repos: RepoInput[]; helpers: 
     },
   ],
 };
+
+/** What listens in the demo boxes (the port list and its previews). */
+export const DEMO_PORTS: Record<
+  string,
+  {
+    port: number;
+    origin: "agent" | "terminal" | "other";
+    session: string | null;
+    command: string;
+    cwd: string;
+    http: boolean;
+    label: string | null;
+  }[]
+> = {
+  mosaicast: [
+    {
+      port: 8100,
+      origin: "agent",
+      session: "mosaicast-core",
+      command: "node .output/server/index.mjs",
+      cwd: "/src/mosaicast-core",
+      http: true,
+      label: "Mosaicast, preview build",
+    },
+    {
+      port: 5173,
+      origin: "agent",
+      session: "mosaicast",
+      command: "node node_modules/.bin/vite --host 0.0.0.0",
+      cwd: "/src/mosaicast-plugin-weather",
+      http: true,
+      label: null,
+    },
+    {
+      port: 9229,
+      origin: "terminal",
+      session: null,
+      command: "node --inspect=0.0.0.0:9229 scripts/tiles.mjs",
+      cwd: "/src/mosaicast-core",
+      http: false,
+      label: null,
+    },
+  ],
+};
+
+/** A made-up app page for the demo previews. */
+export function demoAppHtml(title: string, subtitle: string): string {
+  const tiles = Array.from(
+    { length: 12 },
+    (_, i) =>
+      `<div class="t" style="background:hsl(${(i * 47) % 360} 55% ${i % 3 ? 62 : 48}%)"><b>${["Weather", "Calendar", "Photos", "Transit", "News", "Clock", "Tasks", "Energy", "Music", "Garden", "Inbox", "Notes"][i]}</b></div>`,
+  ).join("");
+  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{margin:0;font:15px system-ui,sans-serif;background:#f4f1ea;color:#1d2420}
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 28px;background:#1d2420;color:#f4f1ea}
+header h1{margin:0;font-size:20px;letter-spacing:.02em}header span{opacity:.7;font-size:13px}
+main{padding:24px 28px}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.t{height:120px;border-radius:10px;display:flex;align-items:flex-end;padding:12px;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.t b{font-size:15px;text-shadow:0 1px 2px rgba(0,0,0,.3)}p{color:#56605a}
+</style></head><body><header><h1>${title}</h1><span>${subtitle}</span></header><main><p>Twelve tiles on the living-room screen, refreshed every minute.</p><div class="g">${tiles}</div></main></body></html>`;
+}

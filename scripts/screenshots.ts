@@ -7,7 +7,7 @@
  *   bun run screenshots                 # all, into docs/screenshots
  *   bun run screenshots --out /tmp/x    # somewhere else (CI uses this as a UI smoke test)
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
@@ -15,8 +15,10 @@ import { applyDecisions } from "../packages/shared/src/index.ts";
 import {
   AGENTBOX_UPDATE,
   AGENTBOX_URL,
+  DEMO_PORTS,
   DEMO_REPOS,
   DEMO_SSH_KEY,
+  demoAppHtml,
   GITHUB,
   GREENHOUSE,
   JOURFOLD_URL,
@@ -54,6 +56,9 @@ async function main() {
   if (build.exitCode !== 0) throw new Error("building the web UI failed");
   const git = serveRepos(DEMO_REPOS);
   const data = mkdtempSync(join(tmpdir(), "agentbox-shots-"));
+  const previews = join(data, "previews");
+  mkdirSync(previews);
+  writeFileSync(join(previews, "ports.json"), JSON.stringify(DEMO_PORTS));
   const port = 18000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const server = Bun.spawn(
@@ -70,6 +75,7 @@ async function main() {
         // Made-up containers: boxes "run" without Docker, the same on every machine.
         AGENTBOX_RUNNER: "demo",
         AGENTBOX_PUBLIC_URL: "https://agentbox.example.com",
+        AGENTBOX_DEMO_PREVIEWS: previews,
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -86,6 +92,24 @@ async function main() {
     await createByHand(api, GREENHOUSE);
     await api("PUT", "/api/v1/settings/ssh-keys", { keys: DEMO_SSH_KEY });
     browser = await chromium.launch();
+    // What the demo boxes' apps look like (their port previews).
+    for (const [project, list] of Object.entries(DEMO_PORTS)) {
+      for (const p of list.filter((x) => x.http)) {
+        const html = demoAppHtml(
+          "Mosaicast",
+          p.port === 8100 ? "preview build" : "weather plugin · dev server",
+        );
+        for (const [device, viewport] of [
+          ["desktop", { width: 1280, height: 800 }],
+          ["phone", { width: 390, height: 844 }],
+        ] as const) {
+          const page = await browser.newPage({ viewport });
+          await page.setContent(html);
+          await page.screenshot({ path: join(previews, `${project}-${p.port}-${device}.png`) });
+          await page.close();
+        }
+      }
+    }
 
     const shoot = async (
       name: string,
@@ -208,6 +232,26 @@ async function main() {
       await page.getByText("HELPER").first().waitFor();
     };
     await shoot("project-terminal", {}, terminal);
+    const portPreview = async (page: Page) => {
+      await open("/projects/mosaicast", "Mosaicast, preview build")(page);
+      await page.getByRole("button", { name: "Preview of port 8100" }).click();
+      await page.getByRole("img", { name: "Port 8100" }).waitFor();
+    };
+    const portsCard = async (page: Page) => {
+      await open("/projects/mosaicast", "Mosaicast, preview build")(page);
+      await page.getByRole("heading", { name: "Ports" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
+      });
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll<HTMLImageElement>(".port-thumb img")].every(
+          (i) => i.complete && i.naturalWidth > 0,
+        ),
+      );
+    };
+    await shoot("project-ports", {}, portsCard);
+    await shoot("project-ports", { phone: true }, portsCard);
+    await shoot("project-port-preview", {}, portPreview);
+    await shoot("project-port-preview", { phone: true }, portPreview);
     await shoot("project-general", {}, open("/projects/jourfold?tab=general", "Copy or remove"));
     await shoot("monitor-containers", {}, open("/monitor", "Recent logs"));
     await shoot("monitor-containers", { phone: true }, open("/monitor", "agentbox-shared-phone"));

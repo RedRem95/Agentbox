@@ -24,7 +24,7 @@ change one, update this table.
 
 | Project | Created from | Repositories | Agents | Shows |
 |---|---|---|---|---|
-| Mosaicast | quickstart, `mosaicast/mosaicast-core` | 7: core, plugin SDK, four plugins, edge proxy | `claude`, `start: both` (one in `/src`, one per repo); `codex` turned on in the project | many repos, mixed base branches, a Postgres helper from the file, files, tasks, bigger box, project instructions and a secret; running, used for the terminal; sessions: a finished one (`mosaicast-core`) and one waiting for a permission (`mosaicast`) |
+| Mosaicast | quickstart, `mosaicast/mosaicast-core` | 7: core, plugin SDK, four plugins, edge proxy | `claude`, `start: both` (one in `/src`, one per repo); `codex` turned on in the project | many repos, mixed base branches, a Postgres helper from the file, files, tasks, bigger box, project instructions and a secret; running, used for the terminal; sessions: a finished one (`mosaicast-core`) and one waiting for a permission (`mosaicast`); ports: a preview build on 8100 (published, announced), a dev server on 5173 and a debugger on 9229 (not HTTP) |
 | Jourfold | quickstart, `travelrepo-org/jourfold` | 2: jourfold, travelrepo | `claude`, `start: root` (one for both) | Android emulators: a shared `phone` with a lease, an exclusive `tablet`; bigger box; running |
 | agentbox | quickstart, `RedRem95/Agentbox` | 1 | `claude` and `codex` in `/src` | the simplest case, default box; its file changes after creation, so the overview shows "Suggested by repository"; its `codex` session waits for an answer to `ask_user` |
 | Greenhouse | by hand, one repository at a time | 4: firmware, dashboard, home-assistant, esphome | – | no `.agentbox.yaml`, https/ssh/scp URLs on a self-hosted forge, branches `production` and `dev`, a reference repo kept out of tasks, small box, a helper from the user's own plugin (`mosquitto`); stopped |
@@ -36,6 +36,9 @@ The server runs with `AGENTBOX_RUNNER=demo`: containers are made up (`FakeDocker
 CPU and memory figures, so no Docker is needed. Each running demo box gets an `agentboxd` inside
 the server process with the fake ACP agent, so sessions, questions and chats are real; the
 script sends a few prompts (`seedAgents`). Jourfold's `jourfold` session has finished one turn.
+Their port lists and previews come from `DEMO_PORTS` and `demoAppHtml` in `demo.ts`
+(rendered to PNGs by the script, `AGENTBOX_DEMO_PREVIEWS`). API tokens and a webhook are seeded
+by `seedAccess`.
 
 ## When to update
 

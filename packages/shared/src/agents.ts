@@ -544,7 +544,28 @@ export type ServerToBox =
   | { t: "chat"; session: string }
   | { t: "permission.answer"; request: string; option: string | null; text: string | null }
   | { t: "tunnel.open"; ch: number; port: number }
-  | { t: "tunnel.close"; ch: number };
+  | { t: "tunnel.close"; ch: number }
+  | { t: "req"; id: number; op: BoxRequest };
+
+/** Things the server asks a box and waits for (answered with `res`). */
+export type BoxRequest =
+  | { op: "ports" }
+  | {
+      op: "screenshot";
+      port: number;
+      width: number;
+      height: number;
+      mobile: boolean;
+      /** A browser already listens on this debugging port (the server started one next to the box). */
+      cdp?: number;
+    }
+  | {
+      op: "exec";
+      cmd: string[];
+      cwd?: string;
+      env?: Record<string, string>;
+      timeoutMs?: number;
+    };
 
 export type BoxToServer =
   | {
@@ -587,7 +608,8 @@ export type BoxToServer =
     }
   | { t: "permission.cancel"; request: string }
   | { t: "logins"; logins: AgentId[]; installed: AgentId[] }
-  | { t: "tunnel.close"; ch: number };
+  | { t: "tunnel.close"; ch: number }
+  | { t: "res"; id: number; ok: boolean; data?: unknown; error?: string };
 
 /** Binary frames on the link: 4-byte channel number, then the payload. */
 export function tunnelFrame(ch: number, data: Uint8Array): Uint8Array {

@@ -15,6 +15,7 @@ import { ApiSettings, PasskeysCard, TokensSettings, WebhooksSettings } from "./A
 import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { RustDeskSettingsCard } from "./Desktop.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
+import { AppPortsSettingsCard } from "./Ports.tsx";
 
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(currentTheme());
@@ -262,6 +263,7 @@ function GeneralSettings() {
       <Appearance />
       <Notifications />
       <SshKeys />
+      <AppPortsSettingsCard />
       <RustDeskSettingsCard />
       <div className="stack" style={{ gap: 16 }}>
         <PasskeysCard user={auth.data?.user?.name} />

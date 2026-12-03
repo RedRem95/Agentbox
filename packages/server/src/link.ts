@@ -2,6 +2,7 @@ import {
   type Actor,
   AGENTS,
   type AgentId,
+  type BoxRequest,
   type BoxToServer,
   type LinkSession,
   parseTunnelFrame,
@@ -32,6 +33,7 @@ interface Link {
   desktop: boolean;
   version: string;
   tunnels: Map<number, Tunnel>;
+  requests: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>;
 }
 
 const notRunning = () => new HttpError(409, "box_not_running", "The box is not running");
@@ -97,6 +99,7 @@ export class Links {
       desktop: false,
       version: "",
       tunnels: new Map(),
+      requests: new Map(),
     });
     this.sessions.ensurePlanned(project, this.agents.plan(project));
     // Whatever ran before belonged to the previous connection.
@@ -108,6 +111,7 @@ export class Links {
     const l = this.links.get(project);
     if (!l || l.ws !== ws) return;
     for (const t of l.tunnels.values()) t.onClose();
+    for (const r of l.requests.values()) r.reject(notRunning());
     this.links.delete(project);
     this.sessions.stopAll(project);
     this.questions.cancelBlocking(project);
@@ -264,6 +268,34 @@ export class Links {
     };
   }
 
+  // ---- requests (ports, screenshots, commands)
+
+  private nextReq = 1;
+
+  /** Asks the box something and waits for its answer. */
+  request<T>(project: string, op: BoxRequest, timeoutMs = 30_000): Promise<T> {
+    const l = this.links.get(project);
+    if (!l) return Promise.reject(notRunning());
+    const id = this.nextReq++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        l.requests.delete(id);
+        reject(new HttpError(504, "box_timeout", "The box did not answer in time"));
+      }, timeoutMs);
+      l.requests.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer);
+          resolve(v as T);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
+      this.send(project, { t: "req", id, op });
+    });
+  }
+
   // ---- from the box
 
   handleBinary(project: string, frame: Uint8Array): void {
@@ -305,6 +337,13 @@ export class Links {
       case "permission.cancel":
         this.questions.cancelRequest(`${project}:${msg.request}`);
         return;
+      case "res": {
+        const r = l.requests.get(msg.id);
+        l.requests.delete(msg.id);
+        if (msg.ok) r?.resolve(msg.data);
+        else r?.reject(new HttpError(502, "box_error", msg.error ?? "The box could not do it"));
+        return;
+      }
     }
     if (!own(msg.session)) return;
     switch (msg.t) {

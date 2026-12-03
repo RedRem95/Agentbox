@@ -3,6 +3,7 @@ import type {
   AgentInfo,
   Answer,
   AnswerRight,
+  AppPortSettingsInfo,
   AuditEvent,
   AuthState,
   BoxStatus,
@@ -24,6 +25,7 @@ import type {
   ProjectAgentsSet,
   ProjectCreate,
   ProjectPatch,
+  ProjectPorts,
   ProjectToken,
   Question,
   RepoInput,
@@ -250,6 +252,35 @@ export const api = {
   unsubscribe: (endpoint: string) =>
     request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
   testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),
+
+  // ---- app ports and previews
+  ports: (id: string) => request<ProjectPorts>("GET", `/api/v1/projects/${enc(id)}/ports`),
+  setProjectPorts: (id: string, count: number | null) =>
+    request<ProjectPorts>("PUT", `/api/v1/projects/${enc(id)}/ports`, { count }),
+  appPortSettings: () => request<AppPortSettingsInfo>("GET", "/api/v1/settings/app-ports"),
+  setAppPortSettings: (count: number) =>
+    request<AppPortSettingsInfo>("PUT", "/api/v1/settings/app-ports", { count }),
+  screenshotUrl: (id: string, port: number, device: "desktop" | "phone") =>
+    `/api/v1/projects/${enc(id)}/ports/${port}/screenshot?device=${device}`,
+  screenshot: async (id: string, port: number, device: "desktop" | "phone", fresh: boolean) => {
+    const res = await fetch(
+      `/api/v1/projects/${enc(id)}/ports/${port}/screenshot?device=${device}${fresh ? "&fresh=1" : ""}`,
+      { credentials: "same-origin" },
+    );
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new ApiError(
+        res.status,
+        data?.error?.code ?? "error",
+        data?.error?.message ?? `Request failed (${res.status})`,
+      );
+    }
+    return {
+      blob: await res.blob(),
+      via: res.headers.get("x-agentbox-via"),
+      at: res.headers.get("x-agentbox-taken-at"),
+    };
+  },
 
   // ---- tokens, passkeys, webhooks
   tokens: () => request<Token[]>("GET", "/api/v1/tokens"),

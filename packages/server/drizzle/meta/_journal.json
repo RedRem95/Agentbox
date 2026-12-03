@@ -36,6 +36,13 @@
       "when": 1796280974608,
       "tag": "0004_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796282055415,
+      "tag": "0005_app_ports",
+      "breakpoints": true
     }
   ]
 }

@@ -394,7 +394,7 @@ export function PasskeysCard({ user }: { user: string | undefined }) {
         </div>
       ))}
       {supported ? (
-        <div className="row" style={{ gap: 8 }}>
+        <div className="inline" style={{ gap: 8 }}>
           <input
             className="input grow"
             aria-label="Name of the new passkey"

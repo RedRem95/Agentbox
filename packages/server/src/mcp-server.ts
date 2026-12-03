@@ -9,13 +9,18 @@ import { z } from "zod";
  * over REST, and every action is recorded with via "mcp".
  */
 
-type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
+type Text = {
+  content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+  isError?: boolean;
+};
 const out = (v: unknown): Text => ({
   content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }],
 });
 const fail = (msg: string): Text => ({ content: [{ type: "text", text: msg }], isError: true });
 
 export type ApiCall = (method: string, path: string, body?: unknown) => Promise<unknown>;
+/** The same, for binary answers (screenshots). */
+export type ApiBytes = (path: string) => Promise<Uint8Array>;
 
 /** Extra tools from other parts of the server (tasks, ports). */
 export type ToolSet = (server: McpServer, api: ApiCall, guard: typeof safe) => void;
@@ -42,7 +47,7 @@ interface Q {
   needsHuman: boolean;
 }
 
-function coreTools(server: McpServer, api: ApiCall): void {
+function coreTools(server: McpServer, api: ApiCall, bytes: ApiBytes): void {
   server.registerTool(
     "list_projects",
     {
@@ -93,6 +98,39 @@ function coreTools(server: McpServer, api: ApiCall): void {
       ),
     );
   }
+
+  server.registerTool(
+    "list_ports",
+    {
+      description:
+        "A project's app ports (published on the host, the same number inside the box) and what listens in its box: which agent session started it, whether it answers HTTP.",
+      inputSchema: { project: z.string() },
+    },
+    safe(async ({ project }) => out(await api("GET", `/api/v1/projects/${enc(project)}/ports`))),
+  );
+
+  server.registerTool(
+    "screenshot_port",
+    {
+      description:
+        "A screenshot of http://localhost:<port>/ inside a project's box, as a desktop or phone browser would show it. No interaction, no login.",
+      inputSchema: {
+        project: z.string(),
+        port: z.number().int().min(1).max(65535),
+        device: z.enum(["desktop", "phone"]).optional(),
+      },
+    },
+    safe(async ({ project, port, device }) => {
+      const png = await bytes(
+        `/api/v1/projects/${enc(project)}/ports/${port}/screenshot?device=${device ?? "desktop"}`,
+      );
+      return {
+        content: [
+          { type: "image", data: Buffer.from(png).toString("base64"), mimeType: "image/png" },
+        ],
+      };
+    }),
+  );
 
   server.registerTool(
     "list_sessions",
@@ -221,6 +259,7 @@ function coreTools(server: McpServer, api: ApiCall): void {
 export async function handleMcp(
   req: Request,
   api: ApiCall,
+  bytes: ApiBytes,
   extra: ToolSet[] = [],
 ): Promise<Response> {
   const server = new McpServer(
@@ -230,7 +269,7 @@ export async function handleMcp(
         "agentbox runs coding agents in boxes, one per project. List projects, start boxes, follow sessions, send messages, answer questions and create tasks. A token can only do what it was created for; answers are recorded with its name.",
     },
   );
-  coreTools(server, api);
+  coreTools(server, api, bytes);
   for (const add of extra) add(server, api, safe);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

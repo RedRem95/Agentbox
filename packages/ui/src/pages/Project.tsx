@@ -38,6 +38,7 @@ import {
 } from "./Box.tsx";
 import { DesktopCard, DesktopTab } from "./Desktop.tsx";
 import { FollowCard, SuggestionsCard } from "./Follow.tsx";
+import { PortsCard, ProjectPortsCard } from "./Ports.tsx";
 import { toolchainsOf } from "./Projects.tsx";
 import { ProjectSessionsCard } from "./Sessions.tsx";
 
@@ -206,6 +207,7 @@ function Overview({ p, box }: { p: Project; box: BoxStatus | undefined }) {
 
       <div className="col">
         <ProjectSessionsCard p={p} />
+        <PortsCard p={p} box={box} />
         <ConnectCard p={p} box={box} />
         {pending.length > 0 && (
           <section className="card">
@@ -686,6 +688,7 @@ function General({ p }: { p: Project }) {
 
       <FollowCard p={p} />
       <DesktopCard p={p} />
+      <ProjectPortsCard project={p.id} />
       <ProjectTokensCard project={p.id} />
 
       <section className="card" style={{ gap: 14 }}>

@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – tokens, external agents and app ports (milestone 4)
+
+- **API tokens** (Settings › Tokens): what a token may do (read, boxes, tasks, sessions, change
+  projects and settings), what it may answer (nothing, offered options, anything) and which projects
+  it reaches are fixed when it is created; optional expiry. Checked by the server on every request;
+  answers and actions carry the token's name. Projects narrow a token's answers in Project › General.
+- **MCP server for external agents** at `/api/v1/mcp` (Streamable HTTP): projects, boxes, sessions,
+  messages, questions, ports and screenshots, each within the token's rights. Settings › API & MCP
+  shows the URL and how to add it to an agent.
+- **Webhooks** (Settings › Webhooks): signed JSON for questions, tasks, crashed agents and boxes,
+  retried, with the last deliveries and a test button.
+- **Passkeys** next to the password: added in Settings › General, "Sign in with a passkey".
+- **Audit log** in Monitor, filtered by project, who and action.
+- **App ports:** each box gets a few host ports (`AGENTBOX_APP_PORTS`, default 8100-8199, 3 per box)
+  with the same number inside and outside, so you can try what agents build. Agents are told about
+  them and get `app_ports` and `announce_port`.
+- **Port list with previews** in the project overview: everything an agent or a terminal started
+  that listens in the box, with a screenshot of `http://localhost:<port>/` taken in the box (desktop
+  and phone width). Uses the box's browser, or a short-lived headless Chromium next to the box.
+- `AGENTBOX_PUBLIC_URL`: the address browsers and agents use, for passkeys and the URLs in Settings.
+
 ### Changed – release (milestone 4)
 
 - **Releases ship the new stack:** `ghcr.io/redrem95/agentbox` is now the control plane (server

@@ -42,6 +42,10 @@ export interface ContainerSpec {
   extraHosts: string[];
   shmSizeBytes?: number;
   init?: boolean;
+  /** e.g. "container:<name>": share another container's network (then no networks, no hostname). */
+  networkMode?: string;
+  /** Default: restart unless stopped. */
+  restart?: "no" | "unless-stopped";
 }
 
 export interface ContainerState {
@@ -289,7 +293,7 @@ export class DockerClient implements DockerApi {
     const [first, ...rest] = spec.networks;
     const body = {
       Image: spec.image,
-      Hostname: spec.hostname,
+      Hostname: spec.networkMode ? undefined : spec.hostname,
       Env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
       Labels: spec.labels,
       Cmd: spec.cmd,
@@ -321,12 +325,13 @@ export class DockerClient implements DockerApi {
         ExtraHosts: spec.extraHosts.length ? spec.extraHosts : undefined,
         ShmSize: spec.shmSizeBytes,
         Init: spec.init,
-        RestartPolicy: { Name: "unless-stopped" },
-        NetworkMode: first?.name,
+        RestartPolicy: { Name: spec.restart ?? "unless-stopped" },
+        NetworkMode: spec.networkMode ?? first?.name,
       },
-      NetworkingConfig: first
-        ? { EndpointsConfig: { [first.name]: { Aliases: first.aliases } } }
-        : undefined,
+      NetworkingConfig:
+        first && !spec.networkMode
+          ? { EndpointsConfig: { [first.name]: { Aliases: first.aliases } } }
+          : undefined,
     };
     await this.request("POST", `/containers/create?name=${encodeURIComponent(spec.name)}`, body);
     for (const n of rest) await this.connect(n.name, spec.name, n.aliases);

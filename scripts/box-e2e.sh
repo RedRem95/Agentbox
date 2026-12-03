@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # End to end with real containers: a server with the built-in runner starts a box from the given
 # image with a public repository and a Postgres helper, then checks the box from the inside, and
-# runs an agent session through agentboxd (with the fake agent, so no login is needed).
+# runs an agent session through agentboxd (with the fake agent, so no login is needed), and takes
+# a screenshot of an app in the box (the fake agents install no browser, so through the preview
+# container next to the box).
 #   scripts/box-e2e.sh agentbox-box:dev
 # Needs Docker, Bun, curl and jq. Everything it creates is named "abe2e-*" and removed at the end.
 set -euo pipefail
@@ -23,7 +25,8 @@ cleanup() {
 trap cleanup EXIT
 
 AGENTBOX_PORT=$PORT AGENTBOX_ADMIN_PASSWORD=e2e-password-123 AGENTBOX_BOX_IMAGE=$IMAGE \
-  AGENTBOX_NAME_PREFIX=abe2e AGENTBOX_SSH_PORTS=2390-2399 AGENTBOX_BOX_ENV=AGENTBOX_FAKE_AGENTS=1 \
+  AGENTBOX_NAME_PREFIX=abe2e AGENTBOX_SSH_PORTS=2390-2399 AGENTBOX_APP_PORTS=8390-8399 \
+  AGENTBOX_BOX_ENV=AGENTBOX_FAKE_AGENTS=1 \
   bun "$ROOT/packages/server/src/main.ts" server --data "$DATA" --no-ui > "$DATA/server.log" 2>&1 &
 SERVER_PID=$!
 for _ in $(seq 1 30); do curl -fsS "$B/api/v1/health" >/dev/null 2>&1 && break; sleep 1; done
@@ -110,6 +113,20 @@ if docker exec -u dev abe2e-e2e herdr tab list | grep -q '"label":"e2e"'; then
   exit 1
 fi
 echo "agent checks passed"
+
+# ---- app ports: an app started from a terminal is published, listed and shown in a screenshot
+docker exec -d -u dev -e AGENTBOX_TERMINAL=web -w /src abe2e-e2e node -e \
+  "require('http').createServer((q, s) => s.end('<h1>e2e app</h1>')).listen(8390, '0.0.0.0')"
+wait_for 'any(.listening[]; .port == 8390 and .http and .origin == "terminal")' \
+  /api/v1/projects/e2e/ports >/dev/null
+jq -e '.published == [8390, 8391, 8392]' <<<"$(api GET /api/v1/projects/e2e/ports)" >/dev/null
+curl -fsS http://127.0.0.1:8390/ | grep -q "e2e app"
+curl -fsS -D "$DATA/shot.headers" -o "$DATA/shot.png" \
+  -H "authorization: Bearer $TOKEN" "$B/api/v1/projects/e2e/ports/8390/screenshot"
+head -c 8 "$DATA/shot.png" | od -An -tx1 | grep -q "89 50 4e 47 0d 0a 1a 0a"
+grep -qi "^x-agentbox-via: container" "$DATA/shot.headers"
+[[ -z "$(docker ps -aq --filter name=abe2e-preview)" ]] || { echo "preview container left"; exit 1; }
+echo "port checks passed"
 
 api POST /api/v1/projects/e2e/box/stop >/dev/null
 api DELETE /api/v1/projects/e2e >/dev/null

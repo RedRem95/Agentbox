@@ -35,6 +35,7 @@ export async function makeApp(
       serverUrl: "http://agentbox:8420",
       ssh: { bind: "127.0.0.1", from: 2222, to: 2224 },
       rustdesk: { bind: "127.0.0.1", from: 21200, to: 21202 },
+      apps: { bind: "127.0.0.1", from: 8100, to: 8105 },
       kvmGid: 993,
       hostName: "test-host",
     },

@@ -14,11 +14,11 @@ Four areas, on desktop as a sidebar and on phones as a bottom tab bar:
 - **Sessions:** every agent session, grouped by project, sortable per group (recent / A–Z) and
   filterable (all / needs you / working). A session opens as a classic chat (input at the bottom,
   history scrolling above) or as its terminal.
-- **Monitor:** host (CPU, memory, disk, checks), containers (status, limits, restarts, leases, logs)
-  and agent processes (working, idle, needs you, stalled, error).
-- **Settings:** General (address, sign-in with passkeys, notifications, appearance, defaults for new
-  projects), Agents and Instructions & files (the defaults every project inherits), Plugins, API,
-  MCP, Tokens and Tasks.
+- **Monitor:** host (CPU, memory, disk, checks), containers (status, limits, restarts, leases, logs),
+  agent processes (working, idle, needs you, stalled, error) and the audit log.
+- **Settings:** General (sign-in with passkeys, notifications, appearance, SSH keys, app ports,
+  RustDesk), Agents and Instructions & files (the defaults every project inherits), Plugins, Tasks,
+  Tokens, Webhooks, and API & MCP.
 
 Editing happens in sheets that slide in from the right on desktop and up from the bottom on phones.
 
@@ -238,6 +238,25 @@ RustDesk is set up once for all boxes in Settings › General:
 - **Password:** one generated per box, or one for all boxes. It is a permanent password: a client
   that knows it connects without anyone confirming in the box.
 
+### Trying what agents build (app ports)
+
+Each box gets a few host ports (`AGENTBOX_APP_PORTS`, default 8100-8199; 3 per box, changeable in
+Settings › General and per project) with the same number inside and outside. Agents are told to run
+an app the user should try on `0.0.0.0:<port>`; `app_ports` in the `agentbox` MCP server says which
+are free, `announce_port` says what runs there.
+
+The project overview lists everything that listens in the box, with a screenshot of
+`http://localhost:<port>/` taken inside the box – also for ports that are not published, and for
+apps that only listen on localhost. No interaction and no login: it shows whether anything runs and
+what a browser would see first. Desktop and phone width, from the box's own browser when it has one
+(the agents' browser), otherwise from a short-lived headless Chromium next to the box that shares
+its network (`AGENTBOX_PREVIEW_IMAGE`).
+
+Which ports are listed is decided by the process behind them, not by the port number: what an agent
+session or a terminal you opened started is shown; agentbox's own services (SSH, the desktop,
+RustDesk, herdr, agentboxd) and the tools it gives the agents (MCP servers, the browser) are left
+out. Ports that don't answer HTTP are folded away.
+
 ## Instructions and files
 
 Agents read three layers, later ones winning: the generated agentbox block (layout, repos, helpers
@@ -284,9 +303,26 @@ A task is a prompt for one agent in one project, from the UI, the API or MCP.
 
 ## External agents and tokens
 
-Other agents (a personal assistant, CI, a dashboard) use the REST API or the MCP server with an API
-token. A token's rights are fixed when it is created: what it may do (read, start and stop projects,
-create tasks, write into sessions) and what it may answer (nothing, only offered options, anything).
-A project can narrow a token's answer rights, never widen them. agentbox enforces this itself and
-marks every answer and action with the token's name. Events (question asked, task stalled or done,
-agent crashed) can be pushed to webhooks.
+Other agents (a personal assistant, CI, a dashboard) use the REST API or the MCP server
+(`/api/v1/mcp`, Streamable HTTP) with an API token from Settings › Tokens. A token's rights are
+fixed when it is created:
+
+- what it may do: read; start and stop boxes; create and cancel tasks; write into sessions; change
+  projects and settings (which includes the others)
+- what it may answer: nothing, only the offered options, or anything; never a question an agent
+  marked as needing a human
+- which projects it reaches: all, or a list; and optionally when it expires
+
+Tokens, passkeys and webhooks are only managed by a signed-in user, never by a token. A project can
+narrow a token's answer rights (Project › General), never widen them. agentbox checks every request
+itself and records every answer and action with the token's name and whether it came through the
+API or MCP. The MCP server's tools call the same REST API with the caller's token, so both always
+allow the same.
+
+**Webhooks** (Settings › Webhooks) post events as JSON: question asked or answered, task created,
+waiting, stalled, done or cancelled, agent crashed, box started or stopped – for all projects or a
+list. Each is signed with the webhook's secret (`X-Agentbox-Signature: sha256=<HMAC>`) and tried
+three times.
+
+**Sign-in:** a password, and passkeys added in Settings › General. **Monitor › Audit log** shows who
+did what, filtered by project, person or token and action.

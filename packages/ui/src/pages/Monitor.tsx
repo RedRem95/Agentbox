@@ -500,7 +500,7 @@ function AuditLog() {
   const events = q.data?.pages.flat() ?? [];
   return (
     <section className="card">
-      <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+      <div className="inline" style={{ gap: 10, flexWrap: "wrap" }}>
         <select
           className="input"
           aria-label="Project"
