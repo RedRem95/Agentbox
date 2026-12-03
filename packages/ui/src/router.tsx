@@ -74,11 +74,14 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 export const monitorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/monitor",
-  validateSearch: (s: Record<string, unknown>): { tab?: MonitorTab; c?: string } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { tab?: MonitorTab; c?: string; runner?: string } => ({
     ...(s.tab === "system" || s.tab === "containers" || s.tab === "agents" || s.tab === "audit"
       ? { tab: s.tab }
       : {}),
     ...(str(s.c) ? { c: str(s.c) } : {}),
+    ...(str(s.runner) ? { runner: str(s.runner) } : {}),
   }),
   component: MonitorPage,
 });

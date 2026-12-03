@@ -14,12 +14,17 @@ B=http://127.0.0.1:$PORT
 DATA=$(mktemp -d)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SERVER_PID=""
+RUNNER_PID=""
 
 cleanup() {
   [[ -n "$SERVER_PID" ]] && kill "$SERVER_PID" 2>/dev/null || true
+  [[ -n "$RUNNER_PID" ]] && kill "$RUNNER_PID" 2>/dev/null || true
   docker ps -aq --filter name=abe2e | xargs -r docker rm -f >/dev/null
   docker volume ls -q --filter name=abe2e- | xargs -r docker volume rm >/dev/null
+  docker volume rm abe2e-dind-data >/dev/null 2>&1 || true
   docker network ls -q --filter name=abe2e- | xargs -r docker network rm >/dev/null
+  # the inner Docker's socket belongs to root
+  [[ -d "$DATA/dind" ]] && docker run --rm -v "$DATA:/d" --entrypoint rm docker:28-dind -rf /d/dind
   rm -rf "$DATA"
 }
 trap cleanup EXIT
@@ -75,9 +80,9 @@ docker exec -u dev abe2e-e2e bash -lc '
 echo "box checks passed"
 
 # ---- agents: the box's daemon links up, a session runs over ACP, a permission becomes a question
-wait_for() {  # <jq filter on the response> <path>
+wait_for() {  # <jq filter on the response> <path> [seconds]
   local out=""
-  for _ in $(seq 1 60); do
+  for _ in $(seq 1 "${3:-60}"); do
     out=$(api GET "$2")
     [[ "$(jq -r "$1" <<<"$out")" == true ]] && { echo "$out"; return 0; }
     sleep 1
@@ -237,6 +242,57 @@ curl -fsS -X POST "http://127.0.0.1:21390/api/ab/peers?ab=$RD_SHARED" -H "author
 curl -fsS -X POST "http://127.0.0.1:21390/api/ab/peers?ab=$RD_GUID" -H "authorization: Bearer $RD_TOKEN" \
   | jq -e '.data | length == 0' >/dev/null
 echo "rustdesk address book checks passed"
+
+# ---- a runner on another machine (Docker in Docker): it joins, a project moves there with its
+# data (snapshot on the built-in runner, restored through the runner), its box links up through
+# the runner's proxy, and a stop there takes a snapshot there.
+DIND_SOCK="$DATA/dind/docker.sock"
+mkdir -p "$DATA/dind"
+docker run -d --privileged --name abe2e-dind -v "$DATA/dind:/var/run/dind" \
+  -v abe2e-dind-data:/var/lib/docker docker:28-dind \
+  dockerd --host=unix:///var/run/dind/docker.sock --group="$(id -g)" >/dev/null
+dind() { docker -H "unix://$DIND_SOCK" "$@"; }
+for _ in $(seq 1 60); do dind info >/dev/null 2>&1 && break; sleep 1; done
+docker save "$IMAGE" | dind load >/dev/null
+GW=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+JOIN=$(api POST /api/v1/runners/join-tokens '{"name":"E2E Remote"}' | jq -r .token)
+AGENTBOX_SERVER_URL=$B AGENTBOX_JOIN_TOKEN=$JOIN AGENTBOX_RUNNER_NAME="E2E Remote" \
+  AGENTBOX_HOST_NAME=remote.example AGENTBOX_DOCKER_SOCKET="$DIND_SOCK" AGENTBOX_PORT=$((PORT + 1)) \
+  AGENTBOX_BOX_SERVER_URL="http://$GW:$((PORT + 1))" AGENTBOX_SSH_PORTS=2380-2389 \
+  AGENTBOX_APP_PORTS=8380-8389 AGENTBOX_RUSTDESK_PORTS=21380-21389 \
+  bun "$ROOT/packages/server/src/main.ts" runner --data "$DATA/runner" > "$DATA/runner.log" 2>&1 &
+RUNNER_PID=$!
+wait_for 'any(.[]; .name == "E2E Remote" and .online)' /api/v1/runners >/dev/null \
+  || { cat "$DATA/runner.log"; exit 1; }
+RID=$(api GET /api/v1/runners | jq -r '.[] | select(.name == "E2E Remote") | .id')
+
+api POST /api/v1/projects '{"name":"Mover","box":{"cpus":1,"memoryGb":1},"repos":[]}' >/dev/null
+api PUT /api/v1/projects/mover/placement '{"runner":"local"}' >/dev/null
+api POST /api/v1/projects/mover/box/start >/dev/null
+wait_for '.state == "running"' /api/v1/projects/mover/box 180 >/dev/null
+docker exec -u dev abe2e-mover bash -c \
+  'echo "made on local" > /home/dev/marker && mkdir -p /src/work && echo wip > /src/work/notes'
+api POST /api/v1/projects/mover/move "{\"to\":\"$RID\"}" >/dev/null
+wait_for ".location == \"$RID\" and .move == null" /api/v1/projects/mover/placement 300 >/dev/null \
+  || { api GET /api/v1/projects/mover/placement; cat "$DATA/runner.log"; exit 1; }
+wait_for '.state == "running" and .host == "remote.example"' /api/v1/projects/mover/box 180 >/dev/null
+dind exec -u dev abe2e-mover cat /home/dev/marker | grep -qx "made on local"
+dind exec -u dev abe2e-mover cat /src/work/notes | grep -qx wip
+[[ -z "$(docker ps -aq --filter name=abe2e-mover)" ]] || { echo "the box is still on the old runner"; exit 1; }
+[[ -z "$(docker volume ls -q --filter name=abe2e-mover-)" ]] || { echo "volumes left on the old runner"; exit 1; }
+# the box's agentboxd links up through the runner's proxy; logs come through the runner
+wait_for 'any(.[]; .name == "mover")' "/api/v1/sessions?project=mover" 120 >/dev/null
+api GET "/api/v1/containers/abe2e-mover/logs?tail=200" | grep -q "agentbox"
+jq -e '.[0].reason == "move"' <<<"$(api GET /api/v1/projects/mover/snapshots)" >/dev/null
+# a stop on the runner takes a snapshot there
+api POST /api/v1/projects/mover/box/stop >/dev/null
+wait_for '.state == "stopped"' /api/v1/projects/mover/box 180 >/dev/null
+jq -e '.[0].reason == "stop" and .[0].runner == "E2E Remote" and (.[0].parts | index("home"))' \
+  <<<"$(api GET /api/v1/projects/mover/snapshots)" >/dev/null
+[[ -z "$(dind ps -aq --filter name=abe2e-job)" ]] || { echo "snapshot job left"; exit 1; }
+api DELETE /api/v1/projects/mover >/dev/null
+[[ -z "$(dind volume ls -q --filter name=abe2e-mover-)" ]] || { echo "volumes left on the runner"; exit 1; }
+echo "runner checks passed"
 
 api POST /api/v1/projects/e2e/box/stop >/dev/null
 api DELETE /api/v1/projects/e2e >/dev/null

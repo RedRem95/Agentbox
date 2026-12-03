@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { cpus, hostname, totalmem } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { cpus, hostname, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { Names } from "@agentbox/runner";
 import {
@@ -10,6 +10,7 @@ import {
   credentialsSchema,
   draftRequestSchema,
   draftSchema,
+  LOCAL_RUNNER,
   metaSchema,
   parseHelperPlugin,
   projectCloneSchema,
@@ -19,6 +20,7 @@ import {
   projectToFile,
   repoInputSchema,
   repoPatchSchema,
+  runnerJoinSchema,
   rustdeskAlias,
   rustdeskDirect,
   setupSchema,
@@ -60,10 +62,13 @@ import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { gitRoutes } from "./routes-git.ts";
 import { portRoutes } from "./routes-ports.ts";
+import { runnerRoutes } from "./routes-runners.ts";
 import { rustdeskAbRoutes } from "./routes-rustdesk-ab.ts";
 import { taskRoutes, taskTools } from "./routes-tasks.ts";
+import { Runners } from "./runners.ts";
 import { type AbEntry, RustDeskAddressBookSync } from "./rustdesk-ab.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
+import { resticRest, Snapshots } from "./snapshots.ts";
 import { Spaces } from "./spaces.ts";
 import { Tasks } from "./tasks.ts";
 import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
@@ -84,6 +89,8 @@ export interface AppOptions {
   boxEnv?: Record<string, string>;
   /** What this host offers to helper plugins; default: looked up. */
   host?: { kvm: boolean; gpu: boolean };
+  /** Where snapshot repositories live; default: a temporary folder (tests). */
+  snapshotDir?: string;
 }
 
 const PUBLIC_PATHS = new Set([
@@ -133,14 +140,12 @@ export function createApp(opts: AppOptions) {
   const githubService = github;
   const projects = new Projects(db, vault);
   const names = opts.runner?.names ?? new Names(process.env.AGENTBOX_NAME_PREFIX || "agentbox");
-  const plugins = new Plugins(
-    db,
-    () =>
-      opts.host ?? {
-        kvm: hasKvm(),
-        gpu: existsSync("/dev/dri") || existsSync("/dev/nvidia0"),
-      },
-  );
+  const localHost = opts.host ?? {
+    kvm: hasKvm(),
+    gpu: existsSync("/dev/dri") || existsSync("/dev/nvidia0"),
+  };
+  // What the runners offer helper plugins (KVM, a GPU): enough when one of them has it.
+  const plugins = new Plugins(db, () => boxes.capabilities());
   const helpers = new Helpers(db, plugins, vault, names);
   const leases = new Leases(db);
   const boxes = new Boxes(db, projects, helpers, leases, settings, vault, {
@@ -154,6 +159,8 @@ export function createApp(opts: AppOptions) {
     previewImage: PREVIEW_IMAGE,
     kvmGid: kvmGid(),
     hostName: hostInfo().name,
+    kvm: localHost.kvm,
+    gpu: localHost.gpu,
     ...opts.runner,
     names,
   });
@@ -162,12 +169,29 @@ export function createApp(opts: AppOptions) {
     db,
     helpers,
     names,
-    () => boxes.dockerApi(),
+    (c, project) => boxes.dockerFor(c, project),
     kvmGid(),
-    (c) => boxes.containerRunning(c),
-    (c) => boxes.containerExists(c),
+    (c, project) => boxes.containerRunning(c, project),
+    (c, project) => boxes.containerExists(c, project),
   );
   helpers.onRemoved = (project, helper) => spaces.release(project, { helper });
+  // Runners on other machines, snapshots and moving projects between runners (milestone 6).
+  if (settings.get<boolean>("localRunnerDraining")) {
+    const l = boxes.runner(LOCAL_RUNNER);
+    if (l) boxes.setRunner(l.id, l.name, l.docker, l.o, true);
+  }
+  const runners = new Runners(db, settings, vault, boxes);
+  const snapshots = new Snapshots(
+    db,
+    settings,
+    vault,
+    boxes,
+    helpers,
+    names,
+    runners,
+    spaces,
+    opts.snapshotDir ?? mkdtempSync(join(tmpdir(), "agentbox-snapshots-")),
+  );
   boxes.afterSync = () => {
     void (async () => {
       for (const p of boxes.runningProjectIds()) await spaces.ensureProject(p).catch(() => {});
@@ -215,7 +239,7 @@ export function createApp(opts: AppOptions) {
         let id: string | null = null;
         if (rd.mode === "lan") {
           const port = boxes.rustdeskPort(p.id);
-          if (port) id = `${c.lanHost || server}:${port}`;
+          if (port) id = `${c.lanHost || boxes.hostOf(p.id) || server}:${port}`;
         } else {
           id = ids[p.id] ?? null;
         }
@@ -367,6 +391,17 @@ export function createApp(opts: AppOptions) {
     const bearer = c.req.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
     const viaMcp = c.req.header("x-agentbox-internal") === internalKey;
     c.set("boxProject", null);
+    // Runners (they prove their key on connect) and snapshot jobs (a token per repository) check
+    // their callers themselves.
+    if (
+      c.req.path.startsWith("/api/v1/runner/") ||
+      c.req.path.startsWith("/api/v1/snapshots/repo/")
+    ) {
+      c.set("signedIn", null);
+      c.set("access", { kind: "anonymous" });
+      c.set("actor", { kind: "token", name: "runner", via: "api" });
+      return next();
+    }
     // Agents in a box: only the box API, with the box's own token.
     if (c.req.path.startsWith("/api/v1/box/")) {
       const project = bearer ? boxes.resolveBoxToken(bearer) : null;
@@ -667,7 +702,10 @@ export function createApp(opts: AppOptions) {
     }),
     async (c) => {
       const id = c.req.valid("param").id;
+      // a snapshot that runs now has the volumes in use
+      await snapshots.idle(id);
       projects.remove(id, c.get("actor"));
+      snapshots.drop(id);
       spaces.release(id);
       helpers.pruneShared();
       await boxes.purge(id).catch((e) => console.error(`agentbox: cleaning up ${id}:`, e));
@@ -1057,6 +1095,56 @@ export function createApp(opts: AppOptions) {
   gitRoutes(app, { github: githubService, identity, projects });
   agentPluginRoutes(app, agentPlugins);
   rustdeskAbRoutes(app, { ab: rustdeskAb, projects });
+  runnerRoutes(app, { runners, snapshots, projects });
+
+  // A runner's first call: its join token and its public key.
+  app.post("/api/v1/runner/join", async (c) => {
+    const parsed = runnerJoinSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json(errorBody("invalid", "Not a join request"), 400);
+    return c.json(runners.join(parsed.data), 200);
+  });
+
+  // The runner's connection: Ed25519 challenges both ways, then Docker calls (RemoteDocker).
+  app.get(
+    "/api/v1/runner/connect",
+    async (c, next) => {
+      if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+        return c.json(errorBody("bad_request", "WebSocket expected"), 400);
+      }
+      await next();
+    },
+    upgradeWebSocket((c) => {
+      const conn = runners.connect(c.req.query("id") ?? "", c.req.query("nonce") ?? "");
+      return {
+        onOpen(_e, ws) {
+          conn.open({
+            send: (d) => ws.send(d),
+            close: (code, reason) => ws.close(code, reason),
+          });
+        },
+        onMessage(e) {
+          if (typeof e.data === "string") conn.message(e.data);
+        },
+        onClose() {
+          conn.close();
+        },
+      };
+    }),
+  );
+
+  // Snapshot repositories: restic's REST protocol, one repository per project.
+  app.all("/api/v1/snapshots/repo/:project/*", async (c) => {
+    const project = c.req.param("project");
+    if (
+      !/^[a-z0-9][a-z0-9-]{0,62}$/.test(project) ||
+      !snapshots.authorized(project, c.req.header("authorization"))
+    ) {
+      return c.json(errorBody("unauthorized", "Repository token required"), 401);
+    }
+    const prefix = `/api/v1/snapshots/repo/${project}/`;
+    const rest = c.req.path.startsWith(prefix) ? c.req.path.slice(prefix.length) : "";
+    return resticRest(snapshots.repoDir(project), c.req.raw, rest);
+  });
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
@@ -1140,6 +1228,8 @@ export function createApp(opts: AppOptions) {
       identity,
       agentPlugins,
       rustdeskAb,
+      runners,
+      snapshots,
     },
   });
 }

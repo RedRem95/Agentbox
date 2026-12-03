@@ -69,8 +69,42 @@ export const projects = sqliteTable("projects", {
   git: text("git", { mode: "json" }),
   /** JSON: agent plugins this project adds or turns off. */
   agentPlugins: text("agent_plugins", { mode: "json" }),
+  /** The runner the project is pinned to; null: agentbox picks one. */
+  runner: text("runner"),
+  /** The runner its volumes are on; null: none yet. */
+  location: text("location"),
+  /** Snapshots on (they let the project move); off: "local only". */
+  snapshots: integer("snapshots", { mode: "boolean" }).notNull().default(true),
   createdAt: text("created_at").notNull().default(now),
   updatedAt: text("updated_at").notNull().default(now),
+});
+
+/** Runners on other machines (the built-in one has no row). */
+export const runners = sqliteTable("runners", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Ed25519, SPKI DER, base64: it signs the challenge on every connect. */
+  publicKey: text("public_key").notNull(),
+  /** JSON: what it said when it last connected (RunnerHello) and Docker's facts. */
+  hello: text("hello", { mode: "json" }),
+  draining: integer("draining", { mode: "boolean" }).notNull().default(false),
+  /** JSON: projects that moved away while it was offline; their volumes go when it is back. */
+  purge: text("purge", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+  createdAt: text("created_at").notNull().default(now),
+  lastSeenAt: text("last_seen_at"),
+});
+
+/** Snapshots of a project's volumes in the server's restic repository for it. */
+export const snapshots = sqliteTable("snapshots", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  projectId: text("project_id").notNull(),
+  at: text("at").notNull().default(now),
+  runner: text("runner").notNull(),
+  reason: text("reason", { enum: ["stop", "manual", "move"] }).notNull(),
+  resticId: text("restic_id").notNull(),
+  bytes: integer("bytes").notNull().default(0),
+  addedBytes: integer("added_bytes").notNull().default(0),
+  parts: text("parts", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
 });
 
 export const repos = sqliteTable(

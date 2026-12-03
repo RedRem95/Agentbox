@@ -26,6 +26,11 @@ export function useBox(id: string) {
   });
 }
 
+/** How people reach the machine the box runs on: its runner's host, or this page's. */
+export function boxHost(box: BoxStatus | undefined): string {
+  return box?.host ?? (typeof location === "undefined" ? "localhost" : location.hostname);
+}
+
 function useBoxAction(id: string) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -222,7 +227,7 @@ export function Copyable({ label, value }: { label: string; value: string }) {
 
 export function ConnectCard({ p, box }: { p: Project; box: BoxStatus | undefined }) {
   const keys = useQuery({ queryKey: ["ssh-keys"], queryFn: api.sshKeys });
-  const host = typeof location === "undefined" ? "localhost" : location.hostname;
+  const host = boxHost(box);
   const port = box?.sshPort;
   return (
     <section className="card">
@@ -563,14 +568,23 @@ function HelperSheet({
 }
 
 /** Follows a container's log. */
-export function LogView({ container, height = 360 }: { container: string; height?: number }) {
+export function LogView({
+  container,
+  runner,
+  height = 360,
+}: {
+  container: string;
+  /** The runner, when it isn't the project's (shared helpers in the monitor). */
+  runner?: string;
+  height?: number;
+}) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => {
     setText("");
     setError(null);
-    const es = new EventSource(api.logStreamUrl(container, 300));
+    const es = new EventSource(api.logStreamUrl(container, 300, runner));
     es.onmessage = (e) => {
       setText((t) => (t + JSON.parse(e.data)).slice(-200_000));
     };
@@ -579,7 +593,7 @@ export function LogView({ container, height = 360 }: { container: string; height
       setError("The log stream ended.");
     };
     return () => es.close();
-  }, [container]);
+  }, [container, runner]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll down whenever new text arrives
   useEffect(() => {
     const el = ref.current;

@@ -140,9 +140,15 @@ export interface DockerApi {
   ensureVolume(name: string, labels: Record<string, string>): Promise<void>;
   removeVolume(name: string): Promise<void>;
   listVolumes(labels: Record<string, string>): Promise<string[]>;
+  listNetworks(labels: Record<string, string>): Promise<string[]>;
   exec(name: string, opts: ExecOptions): Promise<ExecSession>;
   /** Runs a command and waits for it (helper spaces: attach, detach). */
   run(name: string, opts: ExecOptions & { timeoutMs?: number }): Promise<RunResult>;
+  /**
+   * Creates a container, waits for it to exit and removes it: its exit code and the end of its
+   * output (snapshots). Never restarted.
+   */
+  runOnce(spec: ContainerSpec, timeoutMs?: number): Promise<RunResult>;
 }
 
 export class DockerError extends Error {
@@ -549,6 +555,39 @@ export class DockerClient implements DockerApi {
       `/volumes?filters=${filters(labels)}`,
     );
     return (j.Volumes ?? []).map((v) => v.Name).sort();
+  }
+
+  async listNetworks(labels: Record<string, string>): Promise<string[]> {
+    const j = await this.json<{ Name: string }[]>("GET", `/networks?filters=${filters(labels)}`);
+    return j.map((n) => n.Name).sort();
+  }
+
+  async runOnce(spec: ContainerSpec, timeoutMs = 3_600_000): Promise<RunResult> {
+    await this.create({ ...spec, restart: "no" });
+    try {
+      await this.start(spec.name);
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      let code = -1;
+      try {
+        const res = await this.request(
+          "POST",
+          `/containers/${encodeURIComponent(spec.name)}/wait`,
+          undefined,
+          { signal: ctl.signal },
+        );
+        code = ((await res.json()) as { StatusCode?: number }).StatusCode ?? -1;
+      } catch {
+        // timed out: the container is removed below
+      } finally {
+        clearTimeout(timer);
+      }
+      let output = "";
+      for await (const text of this.logs(spec.name, { tail: 2000 })) output += text;
+      return { code, output: output.slice(-50_000) };
+    } finally {
+      await this.remove(spec.name).catch(() => {});
+    }
   }
 
   async exec(name: string, opts: ExecOptions): Promise<ExecSession> {

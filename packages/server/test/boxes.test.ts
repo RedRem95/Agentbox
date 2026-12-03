@@ -30,7 +30,7 @@ describe("boxes", () => {
   });
 
   test("start, status, pending changes, recreate, stop", async () => {
-    const { s, docker, project } = await setup();
+    const { s, docker, project, app } = await setup();
     await project("Demo");
     expect(
       (await s.call("POST", "/api/v1/projects/demo/helpers", { name: "db", plugin: "postgres" }))
@@ -84,8 +84,12 @@ describe("boxes", () => {
     expect(docker.containers.get("agentbox-demo")?.spec.cpus).toBe(3);
 
     st = await s.call("POST", "/api/v1/projects/demo/box/stop");
-    expect(st.data.state).toBe("stopped");
+    // a snapshot follows every stop
+    expect(st.data).toMatchObject({ state: "stopping", detail: "Taking a snapshot" });
     expect(docker.containers.get("agentbox-demo")?.state.status).toBe("exited");
+    await app.services.snapshots.jobs.get("demo");
+    st = await s.call("GET", "/api/v1/projects/demo/box");
+    expect(st.data.state).toBe("stopped");
 
     const audit = await s.call("GET", "/api/v1/audit?limit=20");
     const actions = audit.data.map((e: { action: string }) => e.action);
@@ -276,7 +280,7 @@ describe("plugins", () => {
     const emu = list.data.find((p: { name: string }) => p.name === "android-emulator");
     expect(emu).toMatchObject({
       available: false,
-      unavailableReason: "Needs KVM, which this host doesn't have",
+      unavailableReason: "Needs KVM, which no runner has",
     });
 
     const own = (pg.yaml as string).replace("postgres:17", "postgres:16");

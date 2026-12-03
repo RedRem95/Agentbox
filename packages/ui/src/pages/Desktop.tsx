@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Switch, useToast } from "../components.tsx";
-import { Copyable } from "./Box.tsx";
+import { boxHost, Copyable, useBox } from "./Box.tsx";
 import { ProjectAddressBookSwitch } from "./RustDeskAb.tsx";
 
 /** The box's desktop in the browser (noVNC over the box's link), and how to reach it with RustDesk. */
@@ -81,7 +81,7 @@ type RustDeskInfo = NonNullable<Awaited<ReturnType<typeof api.desktop>>["rustdes
 function RustDeskCard({ p, rd }: { p: Project; rd: RustDeskInfo }) {
   const [password, setPassword] = useState<string | null>(null);
   const toast = useToast();
-  const host = typeof location === "undefined" ? "localhost" : location.hostname;
+  const host = boxHost(useBox(p.id).data);
   return (
     <section className="card">
       <h2 className="h2">RustDesk</h2>

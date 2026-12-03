@@ -92,7 +92,7 @@ describe("quickstart from a repository", () => {
     ]);
     // Helpers are applied; this host has no KVM, so the emulator is left out with a note.
     expect(d.project.helpers).toEqual([{ name: "db", plugin: "postgres" }]);
-    expect(d.notes).toContain("Helper phone left out: needs KVM, which this host doesn't have.");
+    expect(d.notes).toContain("Helper phone left out: needs KVM, which no runner has.");
     expect(d.notes).toContain('Unknown key "surprise" ignored.');
     expect(d.notes.some((n: string) => n.startsWith("missing could not be read"))).toBe(true);
 

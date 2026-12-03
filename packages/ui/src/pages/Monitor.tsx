@@ -32,11 +32,19 @@ function limits(c: ContainerInfo) {
 }
 
 export function MonitorPage() {
-  const { tab = "containers", c: selected } = useSearch({ from: "/monitor" });
+  const { tab = "containers", c: selected, runner } = useSearch({ from: "/monitor" });
   const navigate = useNavigate();
-  const m = useQuery({ queryKey: ["monitor"], queryFn: api.monitor, refetchInterval: 5000 });
+  const m = useQuery({
+    queryKey: ["monitor", runner ?? ""],
+    queryFn: () => api.monitor(runner),
+    refetchInterval: 5000,
+  });
   const go = (search: { tab?: MonitorTab; c?: string }) =>
-    navigate({ to: "/monitor", search, replace: true });
+    navigate({
+      to: "/monitor",
+      search: { ...search, ...(runner ? { runner } : {}) },
+      replace: true,
+    });
 
   return (
     <div className="page">
@@ -50,6 +58,28 @@ export function MonitorPage() {
       </div>
       <ErrorAlert error={m.error} />
       {m.isPending && <Spinner />}
+      {m.data && m.data.runners.length > 1 && (
+        <fieldset className="tabs" style={{ alignSelf: "flex-start", flexWrap: "wrap" }}>
+          <legend className="sr-only">Runner</legend>
+          {m.data.runners.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              className="tab"
+              aria-pressed={m.data.runner.id === r.id}
+              onClick={() =>
+                navigate({
+                  to: "/monitor",
+                  search: { ...(tab === "containers" ? {} : { tab }), runner: r.id },
+                  replace: true,
+                })
+              }
+            >
+              <span className={`dot ${r.online ? "dot-ok" : "dot-bad"}`} /> {r.name}
+            </button>
+          ))}
+        </fieldset>
+      )}
       {m.data && (
         <>
           <Tiles m={m.data} onPick={(t) => go({ tab: t })} />
@@ -90,9 +120,13 @@ export function MonitorPage() {
   );
 }
 
+/** The containers of the runner the monitor shows. */
+const here = (m: Monitor) => m.containers.filter((c) => c.runner === m.runner.id);
+
 function Tiles({ m, onPick }: { m: Monitor; onPick: (t: MonitorTab) => void }) {
-  const running = m.containers.filter((c) => c.status === "running" || c.status === "starting");
-  const troubled = m.containers.filter(
+  const mine = here(m);
+  const running = mine.filter((c) => c.status === "running" || c.status === "starting");
+  const troubled = mine.filter(
     (c) => c.status === "restarting" || c.status === "dead" || c.oomKilled,
   );
   return (
@@ -111,7 +145,7 @@ function Tiles({ m, onPick }: { m: Monitor; onPick: (t: MonitorTab) => void }) {
       >
         <span className="small muted">Containers</span>
         <span className="tile-value">
-          {running.length} / {m.containers.length}
+          {running.length} / {mine.length}
         </span>
         <span className="small muted">
           {troubled.length ? `${troubled.length} with a problem` : "all healthy"}
@@ -217,7 +251,8 @@ function Containers({
   selected: string | undefined;
   onSelect: (name: string) => void;
 }) {
-  if (!m.containers.length) {
+  const list = here(m);
+  if (!list.length) {
     return (
       <div className="empty">
         <span className="muted">
@@ -229,7 +264,7 @@ function Containers({
       </div>
     );
   }
-  const sel = m.containers.find((c) => c.name === selected) ?? m.containers[0];
+  const sel = list.find((c) => c.name === selected) ?? list[0];
   const users = (c: ContainerInfo) => c.projects.join(", ");
   const cpu = (c: ContainerInfo) => (c.cpu === null ? "–" : `${r1(c.cpu)} / ${r1(c.limits.cpus)}`);
   const mem = (c: ContainerInfo) =>
@@ -249,7 +284,7 @@ function Containers({
               <span>Restarts</span>
               <span>Lease</span>
             </div>
-            {m.containers.map((c) => (
+            {list.map((c) => (
               <div key={c.name} data-selected={c.name === sel?.name}>
                 <button type="button" className="mono" onClick={() => onSelect(c.name)}>
                   {c.name}
@@ -273,7 +308,7 @@ function Containers({
         </div>
         <div className="mob">
           <div className="stack" style={{ gap: 8 }}>
-            {m.containers.map((c) => (
+            {list.map((c) => (
               <button
                 key={c.name}
                 type="button"
@@ -307,7 +342,7 @@ function Details({ c, picked }: { c: ContainerInfo; picked: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const restart = useMutation({
-    mutationFn: () => api.restartContainer(c.name),
+    mutationFn: () => api.restartContainer(c.name, c.runner),
     onSuccess: () => {
       toast(`${c.name} restarted`);
       void qc.invalidateQueries({ queryKey: ["monitor"] });
@@ -398,7 +433,7 @@ function Details({ c, picked }: { c: ContainerInfo; picked: boolean }) {
       {c.status === "missing" ? (
         <p className="muted small">Not created yet.</p>
       ) : (
-        <LogView key={c.name} container={c.name} height={320} />
+        <LogView key={`${c.runner}/${c.name}`} container={c.name} runner={c.runner} height={320} />
       )}
     </aside>
   );

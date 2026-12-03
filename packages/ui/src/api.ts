@@ -22,7 +22,9 @@ import type {
   Lease,
   Meta,
   Monitor,
+  MoveState,
   Passkey,
+  Placement,
   PluginInfo,
   PluginSettings,
   Project,
@@ -39,6 +41,8 @@ import type {
   Question,
   RepoInput,
   RepoPatch,
+  Runner,
+  RunnerJoinToken,
   RustDeskAddressBook,
   RustDeskAddressBookInfo,
   RustDeskSettings,
@@ -46,6 +50,8 @@ import type {
   SecretDecl,
   Session,
   SessionEvent,
+  Snapshot,
+  SnapshotSettings,
   SourcePlugin,
   Suggestions,
   Task,
@@ -163,13 +169,22 @@ export const api = {
   deletePlugin: (name: string) => request<void>("DELETE", `/api/v1/plugins/${enc(name)}`),
   pluginFromImage: (image: string) =>
     request<{ yaml: string }>("POST", "/api/v1/plugins/from-image", { image }),
-  monitor: () => request<Monitor>("GET", "/api/v1/monitor"),
-  logs: (name: string, tail = 300) =>
-    request<string>("GET", `/api/v1/containers/${enc(name)}/logs?tail=${tail}`, undefined, "text"),
-  logStreamUrl: (name: string, tail = 300) =>
-    `/api/v1/containers/${enc(name)}/logs?tail=${tail}&follow=1`,
-  restartContainer: (name: string) =>
-    request<void>("POST", `/api/v1/containers/${enc(name)}/restart`),
+  monitor: (runner?: string) =>
+    request<Monitor>("GET", `/api/v1/monitor${runner ? `?runner=${enc(runner)}` : ""}`),
+  logs: (name: string, tail = 300, runner?: string) =>
+    request<string>(
+      "GET",
+      `/api/v1/containers/${enc(name)}/logs?tail=${tail}${runner ? `&runner=${enc(runner)}` : ""}`,
+      undefined,
+      "text",
+    ),
+  logStreamUrl: (name: string, tail = 300, runner?: string) =>
+    `/api/v1/containers/${enc(name)}/logs?tail=${tail}&follow=1${runner ? `&runner=${enc(runner)}` : ""}`,
+  restartContainer: (name: string, runner?: string) =>
+    request<void>(
+      "POST",
+      `/api/v1/containers/${enc(name)}/restart${runner ? `?runner=${enc(runner)}` : ""}`,
+    ),
   leases: () => request<Lease[]>("GET", "/api/v1/leases"),
   releaseLease: (id: number) => request<void>("DELETE", `/api/v1/leases/${id}`),
   sshKeys: () => request<{ keys: string }>("GET", "/api/v1/settings/ssh-keys"),
@@ -267,6 +282,27 @@ export const api = {
   unsubscribe: (endpoint: string) =>
     request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
   testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),
+
+  // ---- runners, placement, snapshots
+  runners: () => request<Runner[]>("GET", "/api/v1/runners"),
+  addRunner: (name: string) =>
+    request<RunnerJoinToken>("POST", "/api/v1/runners/join-tokens", { name }),
+  patchRunner: (id: string, patch: { name?: string; draining?: boolean }) =>
+    request<Runner>("PATCH", `/api/v1/runners/${enc(id)}`, patch),
+  removeRunner: (id: string, force = false) =>
+    request<void>("DELETE", `/api/v1/runners/${enc(id)}${force ? "?force=true" : ""}`),
+  placement: (id: string) => request<Placement>("GET", `/api/v1/projects/${enc(id)}/placement`),
+  setPlacement: (id: string, p: { runner?: string | null; snapshots?: boolean }) =>
+    request<Placement>("PUT", `/api/v1/projects/${enc(id)}/placement`, p),
+  moveProject: (id: string, to: string, fromSnapshot = false) =>
+    request<MoveState>("POST", `/api/v1/projects/${enc(id)}/move`, { to, fromSnapshot }),
+  snapshots: (id: string) => request<Snapshot[]>("GET", `/api/v1/projects/${enc(id)}/snapshots`),
+  takeSnapshot: (id: string) => request<Snapshot>("POST", `/api/v1/projects/${enc(id)}/snapshots`),
+  restoreSnapshot: (id: string, snapshot: number) =>
+    request<void>("POST", `/api/v1/projects/${enc(id)}/snapshots/${snapshot}/restore`),
+  snapshotSettings: () => request<SnapshotSettings>("GET", "/api/v1/settings/snapshots"),
+  setSnapshotSettings: (v: SnapshotSettings) =>
+    request<SnapshotSettings>("PUT", "/api/v1/settings/snapshots", v),
 
   // ---- RustDesk address book
   rustdeskAddressBook: () =>

@@ -203,6 +203,7 @@ async function main() {
     await seedAccess(api);
     await seedGit(api);
     await seedPlugins(api);
+    await seedRunners(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -263,6 +264,23 @@ async function main() {
           window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
         });
     };
+    await shoot("settings-runners", {}, open("/settings?tab=runners", "laptop.tailnet.example"));
+    await shoot(
+      "settings-runners",
+      { phone: true },
+      open("/settings?tab=runners", "laptop.tailnet.example"),
+    );
+    await shoot(
+      "project-runner",
+      {},
+      scrollTo("/projects/greenhouse?tab=general", "Runner and snapshots"),
+    );
+    await shoot(
+      "project-runner",
+      { phone: true },
+      scrollTo("/projects/greenhouse?tab=general", "Runner and snapshots"),
+    );
+    await shoot("monitor-runner", {}, open("/monitor?tab=system&runner=laptop", "Host laptop"));
     await shoot("settings-agent-plugins", {}, scrollTo("/settings?tab=agents", "Plugin sources"));
     await shoot(
       "project-agent-plugins",
@@ -409,6 +427,18 @@ async function seedSettings(api: Call) {
     { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
   ]);
   await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** Greenhouse lives on the second runner ("Laptop") and has a snapshot from its last stop. */
+async function seedRunners(api: Call) {
+  await api("PUT", "/api/v1/projects/greenhouse/placement", { runner: "laptop" });
+  await api("POST", "/api/v1/projects/greenhouse/box/start");
+  await api("POST", "/api/v1/projects/greenhouse/box/stop");
+  for (let i = 0; i < 100; i++) {
+    const snaps = await api("GET", "/api/v1/projects/greenhouse/snapshots");
+    if (snaps.length) break;
+    await Bun.sleep(100);
+  }
 }
 
 /** Agent plugins from a demo marketplace and npm; the RustDesk address book. */

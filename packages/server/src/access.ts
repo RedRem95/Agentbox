@@ -25,6 +25,8 @@ const USER_ONLY = [
   /^\/api\/v1\/github\/(app|token)(\/|$)/,
   /^\/api\/v1\/settings\/rustdesk\/address-book$/,
   /^\/api\/v1\/push(\/|$)/,
+  // a runner gets Docker access to its machine for this server
+  /^\/api\/v1\/runners(\/|$)/,
   /^\/api\/v1\/projects\/[^/]+\/tokens(\/|$)/,
   // a shell in the box and the desktop can do anything there
   /^\/api\/v1\/projects\/[^/]+\/terminal$/,
@@ -33,6 +35,7 @@ const USER_ONLY = [
 
 const BY_RIGHT: [RegExp, TokenRight | "answer"][] = [
   [/^\/api\/v1\/projects\/[^/]+\/box\/(start|stop|recreate)$/, "boxes"],
+  [/^\/api\/v1\/projects\/[^/]+\/(move|snapshots(\/\d+\/restore)?)$/, "boxes"],
   [/^\/api\/v1\/projects\/[^/]+\/tasks$/, "tasks"],
   [/^\/api\/v1\/tasks\/[^/]+\/(cancel|follow-up|worktrees)$/, "tasks"],
   [/^\/api\/v1\/projects\/[^/]+\/sessions$/, "sessions"],

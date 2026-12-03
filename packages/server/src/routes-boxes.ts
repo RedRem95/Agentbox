@@ -55,6 +55,8 @@ const containerParam = z.object({
 const logQuery = z.object({
   tail: z.coerce.number().int().min(1).max(5000).default(300),
   follow: z.enum(["0", "1"]).default("0"),
+  /** The runner, when a shared helper of that name runs on several. */
+  runner: z.string().max(60).optional(),
 });
 
 /** A draft plugin from an image: its ports and volumes pre-filled. */
@@ -270,9 +272,8 @@ export function boxRoutes(app: OpenAPIHono<Env>, s: BoxServices): void {
     }),
     async (c) => {
       const { image, name } = c.req.valid("json");
-      const docker = boxes.opts.docker;
-      if (!docker)
-        throw new HttpError(409, "no_runner", "This server has no runner to read images");
+      const docker = boxes.anyDocker();
+      if (!docker) throw new HttpError(409, "no_runner", "No runner is online to read images");
       let info = await docker.inspectImage(image);
       if (!info) {
         try {
@@ -297,10 +298,12 @@ export function boxRoutes(app: OpenAPIHono<Env>, s: BoxServices): void {
       method: "get",
       path: "/api/v1/monitor",
       tags: ["Monitor"],
-      summary: "Host, containers, leases and health checks",
+      summary:
+        "Host and health checks of one runner (default: the built-in one), containers of all, leases",
+      request: { query: z.object({ runner: z.string().max(60).optional() }) },
       responses: { 200: json(monitorSchema, "Monitor"), 401: errors[401] },
     }),
-    async (c) => c.json(await boxes.monitor(s.hostKvm()), 200),
+    async (c) => c.json(await boxes.monitor(s.hostKvm(), c.req.valid("query").runner), 200),
   );
 
   app.openapi(
@@ -323,11 +326,11 @@ export function boxRoutes(app: OpenAPIHono<Env>, s: BoxServices): void {
     }),
     async (c) => {
       const { name } = c.req.valid("param");
-      const { tail, follow } = c.req.valid("query");
-      await boxes.ownContainer(name);
+      const { tail, follow, runner } = c.req.valid("query");
+      await boxes.ownContainer(name, runner);
       if (follow === "0") {
         let text = "";
-        for await (const chunk of boxes.logs(name, { tail, follow: false })) text += chunk;
+        for await (const chunk of boxes.logs(name, { tail, follow: false, runner })) text += chunk;
         return c.text(text, 200);
       }
       const ac = new AbortController();
@@ -341,7 +344,12 @@ export function boxRoutes(app: OpenAPIHono<Env>, s: BoxServices): void {
           );
           ac.signal.addEventListener("abort", () => clearInterval(ping));
           try {
-            for await (const chunk of boxes.logs(name, { tail, follow: true, signal: ac.signal })) {
+            for await (const chunk of boxes.logs(name, {
+              tail,
+              follow: true,
+              signal: ac.signal,
+              runner,
+            })) {
               controller.enqueue(enc.encode(`data: ${JSON.stringify(chunk)}\n\n`));
             }
           } catch {
@@ -369,12 +377,19 @@ export function boxRoutes(app: OpenAPIHono<Env>, s: BoxServices): void {
       method: "post",
       path: "/api/v1/containers/{name}/restart",
       tags: ["Monitor"],
-      summary: "Restart a box or helper container",
-      request: { params: containerParam },
+      summary: "Restart a box or helper container (on a given runner: shared helpers run on each)",
+      request: {
+        params: containerParam,
+        query: z.object({ runner: z.string().max(60).optional() }),
+      },
       responses: { 204: { description: "Restarted" }, ...errors },
     }),
     async (c) => {
-      await boxes.restartContainer(c.req.valid("param").name, c.get("actor"));
+      await boxes.restartContainer(
+        c.req.valid("param").name,
+        c.get("actor"),
+        c.req.valid("query").runner,
+      );
       return c.body(null, 204);
     },
   );

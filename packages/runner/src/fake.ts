@@ -252,6 +252,37 @@ export class FakeDocker implements DockerApi {
       .sort();
   }
 
+  async listNetworks(labels: Record<string, string>): Promise<string[]> {
+    return [...this.networks.entries()]
+      .filter(([, l]) => Object.entries(labels).every(([k, v]) => l[k] === v))
+      .map(([n]) => n)
+      .sort();
+  }
+
+  /** Containers run with `runOnce` (tests look at them); `onRunOnce` decides the answer. */
+  oneShots: ContainerSpec[] = [];
+  onRunOnce: (spec: ContainerSpec) => RunResult = (spec) => {
+    const script = [...(spec.entrypoint ?? []), ...(spec.cmd ?? [])].join(" ");
+    if (!script.includes("restic")) return { code: 0, output: "" };
+    // a made-up snapshot, the same for the same containers
+    const id = hash(spec.name).toString(16).slice(2, 10).padEnd(8, "0");
+    const bytes = 1_200_000_000 + Math.round(hash(spec.labels[LABEL.project] ?? "") * 9e8);
+    return {
+      code: 0,
+      output: script.includes(" backup ")
+        ? `${JSON.stringify({ message_type: "summary", snapshot_id: `${id}${"0".repeat(56)}`, total_bytes_processed: bytes, data_added: Math.round(bytes / 40), files_new: 12 })}\n`
+        : "",
+    };
+  };
+
+  async runOnce(spec: ContainerSpec): Promise<RunResult> {
+    for (const m of spec.mounts) {
+      if (!this.volumes.has(m.source)) throw new Error(`No such volume: ${m.source}`);
+    }
+    this.oneShots.push(spec);
+    return this.onRunOnce(spec);
+  }
+
   /** Commands run with `run` (tests look at them); `onRun` decides the answer. */
   runs: { name: string; cmd: string[]; user?: string }[] = [];
   onRun: (name: string, cmd: string[]) => RunResult = () => ({ code: 0, output: "" });

@@ -139,6 +139,8 @@ export const containerInfoSchema = z
     pending: z.boolean(),
     agentControl: z.boolean(),
     lease: leaseSchema.nullable(),
+    /** The runner it is on. */
+    runner: z.string(),
   })
   .meta({ id: "ContainerInfo" });
 export type ContainerInfo = z.infer<typeof containerInfoSchema>;
@@ -156,6 +158,13 @@ export const boxStatusSchema = z
     /** Areas with saved changes the running box does not use yet. */
     pending: z.array(z.string()),
     sshPort: z.number().int().nullable(),
+    /** The runner the box is on (or will start on), with its name. */
+    runner: z.object({ id: z.string(), name: z.string() }).nullable(),
+    /**
+     * How people reach that machine for SSH, RustDesk and app ports; null: the server's own
+     * machine (the web UI uses the address it was opened with).
+     */
+    host: z.string().nullable(),
     containers: z.array(containerInfoSchema),
   })
   .meta({ id: "BoxStatus" });
@@ -183,6 +192,9 @@ export const monitorSchema = z
         .nullable(),
     }),
     docker: z.object({ ok: z.boolean(), version: z.string().nullable() }),
+    /** The runner whose host, Docker and checks these are. */
+    runner: z.object({ id: z.string(), name: z.string() }),
+    runners: z.array(z.object({ id: z.string(), name: z.string(), online: z.boolean() })),
     checks: z.array(checkSchema),
     containers: z.array(containerInfoSchema),
     leases: z.array(leaseSchema),
