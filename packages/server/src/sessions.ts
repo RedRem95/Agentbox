@@ -63,6 +63,8 @@ const short = (t: string, n = 200) => (t.length > n ? `${t.slice(0, n - 1)}…` 
 export class Sessions {
   /** Prompts waiting for the agent to finish its turn; set by the box links. */
   queuedOf: (id: string) => number = () => 0;
+  /** An agent process ended with an error. */
+  onError: (s: Session) => void = () => {};
 
   constructor(
     private db: Db,
@@ -227,6 +229,7 @@ export class Sessions {
       .where(eq(agentSessions.id, id))
       .run();
     this.changed(id);
+    if (state === "error" && r.state !== "error") this.onError(this.get(id));
   }
 
   /** Every session of a project that has an agent process: the box went away. */

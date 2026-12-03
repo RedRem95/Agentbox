@@ -245,3 +245,65 @@ export const pushSubscriptions = sqliteTable("push_subscriptions", {
   userAgent: text("user_agent"),
   createdAt: text("created_at").notNull().default(now),
 });
+
+/** API tokens for external agents and scripts. Only a hash of the token is stored. */
+export const apiTokens = sqliteTable(
+  "api_tokens",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    prefix: text("prefix").notNull(),
+    rights: text("rights", { mode: "json" }).$type<string[]>().notNull(),
+    answers: text("answers").notNull(),
+    /** JSON: project IDs, or null for all projects. */
+    projects: text("projects", { mode: "json" }).$type<string[] | null>(),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull().default(now),
+    lastUsedAt: text("last_used_at"),
+    expiresAt: text("expires_at"),
+  },
+  (t) => [uniqueIndex("api_tokens_token_hash").on(t.tokenHash)],
+);
+
+/** What a project lets a token answer, when narrower than the token itself. */
+export const projectTokenLimits = sqliteTable(
+  "project_token_limits",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    tokenId: integer("token_id")
+      .notNull()
+      .references(() => apiTokens.id, { onDelete: "cascade" }),
+    answers: text("answers").notNull(),
+  },
+  (t) => [uniqueIndex("project_token_limits_pk").on(t.projectId, t.tokenId)],
+);
+
+/** WebAuthn credentials for signing in without a password. */
+export const passkeys = sqliteTable("passkeys", {
+  id: text("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull().default(0),
+  transports: text("transports", { mode: "json" }).$type<string[]>().notNull(),
+  createdAt: text("created_at").notNull().default(now),
+  lastUsedAt: text("last_used_at"),
+});
+
+/** Where events are posted. The signing secret is in `secrets` (scope "webhook"). */
+export const webhooks = sqliteTable("webhooks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  events: text("events", { mode: "json" }).$type<string[]>().notNull(),
+  projects: text("projects", { mode: "json" }).$type<string[] | null>(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  /** JSON: the last deliveries, newest first. */
+  deliveries: text("deliveries", { mode: "json" }).$type<unknown[]>().notNull().default(sql`'[]'`),
+  createdAt: text("created_at").notNull().default(now),
+});

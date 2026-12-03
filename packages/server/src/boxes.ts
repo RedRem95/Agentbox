@@ -147,6 +147,8 @@ export class Boxes {
   private cpu = new CpuSampler();
   /** Called after every sync with the projects whose box just became ready. */
   onStarted: (project: string) => void = () => {};
+  /** A box that was up is gone or stopped. */
+  onStopped: (project: string) => void = () => {};
 
   constructor(
     private db: Db,
@@ -248,18 +250,20 @@ export class Boxes {
     } catch (e) {
       this.dockerError = (e as Error).message;
     }
+    const ready = new Set<string>();
     for (const c of this.actual.values()) {
       const p = c.labels[LABEL.project];
       if (
         c.labels[LABEL.kind] === "box" &&
         p &&
         c.status === "running" &&
-        c.health !== "starting" &&
-        !wasReady.has(p)
+        c.health !== "starting"
       ) {
-        this.onStarted(p);
+        ready.add(p);
+        if (!wasReady.has(p)) this.onStarted(p);
       }
     }
+    for (const p of wasReady) if (!ready.has(p)) this.onStopped(p);
   }
 
   private joined = new Set<string>();

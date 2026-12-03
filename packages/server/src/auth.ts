@@ -91,13 +91,18 @@ export class Auth {
       throw new HttpError(401, "bad_credentials", "Wrong user name or password");
     }
     this.failures.delete(key);
+    return { token: this.startSession(user.id, client, label), username: user.username };
+  }
+
+  /** A new sign-in session for a user whose identity was checked (password or passkey). */
+  startSession(userId: number, client: "web" | "cli", label: string | null): string {
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000).toISOString();
     this.db
       .insert(authSessions)
-      .values({ tokenHash: hashToken(token), userId: user.id, client, label, expiresAt })
+      .values({ tokenHash: hashToken(token), userId, client, label, expiresAt })
       .run();
-    return { token, username: user.username };
+    return token;
   }
 
   resolve(token: string | undefined): SignedIn | null {
