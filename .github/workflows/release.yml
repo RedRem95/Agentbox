@@ -128,7 +128,7 @@ jobs:
       matrix:
         image: [agentbox, agentbox-box]
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: digest-${{ matrix.image }}-*
           merge-multiple: true
