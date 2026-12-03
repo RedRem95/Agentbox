@@ -20,6 +20,7 @@ import {
   sessionSchema,
 } from "@agentbox/shared";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import { sees } from "./access.ts";
 import type { Agents } from "./agents.ts";
 import { record } from "./audit.ts";
 import type { Boxes } from "./boxes.ts";
@@ -30,6 +31,8 @@ import type { Links } from "./link.ts";
 import type { Projects } from "./projects.ts";
 import type { Push } from "./push.ts";
 import type { Hub, HubMessage, Questions, Sessions } from "./sessions.ts";
+import type { Tokens } from "./tokens.ts";
+import { forbidden } from "./tokens.ts";
 import type { Vault } from "./vault.ts";
 
 export interface AgentServices {
@@ -43,6 +46,7 @@ export interface AgentServices {
   hub: Hub;
   vault: Vault;
   boxes: Boxes;
+  tokens: Tokens;
 }
 
 const sessionParam = z.object({
@@ -411,7 +415,11 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       request: { query: z.object({ project: z.string().optional() }) },
       responses: { 200: json(z.array(sessionSchema), "Sessions"), ...errors },
     }),
-    (c) => c.json(sessions.list(c.req.valid("query").project), 200),
+    (c) =>
+      c.json(
+        sessions.list(c.req.valid("query").project).filter((x) => sees(c, x.project)),
+        200,
+      ),
   );
 
   app.openapi(
@@ -594,7 +602,11 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       },
       responses: { 200: json(z.array(questionSchema), "Questions"), ...errors },
     }),
-    (c) => c.json(questions.list(c.req.valid("query")), 200),
+    (c) =>
+      c.json(
+        questions.list(c.req.valid("query")).filter((q) => sees(c, q.project)),
+        200,
+      ),
   );
 
   app.openapi(
@@ -606,8 +618,23 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       request: { params: questionParam, ...body(answerSchema) },
       responses: { 200: json(questionSchema, "Question"), ...errors },
     }),
-    (c) =>
-      c.json(questions.answer(c.req.valid("param").qid, c.req.valid("json"), c.get("actor")), 200),
+    (c) => {
+      const { qid } = c.req.valid("param");
+      const answer = c.req.valid("json");
+      const a = c.get("access");
+      if (a.kind === "token") {
+        // Enforced here, not left to the token holder: the token's right, narrowed by the project.
+        const q = questions.get(qid);
+        if (q.needsHuman) throw forbidden("This question needs a human; tokens can't answer it");
+        const may = s.tokens.answersIn(a.token, q.project);
+        if (may === "none")
+          throw forbidden(`The token ${a.token.name} may not answer in ${q.project}`);
+        if (may === "options" && (answer.option === undefined || answer.text)) {
+          throw forbidden(`The token ${a.token.name} may only pick one of the offered options`);
+        }
+      }
+      return c.json(questions.answer(qid, answer, c.get("actor")), 200);
+    },
   );
 
   // ---- push

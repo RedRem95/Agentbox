@@ -13,15 +13,16 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Output of `./agentbox status` and the relevant part of `./agentbox logs --no-follow`. Remove anything secret.
+      description: `docker compose logs agentbox`, and the box's log from Monitor › Containers if it is about a box. Remove anything secret.
       render: text
   - type: textarea
     id: config
     attributes:
-      label: Config (redacted)
+      label: Project (redacted)
+      description: The project's YAML (Export YAML on the project, or `agentbox project export <id>`), if it matters.
       render: yaml
   - type: input
     id: env
     attributes:
       label: Host
-      placeholder: e.g. Ubuntu 24.04 x86_64, Docker 28, agentbox 0.1.0
+      placeholder: e.g. Ubuntu 24.04 x86_64, Docker 28, agentbox 0.4.0

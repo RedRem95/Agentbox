@@ -7,6 +7,7 @@
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS boxd
 ARG TARGETARCH
 WORKDIR /src
+# package.json also holds the version (AGENTS.md)
 COPY package.json bun.lock tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/runner/package.json packages/runner/
@@ -17,8 +18,6 @@ COPY packages/cli/package.json packages/cli/
 RUN bun install --frozen-lockfile
 COPY packages/shared packages/shared
 COPY packages/boxd packages/boxd
-# the version lives only here (AGENTS.md)
-COPY cli/agentbox_cli/__init__.py cli/agentbox_cli/__init__.py
 RUN case "${TARGETARCH:-amd64}" in arm64) t=bun-linux-arm64 ;; *) t=bun-linux-x64 ;; esac \
  && bun build --compile --minify --target="$t" packages/boxd/src/main.ts --outfile /out/agentboxd
 

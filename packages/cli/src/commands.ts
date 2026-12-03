@@ -10,6 +10,7 @@ import {
 import { VERSION } from "@agentbox/shared/version";
 import { CliError, Client } from "./client.ts";
 import { type CliConfig, clearConfig, loadConfig, saveConfig } from "./config.ts";
+import { audit, ports, SCRIPTING_USAGE, screenshot, task, token as tokens } from "./scripting.ts";
 
 export { VERSION };
 
@@ -27,10 +28,11 @@ Usage:
   agentbox session send <session> <text>        send a message (queued while the agent works)
   agentbox question ls [--json]                  open questions from agents
   agentbox question answer <id> <option|text>   answer by option label or number, or in words
+${SCRIPTING_USAGE}
 
 Environment:
   AGENTBOX_SERVER   server URL (default from login, else http://localhost:${DEFAULT_PORT})
-  AGENTBOX_TOKEN    token to use instead of the stored one
+  AGENTBOX_TOKEN    an API token (Settings › Tokens) instead of the stored sign-in
 `;
 
 export interface Io {
@@ -258,6 +260,30 @@ export async function run(argv: string[], io: Io): Promise<number> {
       }
       throw new CliError(`Unknown command: question ${sub ?? ""}\n\n${USAGE}`, 2);
     }
+    case "task":
+    case "tasks":
+      return task(new Client(server, token), sub, rest, io);
+    case "ports":
+      return ports(
+        new Client(server, token),
+        [sub, ...rest].filter((a): a is string => !!a),
+        io,
+      );
+    case "screenshot":
+      return screenshot(
+        new Client(server, token),
+        [sub, ...rest].filter((a): a is string => !!a),
+        io,
+      );
+    case "token":
+    case "tokens":
+      return tokens(new Client(server, token), sub, rest, io);
+    case "audit":
+      return audit(
+        new Client(server, token),
+        [sub, ...rest].filter((a): a is string => !!a),
+        io,
+      );
     default:
       throw new CliError(`Unknown command: ${cmd}\n\n${USAGE}`, 2);
   }

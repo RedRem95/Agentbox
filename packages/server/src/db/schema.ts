@@ -44,6 +44,10 @@ export const projects = sqliteTable("projects", {
   sshPort: integer("ssh_port").unique(),
   /** Host port for RustDesk's direct access, while it is on. */
   rustdeskPort: integer("rustdesk_port").unique(),
+  /** Host ports for the apps agents build: the same number inside and outside the box. */
+  appPorts: text("app_ports", { mode: "json" }).$type<number[]>().notNull().default(sql`'[]'`),
+  /** How many app ports the box gets; null: the default from Settings. */
+  appPortCount: integer("app_port_count"),
   /** JSON: the `.agentbox.yaml` the project follows, and what was read last. */
   follow: text("follow", { mode: "json" }),
   /** JSON: changes against the agent defaults, per agent. */
@@ -245,3 +249,140 @@ export const pushSubscriptions = sqliteTable("push_subscriptions", {
   userAgent: text("user_agent"),
   createdAt: text("created_at").notNull().default(now),
 });
+
+/** API tokens for external agents and scripts. Only a hash of the token is stored. */
+export const apiTokens = sqliteTable(
+  "api_tokens",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    prefix: text("prefix").notNull(),
+    rights: text("rights", { mode: "json" }).$type<string[]>().notNull(),
+    answers: text("answers").notNull(),
+    /** JSON: project IDs, or null for all projects. */
+    projects: text("projects", { mode: "json" }).$type<string[] | null>(),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull().default(now),
+    lastUsedAt: text("last_used_at"),
+    expiresAt: text("expires_at"),
+  },
+  (t) => [uniqueIndex("api_tokens_token_hash").on(t.tokenHash)],
+);
+
+/** What a project lets a token answer, when narrower than the token itself. */
+export const projectTokenLimits = sqliteTable(
+  "project_token_limits",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    tokenId: integer("token_id")
+      .notNull()
+      .references(() => apiTokens.id, { onDelete: "cascade" }),
+    answers: text("answers").notNull(),
+  },
+  (t) => [uniqueIndex("project_token_limits_pk").on(t.projectId, t.tokenId)],
+);
+
+/** WebAuthn credentials for signing in without a password. */
+export const passkeys = sqliteTable("passkeys", {
+  id: text("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull().default(0),
+  transports: text("transports", { mode: "json" }).$type<string[]>().notNull(),
+  createdAt: text("created_at").notNull().default(now),
+  lastUsedAt: text("last_used_at"),
+});
+
+/** Where events are posted. The signing secret is in `secrets` (scope "webhook"). */
+export const webhooks = sqliteTable("webhooks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  events: text("events", { mode: "json" }).$type<string[]>().notNull(),
+  projects: text("projects", { mode: "json" }).$type<string[] | null>(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  /** JSON: the last deliveries, newest first. */
+  deliveries: text("deliveries", { mode: "json" }).$type<unknown[]>().notNull().default(sql`'[]'`),
+  createdAt: text("created_at").notNull().default(now),
+});
+
+/** What agents said a port in their box is (announce_port). */
+export const portLabels = sqliteTable(
+  "port_labels",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    port: integer("port").notNull(),
+    label: text("label").notNull(),
+    session: text("session"),
+    updatedAt: text("updated_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("port_labels_pk").on(t.projectId, t.port)],
+);
+
+/**
+ * Spaces agentbox set up on helpers: per project on a shared helper, per task on any helper.
+ * Rows stay while the space exists; "detach" ones are torn down when their container runs.
+ */
+export const helperSpaces = sqliteTable(
+  "helper_spaces",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** The helper's container. */
+    container: text("container").notNull(),
+    helper: text("helper").notNull(),
+    /** Not a foreign key: the space outlives a deleted project until it is torn down. */
+    projectId: text("project_id").notNull(),
+    /** "" for a project's space. */
+    task: text("task").notNull().default(""),
+    /** The filled detach command, so it still works after the plugin or the project changed. */
+    detach: text("detach").notNull(),
+    state: text("state", { enum: ["attached", "detach"] }).notNull(),
+    error: text("error"),
+    updatedAt: text("updated_at").notNull().default(now),
+  },
+  (t) => [uniqueIndex("helper_spaces_key").on(t.container, t.projectId, t.task)],
+);
+
+/** Tasks: a prompt for one agent in worktrees of its own (docs/CONCEPTS.md › Tasks). */
+export const tasks = sqliteTable(
+  "tasks",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    agent: text("agent").notNull(),
+    title: text("title").notNull(),
+    prompt: text("prompt").notNull(),
+    state: text("state").notNull().default("queued"),
+    detail: text("detail"),
+    sessionId: text("session_id"),
+    repos: text("repos", { mode: "json" }).$type<string[]>().notNull(),
+    portBase: integer("port_base"),
+    /** JSON: environment of the task's session (task ID, ports, its database). */
+    env: text("env", { mode: "json" }).$type<Record<string, string>>().notNull().default(sql`'{}'`),
+    result: text("result", { mode: "json" }),
+    followUps: integer("follow_ups").notNull().default(0),
+    startedBox: integer("started_box", { mode: "boolean" }).notNull().default(false),
+    worktrees: text("worktrees").notNull().default("none"),
+    runtimeMinutes: integer("runtime_minutes"),
+    createdBy: text("created_by", { mode: "json" }).notNull(),
+    createdAt: text("created_at").notNull().default(now),
+    startedAt: text("started_at"),
+    finishedAt: text("finished_at"),
+    deadline: text("deadline"),
+    /** When the task last went waiting for an answer. */
+    waitingSince: text("waiting_since"),
+    /** JSON: watching the pull requests while in review (last check, how, error). */
+    review: text("review", { mode: "json" }),
+  },
+  (t) => [index("tasks_project").on(t.projectId, t.createdAt)],
+);

@@ -1,19 +1,8 @@
-# secrets and generated files next to configs
+# secrets next to a compose file
 .env
-*.compose.yml
 
-# local herdr binary for offline builds
-image/vendor/herdr
-
-# python
-__pycache__/
-*.py[cod]
-*.egg-info/
-build/
+# build output
 dist/
-.venv/
-.pytest_cache/
-.ruff_cache/
 
 # editors / os
 .idea/

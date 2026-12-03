@@ -57,6 +57,8 @@ export interface HelperRun {
   memoryGb: number;
   env: Record<string, string>;
   secrets: Record<string, string>;
+  /** A shared helper with a space per project: the project's own secrets on it. */
+  projectSecrets?: Record<string, string>;
 }
 
 export interface BoxRun {
@@ -191,11 +193,15 @@ export function helperSpec(
 
 /** What the box is told about a helper: host, environment, MCP server, what to tell agents. */
 export function helperForBox(h: HelperRun, project: string, kvmGid: number | null) {
-  const values = helperTemplateValues(h, project, kvmGid);
-  const fill = (s: string) => fillTemplate(s, values);
   const caps = h.plugin.capabilities;
+  // A shared helper with a space per project: the box gets that space, not the whole helper.
+  const space = h.shared && h.projectSecrets ? caps.per_project : undefined;
+  const values = space
+    ? { ...helperTemplateValues(h, project, kvmGid), project, projectSecrets: h.projectSecrets }
+    : helperTemplateValues(h, project, kvmGid);
+  const fill = (s: string) => fillTemplate(s, values);
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(caps.env)) env[k] = fill(v);
+  for (const [k, v] of Object.entries(space?.env ?? caps.env)) env[k] = fill(v);
   const mcp = caps.mcp
     ? {
         name: caps.mcp.name,
@@ -223,7 +229,9 @@ export function helperForBox(h: HelperRun, project: string, kvmGid: number | nul
     adb: caps.adb ? `${h.name}:${caps.adb}` : null,
     packages: caps.box_packages,
     agentControl: caps.agent_control,
-    info: fill(h.plugin.agent_info).trim(),
+    info: fill(space?.agent_info ?? h.plugin.agent_info).trim(),
+    /** Shared without a space per project: every project using it has full access. */
+    sharedFullAccess: h.shared && !space,
   };
 }
 export type BoxHelperInfo = ReturnType<typeof helperForBox>;

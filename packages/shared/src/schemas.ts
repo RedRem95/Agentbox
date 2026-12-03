@@ -282,6 +282,8 @@ export const metaSchema = z.object({
   version: z.string(),
   role: z.enum(["server", "ui"]),
   host: hostInfoSchema,
+  /** AGENTBOX_PUBLIC_URL: how browsers and external agents reach the server, if set. */
+  publicUrl: z.string().nullable(),
 });
 export type Meta = z.infer<typeof metaSchema>;
 

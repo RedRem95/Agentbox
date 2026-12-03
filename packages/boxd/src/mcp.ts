@@ -191,5 +191,79 @@ export async function runMcp(): Promise<void> {
     }),
   );
 
+  server.registerTool(
+    "task_complete",
+    {
+      description:
+        "Finish the agentbox task you work on: a short summary and the pull request URLs. agentbox checks the result (commits, pushed branch, pull request) and tells you what is missing. With no_changes: true when nothing had to change.",
+      inputSchema: {
+        summary: z.string().min(1),
+        pull_requests: z.array(z.string()).optional(),
+        no_changes: z.boolean().optional(),
+        task: z.string().optional(),
+      },
+    },
+    safe(async ({ summary, pull_requests, no_changes, task }) => {
+      // The task's ID: given, from the session's environment, or from the folder (/src/.tasks/<id>).
+      const id =
+        task ??
+        process.env.AGENTBOX_TASK ??
+        process.cwd().match(/\/src\/\.tasks\/(t[0-9a-f]+)/)?.[1];
+      if (!id) return text("This session is not an agentbox task.", true);
+      const r = (await call("POST", `/api/v1/box/tasks/${encodeURIComponent(id)}/complete`, {
+        summary,
+        ...(pull_requests ? { pullRequests: pull_requests } : {}),
+        ...(no_changes ? { noChanges: true } : {}),
+      })) as { ok: boolean; reasons?: string[] };
+      return r.ok
+        ? text(`Task ${id} is done. Thank you.`)
+        : text(`Not done yet:\n- ${(r.reasons ?? []).join("\n- ")}`, true);
+    }),
+  );
+
+  server.registerTool(
+    "app_ports",
+    {
+      description:
+        "The box's published ports (the same number on the host, for the user to try an app) and what already listens in the box, so you pick a free one.",
+      inputSchema: {},
+    },
+    safe(async () => {
+      const r = (await call("GET", "/api/v1/box/ports")) as {
+        published: number[];
+        listening: { port: number; session: string | null; label: string | null }[];
+      };
+      const used = new Map(r.listening.map((p) => [p.port, p]));
+      const lines = r.published.map((port) => {
+        const u = used.get(port);
+        return u
+          ? `${port}: in use${u.label ? ` (${u.label})` : ""}${u.session ? ` by ${u.session}` : ""}`
+          : `${port}: free`;
+      });
+      return text(
+        lines.length
+          ? `Published ports (bind your app to 0.0.0.0):\n${lines.join("\n")}`
+          : "This box has no published ports. The user can still see apps through the preview in the web UI.",
+      );
+    }),
+  );
+
+  server.registerTool(
+    "announce_port",
+    {
+      description:
+        'Tell the user what runs on a port in this box (e.g. "dev server of web"). It shows in their port list with a screenshot.',
+      inputSchema: { port: z.number().int().min(1).max(65535), label: z.string().min(1).max(100) },
+    },
+    safe(async ({ port, label }) => {
+      await call("POST", "/api/v1/box/ports", {
+        port,
+        label,
+        session: process.env.AGENTBOX_SESSION_NAME ?? null,
+      });
+      return text(`Port ${port}: ${label}`);
+    }),
+  );
+
   await server.connect(new StdioServerTransport());
 }

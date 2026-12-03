@@ -115,8 +115,10 @@ export async function reconcile(
     }
   }
 
-  for (const [name] of existing) {
+  for (const [name, c] of existing) {
     if (wanted.has(name)) continue;
+    // short-lived containers the server starts and removes itself (screenshots)
+    if (c.labels[LABEL.kind] === "preview") continue;
     try {
       await docker.remove(name);
       result.actions.push(`remove ${name}`);

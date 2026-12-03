@@ -29,6 +29,41 @@
       "when": 1796209861636,
       "tag": "0003_rustdesk_port",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796280974608,
+      "tag": "0004_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796282055415,
+      "tag": "0005_app_ports",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796282918568,
+      "tag": "0006_helper_spaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796283076475,
+      "tag": "0007_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796285937385,
+      "tag": "0008_task_review",
+      "breakpoints": true
     }
   ]
 }

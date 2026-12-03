@@ -1,6 +1,6 @@
 /**
  * Toolchain detection from a repository's files and CI workflows, used when a repository has no
- * `.agentbox.yaml` (and to fill in what the file leaves out). Ported from the MVP's detect.py.
+ * `.agentbox.yaml` (and to fill in what the file leaves out).
  */
 
 export interface RepoFiles {

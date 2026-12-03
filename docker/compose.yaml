@@ -1,0 +1,29 @@
+# agentbox on one machine: the server with its web UI and the built-in runner.
+#
+#   echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" > .env
+#   docker compose up -d
+#   docker compose logs agentbox    # the setup code for the first sign-in
+#
+# Then open http://<host>:8420. Boxes are started next to this container through the Docker
+# socket; their SSH and RustDesk ports are published by the server (AGENTBOX_SSH_PORTS, …).
+# The release attached to GitHub pins the image to its version.
+services:
+  agentbox:
+    image: ghcr.io/redrem95/agentbox:latest
+    container_name: agentbox
+    restart: unless-stopped
+    ports:
+      - "8420:8420"
+    volumes:
+      - agentbox-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:?set DOCKER_GID to the group of /var/run/docker.sock}"
+    environment:
+      AGENTBOX_CONTAINER_NAME: agentbox
+      # AGENTBOX_ADMIN_PASSWORD: change-me   # instead of the setup code
+      # AGENTBOX_SSH_PORTS: 2222-2299
+      # AGENTBOX_APP_PORTS: 8100-8199
+
+volumes:
+  agentbox-data:

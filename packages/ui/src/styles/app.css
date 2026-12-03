@@ -270,6 +270,11 @@ textarea {
   flex-wrap: wrap;
   gap: 8px;
 }
+.inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -963,6 +968,7 @@ code.inline {
   gap: 16px;
   align-items: flex-start;
 }
+.grow,
 .split > .grow {
   flex: 1 1 auto;
   min-width: 0;
@@ -1571,4 +1577,103 @@ select.input {
     bottom: 84px;
     max-width: none;
   }
+}
+
+/* ---- audit log */
+.audit-list {
+  display: flex;
+  flex-direction: column;
+}
+.audit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+  align-items: baseline;
+}
+.audit-row:first-child {
+  border-top: 0;
+}
+.audit-action {
+  overflow-wrap: anywhere;
+}
+.audit-detail {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .audit-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .audit-who {
+    grid-column: 1;
+  }
+  .audit-at {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+/* ---- ports and previews */
+.port-row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.port-thumb {
+  position: relative;
+  display: block;
+  width: 160px;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.port-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+}
+.port-thumb-wait {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.port-shot {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  transition: opacity 0.15s;
+}
+.port-shot-phone {
+  max-width: 300px;
+  align-self: center;
+}
+@media (max-width: 720px) {
+  .port-row {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+  .port-thumb {
+    width: 112px;
+  }
+}
+
+/* ---- tasks */
+.task-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
 }

@@ -44,14 +44,25 @@ fi
 install=$(cat <<NOTES
 ## Install
 
+The server with its web UI, on any machine with Docker:
+
 \`\`\`bash
-curl -fsSLo agentbox https://github.com/$repo/releases/download/$tag/agentbox
-chmod +x agentbox && ./agentbox init
+curl -fsSLO https://github.com/$repo/releases/download/$tag/compose.yaml
+echo "DOCKER_GID=\$(stat -c %g /var/run/docker.sock)" > .env
+docker compose up -d
+docker compose logs agentbox   # the setup code for the first sign-in
 \`\`\`
 
-With uv instead: \`uvx --from "git+https://github.com/$repo@$tag#subdirectory=cli" agentbox init\`
+Then open \`http://<host>:8420\`. The CLI is one file (\`linux-x64\`, \`linux-arm64\`, \`darwin-x64\`,
+\`darwin-arm64\`; checksums in \`SHA256SUMS\`):
 
-Image: \`$image:$version\`
+\`\`\`bash
+curl -fsSLo agentbox https://github.com/$repo/releases/download/$tag/agentbox-linux-x64
+chmod +x agentbox && ./agentbox login --server http://<host>:8420
+\`\`\`
+
+Images: \`$image:$version\` (server, web UI, CLI) and \`$image-box:$version\` (the box), both for
+amd64 and arm64.
 NOTES
 )
 

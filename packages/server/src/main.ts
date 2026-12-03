@@ -3,7 +3,7 @@
  * Entry point of the agentbox image: `server` (API, MCP later, and the web UI unless --no-ui) or
  * `ui` (the web UI only, pointed at a server).
  */
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ import { Hono } from "hono";
 import { upgradeWebSocket, websocket } from "hono/bun";
 import { createApp, mountUi } from "./app.ts";
 import { Auth } from "./auth.ts";
-import type { BoxOptions } from "./boxes.ts";
+import { type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
 import { openDb } from "./db/index.ts";
 import { Vault } from "./vault.ts";
 
@@ -35,6 +35,8 @@ Environment:
   AGENTBOX_ADMIN_PASSWORD   admin password; without it the server prints a setup code
   AGENTBOX_SERVER_URL       server the ui role talks to
   AGENTBOX_GIT_INSTEAD_OF   git URL rewrites, "from=to" separated by spaces (e.g. for a mirror)
+  AGENTBOX_PUBLIC_URL       how browsers and external agents reach the server (for passkeys and the
+                            URLs shown in Settings › API & MCP; default: from each request)
   AGENTBOX_SECRET_KEY       64 hex characters; default: generated into <data>/server.key
 
 Runner (boxes and helpers on this machine):
@@ -45,6 +47,10 @@ Runner (boxes and helpers on this machine):
   AGENTBOX_SSH_BIND         address they bind to (default 0.0.0.0)
   AGENTBOX_RUSTDESK_PORTS   host ports for direct RustDesk connections (default 21200-21299)
   AGENTBOX_RUSTDESK_BIND    address they bind to (default: AGENTBOX_SSH_BIND)
+  AGENTBOX_APP_PORTS        host ports for the apps agents build, a few per box (default 8100-8199)
+  AGENTBOX_APP_BIND         address they bind to (default: AGENTBOX_SSH_BIND)
+  AGENTBOX_PREVIEW_IMAGE    headless Chromium for screenshots of boxes without a browser
+                            (default ${PREVIEW_IMAGE})
   AGENTBOX_BOX_SERVER_URL   how boxes reach this server (default: worked out)
   AGENTBOX_CONTAINER_NAME   this server's container, when it runs in one (default: its hostname)
   AGENTBOX_KVM_GID          group of /dev/kvm on the host, if the server can't see the device
@@ -114,6 +120,8 @@ function runnerOptions(port: number): Partial<BoxOptions> {
       "21200-21299",
       env.AGENTBOX_RUSTDESK_BIND ?? sshBind,
     ),
+    apps: range(env.AGENTBOX_APP_PORTS, "8100-8199", env.AGENTBOX_APP_BIND ?? sshBind),
+    ...(env.AGENTBOX_PREVIEW_IMAGE ? { previewImage: env.AGENTBOX_PREVIEW_IMAGE } : {}),
   };
 }
 
@@ -255,6 +263,21 @@ else {
 }
 
 /**
+ * Ports and screenshots of the demo boxes: AGENTBOX_DEMO_PREVIEWS is a folder with ports.json
+ * ({ project: ListeningPort[] }) and <project>-<port>-<desktop|phone>.png (scripts/screenshots.ts).
+ */
+function demoPreviews(project: string) {
+  const dir = process.env.AGENTBOX_DEMO_PREVIEWS;
+  const read = (f: string) => (dir && existsSync(join(dir, f)) ? readFileSync(join(dir, f)) : null);
+  const all = JSON.parse(read("ports.json")?.toString() ?? "{}") as Record<string, never[]>;
+  return {
+    ports: all[project] ?? [],
+    screenshot: (p: number, mobile: boolean) =>
+      read(`${project}-${p}-${mobile ? "phone" : "desktop"}.png`),
+  };
+}
+
+/**
  * The demo has no real boxes: each running demo box gets an agentboxd in this process, with the
  * fake agent, so sessions, questions and the chat work as with real ones.
  */
@@ -274,6 +297,7 @@ function demoDaemons(app: ReturnType<typeof createApp>, port: number) {
           paths: { home: dir, tools: dir, logins: dir, run: join(dir, p.id) },
           agentCommand: fakeAgentCommand,
           dryRun: true,
+          demo: demoPreviews(p.id),
           log: () => {},
         });
         daemon.start();

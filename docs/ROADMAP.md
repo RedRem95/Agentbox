@@ -1,8 +1,8 @@
 # Roadmap
 
-What exists today (the CLI, the box image, helper plugins, named sessions, the agentbox MCP server)
-is the **MVP / feasibility test**. The real implementation starts from the principles in
-[PRINCIPLES.md](PRINCIPLES.md) and does not need to stay compatible with MVP configs or boxes.
+agentbox started as a Python CLI with one image for box and tool (the MVP, up to 0.3). The real
+implementation starts from the principles in [PRINCIPLES.md](PRINCIPLES.md) and does not stay
+compatible with MVP configs or boxes; the MVP was removed in milestone 4.
 
 ## Milestones
 
@@ -15,9 +15,10 @@ tracking issues.
    leases, monitor and web terminal, following `.agentbox.yaml`. *(done)*
 3. **Agents and sessions** – agents, ACP, sessions with chat and terminal, questions, the agentbox
    MCP server, instructions and files, secrets, browser for agents, desktop with RustDesk,
-   notifications. *(in progress)*
+   notifications. *(done)*
 4. **Tasks, tokens, external agents** – tasks, API tokens, passkeys, audit log in the UI, external
-   MCP server, webhooks; the new CLI replaces the MVP CLI.
+   MCP server, webhooks, app ports with previews; the new CLI and release replace the MVP.
+   *(in progress)*
 5. **Agent plugins and marketplaces**
 6. **Multi-system** – remote runners, snapshots, moving boxes.
 

@@ -2,6 +2,7 @@ import {
   type Actor,
   AGENTS,
   type AgentId,
+  type BoxRequest,
   type BoxToServer,
   type LinkSession,
   parseTunnelFrame,
@@ -9,7 +10,7 @@ import {
   tunnelFrame,
 } from "@agentbox/shared";
 import type { Agents } from "./agents.ts";
-import { record } from "./audit.ts";
+import { record, SYSTEM } from "./audit.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import type { Questions, Sessions } from "./sessions.ts";
@@ -32,6 +33,7 @@ interface Link {
   desktop: boolean;
   version: string;
   tunnels: Map<number, Tunnel>;
+  requests: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>;
 }
 
 const notRunning = () => new HttpError(409, "box_not_running", "The box is not running");
@@ -97,6 +99,7 @@ export class Links {
       desktop: false,
       version: "",
       tunnels: new Map(),
+      requests: new Map(),
     });
     this.sessions.ensurePlanned(project, this.agents.plan(project));
     // Whatever ran before belonged to the previous connection.
@@ -108,6 +111,7 @@ export class Links {
     const l = this.links.get(project);
     if (!l || l.ws !== ws) return;
     for (const t of l.tunnels.values()) t.onClose();
+    for (const r of l.requests.values()) r.reject(notRunning());
     this.links.delete(project);
     this.sessions.stopAll(project);
     this.questions.cancelBlocking(project);
@@ -152,8 +156,21 @@ export class Links {
       acp: def.acp,
       tui: def.tui,
       tuiResume: def.resume,
+      ...(this.envOf(id) ? { env: this.envOf(id) as Record<string, string> } : {}),
     };
   }
+
+  /** Extra environment for a session's agent (set by tasks). */
+  envOf: (session: string) => Record<string, string> | null = () => null;
+  /**
+   * Decides a permission request without asking (tasks' permission profile). null: ask the user.
+   * Returns the decision and why, for the session's history.
+   */
+  decide: (
+    session: string,
+    text: string,
+    detail: string | null,
+  ) => { allow: boolean; why: string } | null = () => null;
 
   // ---- from the UI and the API
 
@@ -264,6 +281,34 @@ export class Links {
     };
   }
 
+  // ---- requests (ports, screenshots, commands)
+
+  private nextReq = 1;
+
+  /** Asks the box something and waits for its answer. */
+  request<T>(project: string, op: BoxRequest, timeoutMs = 30_000): Promise<T> {
+    const l = this.links.get(project);
+    if (!l) return Promise.reject(notRunning());
+    const id = this.nextReq++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        l.requests.delete(id);
+        reject(new HttpError(504, "box_timeout", "The box did not answer in time"));
+      }, timeoutMs);
+      l.requests.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer);
+          resolve(v as T);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
+      this.send(project, { t: "req", id, op });
+    });
+  }
+
   // ---- from the box
 
   handleBinary(project: string, frame: Uint8Array): void {
@@ -305,6 +350,13 @@ export class Links {
       case "permission.cancel":
         this.questions.cancelRequest(`${project}:${msg.request}`);
         return;
+      case "res": {
+        const r = l.requests.get(msg.id);
+        l.requests.delete(msg.id);
+        if (msg.ok) r?.resolve(msg.data);
+        else r?.reject(new HttpError(502, "box_error", msg.error ?? "The box could not do it"));
+        return;
+      }
     }
     if (!own(msg.session)) return;
     switch (msg.t) {
@@ -334,7 +386,29 @@ export class Links {
       case "notice":
         this.sessions.add(msg.session, "system", { text: msg.text });
         return;
-      case "permission":
+      case "permission": {
+        const d = msg.kind === "permission" ? this.decide(msg.session, msg.text, msg.detail) : null;
+        if (d) {
+          const kinds = d.allow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
+          const opt =
+            msg.options.find((o) => o.kind === kinds[0]) ??
+            msg.options.find((o) => kinds.includes(o.kind ?? "")) ??
+            msg.options.find((o) => (d.allow ? /allow|yes/i : /reject|deny|no/i).test(o.label));
+          if (opt) {
+            this.send(project, {
+              t: "permission.answer",
+              request: msg.request,
+              option: opt.id,
+              text: null,
+            });
+            this.sessions.add(msg.session, "system", { text: d.why });
+            record(this.db, SYSTEM, d.allow ? "task.allow" : "task.reject", project, {
+              session: msg.session,
+              what: msg.text,
+            });
+            return;
+          }
+        }
         this.questions.ask(project, {
           session: msg.session,
           kind: msg.kind,
@@ -346,6 +420,7 @@ export class Links {
           request: `${project}:${msg.request}`,
         });
         return;
+      }
     }
   }
 }

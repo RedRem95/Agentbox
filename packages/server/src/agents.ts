@@ -50,6 +50,8 @@ const slug = (s: string) =>
 export const boxScope = (project: string) => `box:${project}`;
 
 export class Agents {
+  /** The box's app ports (set by the app). */
+  appPorts: (project: string) => number[] = () => [];
   /** Called when something changed that running boxes should get at once (null: all). */
   onChange: (project: string | null) => void = () => {};
 
@@ -309,6 +311,19 @@ export class Agents {
         "`agentbox` MCP tools: `helpers` lists them, `helper_logs` and `helper_restart` where the plugin allows it, `lease` and `release` reserve a shared helper before you change it. The same is available as the `agentbox-box` command.",
       );
     }
+    const appPorts = this.appPorts(p.id);
+    lines.push("", "## Trying what you build", "");
+    if (appPorts.length) {
+      lines.push(
+        `- Ports ${appPorts.join(", ")} are published on the host with the same number: run an app the user should try on 0.0.0.0:<port> and give them http://<host>:<port> (they know the host).`,
+        "- `app_ports` in the MCP server `agentbox` says which of them are free; other sessions use them too.",
+      );
+    } else {
+      lines.push("- No ports are published for this box; the user sees apps through the preview.");
+    }
+    lines.push(
+      '- The user sees every port you listen on in the web UI with a screenshot taken on localhost in this box. `announce_port` tells them what runs there ("dev server of web").',
+    );
     if (browser) {
       lines.push(
         "",

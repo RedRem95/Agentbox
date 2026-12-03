@@ -6,6 +6,72 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – tasks, tokens, external agents and app ports (milestone 4)
+
+- **Tasks** (Project › Tasks, API, MCP `create_task`, CLI `agentbox task new`): a prompt for one
+  agent, in worktrees of the repositories on `task/<id>` in `/src/.tasks/<id>`, with ten ports of
+  its own and its own database where a helper offers one. The box starts if needed and stops
+  afterwards if the task started it. The agent ends with `task_complete`; agentbox checks the
+  pushed branch and the pull request in the box. The task is then in review until the pull
+  request is merged; "Take on the review" sends the agent back to it in the same session. A GitHub
+  token in Settings › Tasks lets the server watch the pull requests while the box is off; without
+  one, gh in the box does it while the box runs. One follow-up
+  after a turn without a result, then the task is stalled and you are notified; questions left
+  open too long and a runtime limit stall it too. Settings › Tasks: runtime limit, waiting time,
+  what counts as done, stopping the box.
+- **Permission profile for tasks:** tests, builds, commits, pushing the task's branch and opening
+  pull requests are allowed; sudo, installing packages, restarting helpers and network beyond
+  localhost ask; pushing other branches, force pushes, merging and files outside the task folder
+  are refused. A pre-push hook in the task's worktrees refuses the same pushes.
+- **Shared helpers with a space per project** (#15): a plugin can say how each project gets its
+  own space on a shared helper (`per_project`) and each task on any helper (`per_task`), with
+  attach and detach commands agentbox runs in the helper's container. The builtin postgres gives
+  each project its own role and database and each task a database; a project can't reach another
+  project's data. The Helpers tab says when a shared helper gives every project full access.
+
+- **API tokens** (Settings › Tokens): what a token may do (read, boxes, tasks, sessions, change
+  projects and settings), what it may answer (nothing, offered options, anything) and which projects
+  it reaches are fixed when it is created; optional expiry. Checked by the server on every request;
+  answers and actions carry the token's name. Projects narrow a token's answers in Project › General.
+- **MCP server for external agents** at `/api/v1/mcp` (Streamable HTTP): projects, boxes, sessions,
+  messages, questions, ports and screenshots, each within the token's rights. Settings › API & MCP
+  shows the URL and how to add it to an agent.
+- **Webhooks** (Settings › Webhooks): signed JSON for questions, tasks, crashed agents and boxes,
+  retried, with the last deliveries and a test button.
+- **Passkeys** next to the password: added in Settings › General, "Sign in with a passkey".
+- **Audit log** in Monitor, filtered by project, who and action.
+- **App ports:** each box gets a few host ports (`AGENTBOX_APP_PORTS`, default 8100-8199, 3 per box)
+  with the same number inside and outside, so you can try what agents build. Agents are told about
+  them and get `app_ports` and `announce_port`.
+- **Port list with previews** in the project overview: everything an agent or a terminal started
+  that listens in the box, with a screenshot of `http://localhost:<port>/` taken in the box (desktop
+  and phone width). Uses the box's browser, or a short-lived headless Chromium next to the box.
+- `AGENTBOX_PUBLIC_URL`: the address browsers and agents use, for passkeys and the URLs in Settings.
+- **CLI for scripts:** `task ls|new|show|cancel|say` (`--wait` until a task is over), `ports`,
+  `screenshot`, `token ls|new|revoke`, `audit`; `AGENTBOX_TOKEN` takes an API token.
+
+### Changed – milestone 4
+
+- The builtin postgres plugin, used as a shared helper, gives each project its own role and
+  database instead of the superuser. Boxes using a shared postgres show it as pending until they
+  are recreated; data in the old `agentbox` database stays there, reachable only as the superuser.
+- The plugin field `per_task` has a new form (attach, detach, env); the old `{ database: … }` form
+  is accepted and ignored.
+
+### Changed – release (milestone 4)
+
+- **Releases ship the new stack:** `ghcr.io/redrem95/agentbox` is now the control plane (server
+  with web UI and runner, `ui`, `cli`), `ghcr.io/redrem95/agentbox-box` the box, both for amd64
+  and arm64. Each release carries `compose.yaml` pinned to its version and the CLI as one file for
+  Linux and macOS (x64, arm64) with checksums.
+- The version lives in the root `package.json`.
+
+### Removed
+
+- **The MVP:** the Python CLI (`cli/`), the `./agentbox` wrapper, the old all-in-one image
+  (`Dockerfile`, `image/`) and its example configs. Existing MVP boxes keep running with their old
+  image; projects are created anew in the web UI (a repository's `.agentbox.yaml` does most of it).
+
 ### Added – agents and sessions (milestone 3)
 
 - **Agents:** Claude Code, Codex, Gemini CLI, Qwen Code, opencode and Cline. Defaults in

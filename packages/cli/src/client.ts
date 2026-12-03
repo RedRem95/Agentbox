@@ -81,6 +81,19 @@ export class Client {
     return (await this.call("POST", path, body)).json() as Promise<T>;
   }
 
+  async put<T>(path: string, body?: unknown): Promise<T> {
+    return (await this.call("PUT", path, body)).json() as Promise<T>;
+  }
+
+  async del<T>(path: string): Promise<T | null> {
+    const res = await this.call("DELETE", path);
+    return res.status === 204 ? null : ((await res.json()) as T);
+  }
+
+  async bytes(path: string): Promise<Uint8Array> {
+    return new Uint8Array(await (await this.call("GET", path)).arrayBuffer());
+  }
+
   async exportProject(id: string): Promise<string> {
     return (await this.call("GET", `/api/v1/projects/${encodeURIComponent(id)}/export`)).text();
   }

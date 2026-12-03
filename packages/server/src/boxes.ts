@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { cpus as osCpus, totalmem } from "node:os";
+import { browserArgs } from "@agentbox/boxd/preview";
 import {
   boxSpec,
   type ContainerSpec,
@@ -59,6 +60,10 @@ export interface BoxOptions {
   ssh: PortRange;
   /** Host ports for RustDesk's direct access. */
   rustdesk: PortRange;
+  /** Host ports for the apps agents build, a few per box. */
+  apps: PortRange;
+  /** Image with headless Chromium for screenshots when a box has no browser. */
+  previewImage: string;
   kvmGid: number | null;
   hostName: string;
   intervalMs?: number;
@@ -67,6 +72,7 @@ export interface BoxOptions {
 }
 
 const AREAS_LABEL = "agentbox.areas";
+const APP_PORTS_LABEL = "agentbox.app-ports";
 const AREA_NAMES: Record<string, string> = {
   resources: "box resources",
   repos: "repositories",
@@ -76,7 +82,11 @@ const AREA_NAMES: Record<string, string> = {
   keys: "agent keys",
   secrets: "secrets",
   desktop: "desktop",
+  ports: "app ports",
 };
+
+export const DEFAULT_APP_PORTS = 3;
+export const PREVIEW_IMAGE = "chromedp/headless-shell:159.0.8154.33";
 
 /** What the agent side adds to a box: environment, spec fields, areas for "pending". */
 export interface BoxExtras {
@@ -147,6 +157,10 @@ export class Boxes {
   private cpu = new CpuSampler();
   /** Called after every sync with the projects whose box just became ready. */
   onStarted: (project: string) => void = () => {};
+  /** After every reconcile (helper spaces, tasks). */
+  afterSync: () => void = () => {};
+  /** A box that was up is gone or stopped. */
+  onStopped: (project: string) => void = () => {};
 
   constructor(
     private db: Db,
@@ -162,6 +176,11 @@ export class Boxes {
 
   get enabled(): boolean {
     return this.opts.docker !== null;
+  }
+
+  /** The runner's Docker, or null without one. */
+  dockerApi(): DockerApi | null {
+    return this.opts.docker;
   }
 
   private get docker(): DockerApi {
@@ -245,21 +264,25 @@ export class Boxes {
         (await docker.list({ [LABEL.server]: this.serverId })).map((c) => [c.name, c]),
       );
       this.dockerError = null;
+      this.looked = true;
     } catch (e) {
       this.dockerError = (e as Error).message;
     }
+    const ready = new Set<string>();
     for (const c of this.actual.values()) {
       const p = c.labels[LABEL.project];
       if (
         c.labels[LABEL.kind] === "box" &&
         p &&
         c.status === "running" &&
-        c.health !== "starting" &&
-        !wasReady.has(p)
+        c.health !== "starting"
       ) {
-        this.onStarted(p);
+        ready.add(p);
+        if (!wasReady.has(p)) this.onStarted(p);
       }
     }
+    for (const p of wasReady) if (!ready.has(p)) this.onStopped(p);
+    this.afterSync();
   }
 
   private joined = new Set<string>();
@@ -327,7 +350,13 @@ export class Boxes {
   }
 
   /** Per-area fingerprints of what the box was created from, to name pending changes. */
-  private areas(p: Project, runs: HelperRun[], sshKeys: string, extras: BoxExtras) {
+  private areas(
+    p: Project,
+    runs: HelperRun[],
+    sshKeys: string,
+    extras: BoxExtras,
+    appPorts: number[],
+  ) {
     return {
       ...Object.fromEntries(Object.entries(extras.areas).map(([k, v]) => [k, hash(v)])),
       resources: hash(p.box),
@@ -335,6 +364,7 @@ export class Boxes {
       helpers: hash(runs.map((h) => [h.name, h.plugin.name, h.pluginRevision, h.env, h.shared])),
       ssh: hash(sshKeys),
       image: hash(this.opts.image),
+      ports: hash(appPorts),
     };
   }
 
@@ -370,6 +400,7 @@ export class Boxes {
       ? this.allocatePort(projectId, "rustdeskPort", this.opts.rustdesk)
       : null;
     const row = this.db.select().from(projectsTable).where(eq(projectsTable.id, projectId)).get();
+    const appPorts = this.appPorts(projectId, row?.desiredState === "running");
     const box = boxSpec(names, this.serverId, {
       project: p.id,
       image: this.opts.image,
@@ -379,17 +410,22 @@ export class Boxes {
         ...extras.env,
         ...helperEnv,
         AGENTBOX_PROJECT: p.id,
+        AGENTBOX_APP_PORTS: appPorts.join(","),
         AGENTBOX_SPEC: JSON.stringify(spec),
         ...(this.opts.serverUrl
           ? { AGENTBOX_SERVER_URL: this.opts.serverUrl, AGENTBOX_TOKEN: this.boxToken(p.id) }
           : {}),
       },
       ssh: row?.sshPort ? { port: row.sshPort, bind: this.opts.ssh.bind } : null,
-      ports: rdPort
-        ? [{ container: RUSTDESK_DIRECT_PORT, host: rdPort, hostIp: this.opts.rustdesk.bind }]
-        : [],
+      ports: [
+        ...(rdPort
+          ? [{ container: RUSTDESK_DIRECT_PORT, host: rdPort, hostIp: this.opts.rustdesk.bind }]
+          : []),
+        ...appPorts.map((port) => ({ container: port, host: port, hostIp: this.opts.apps.bind })),
+      ],
     });
-    box.labels[AREAS_LABEL] = JSON.stringify(this.areas(p, runs, sshKeys, extras));
+    box.labels[AREAS_LABEL] = JSON.stringify(this.areas(p, runs, sshKeys, extras, appPorts));
+    box.labels[APP_PORTS_LABEL] = appPorts.join(",");
     // The areas label is part of the spec: recompute the hash with it.
     box.labels[LABEL.spec] = createHash("sha256")
       .update(box.labels[LABEL.spec] + box.labels[AREAS_LABEL])
@@ -478,6 +514,123 @@ export class Boxes {
     return null;
   }
 
+  /** Whether one of this server's containers runs (as of the last reconcile). */
+  containerRunning(name: string): boolean {
+    return this.actual.get(name)?.status === "running";
+  }
+
+  /** Whether the container exists at all (running or not); true until Docker was asked once. */
+  containerExists(name: string): boolean {
+    return !this.looked || this.actual.has(name);
+  }
+  private looked = false;
+
+  /** Projects whose box should run. */
+  runningProjectIds(): string[] {
+    return this.runningProjects();
+  }
+
+  appRange(): PortRange {
+    return this.opts.apps;
+  }
+
+  defaultAppPortCount(): number {
+    return this.settings.get<{ count: number }>("appPorts")?.count ?? DEFAULT_APP_PORTS;
+  }
+
+  /** How many app ports a project's box gets. */
+  appPortCount(projectId: string): { count: number; isDefault: boolean } {
+    const row = this.db.select().from(projectsTable).where(eq(projectsTable.id, projectId)).get();
+    if (!row) throw notFound("Project");
+    const def = this.defaultAppPortCount();
+    return row.appPortCount === null
+      ? { count: def, isDefault: true }
+      : { count: row.appPortCount, isDefault: false };
+  }
+
+  /**
+   * The project's app ports: kept while they are in the range, trimmed to the count; with
+   * `allocate`, missing ones are taken from the range (first free, not used by any other port).
+   */
+  appPorts(projectId: string, allocate: boolean): number[] {
+    const row = this.db.select().from(projectsTable).where(eq(projectsTable.id, projectId)).get();
+    if (!row) return [];
+    const { from, to } = this.opts.apps;
+    const { count } = this.appPortCount(projectId);
+    const ports = row.appPorts.filter((p) => p >= from && p <= to).slice(0, count);
+    if (allocate && ports.length < count) {
+      const used = new Set<number>();
+      for (const r of this.db.select().from(projectsTable).all()) {
+        if (r.id === projectId) continue;
+        for (const p of r.appPorts) used.add(p);
+        if (r.sshPort) used.add(r.sshPort);
+        if (r.rustdeskPort) used.add(r.rustdeskPort);
+      }
+      for (let p = from; p <= to && ports.length < count; p++) {
+        if (!used.has(p) && !ports.includes(p)) ports.push(p);
+      }
+      ports.sort((a, b) => a - b);
+    }
+    if (JSON.stringify(ports) !== JSON.stringify(row.appPorts)) {
+      this.db
+        .update(projectsTable)
+        .set({ appPorts: ports })
+        .where(eq(projectsTable.id, projectId))
+        .run();
+    }
+    return ports;
+  }
+
+  /** The app ports the box was created with (they change only with a recreate). */
+  publishedAppPorts(projectId: string): number[] {
+    const c = this.actual.get(this.opts.names.box(projectId));
+    const raw = c?.labels[APP_PORTS_LABEL];
+    if (!c || raw === undefined) return this.appPorts(projectId, false);
+    return raw ? raw.split(",").map(Number) : [];
+  }
+
+  /**
+   * Starts headless Chromium in the box's network (it sees the box's localhost) with its debugging
+   * port on cdpPort, for a screenshot when the box has no browser of its own. Returns a function
+   * that removes it again.
+   */
+  async previewBrowser(projectId: string, cdpPort: number): Promise<() => Promise<void>> {
+    this.requireDocker();
+    const docker = this.docker;
+    const box = this.opts.names.box(projectId);
+    const image = this.opts.previewImage;
+    if (!(await docker.hasImage(image))) await docker.pull(image);
+    const name = `${this.opts.names.prefix}-preview-${projectId}-${Date.now().toString(36)}`;
+    await docker.create({
+      name,
+      image,
+      hostname: name,
+      env: {},
+      labels: {
+        [LABEL.server]: this.serverId,
+        [LABEL.kind]: "preview",
+        [LABEL.project]: projectId,
+      },
+      entrypoint: ["/headless-shell/headless-shell"],
+      cmd: browserArgs(cdpPort),
+      mounts: [],
+      networks: [],
+      networkMode: `container:${box}`,
+      restart: "no",
+      cpus: 1,
+      memoryBytes: GB,
+      devices: [],
+      groupAdd: [],
+      ports: [],
+      extraHosts: [],
+      shmSizeBytes: 256 * 1024 * 1024,
+    });
+    await docker.start(name);
+    return async () => {
+      await docker.remove(name).catch(() => {});
+    };
+  }
+
   rustdeskRange(): PortRange {
     return this.opts.rustdesk;
   }
@@ -495,7 +648,10 @@ export class Boxes {
   ): Promise<BoxStatus> {
     this.projects.get(projectId);
     this.requireDocker();
-    if (desired === "running") this.allocatePort(projectId, "sshPort", this.opts.ssh);
+    if (desired === "running") {
+      this.allocatePort(projectId, "sshPort", this.opts.ssh);
+      this.appPorts(projectId, true);
+    }
     this.db
       .update(projectsTable)
       .set({ desiredState: desired })
@@ -833,7 +989,13 @@ export class Boxes {
       cmd: Array.isArray(shell) ? shell : shell === "herdr" ? ["herdr"] : ["bash", "-l"],
       user: "dev",
       workdir: "/src",
-      env: { TERM: "xterm-256color", LANG: "C.UTF-8", COLORTERM: "truecolor" },
+      env: {
+        TERM: "xterm-256color",
+        LANG: "C.UTF-8",
+        COLORTERM: "truecolor",
+        // what is started from here shows as "from a terminal" in the port list
+        AGENTBOX_TERMINAL: "web",
+      },
       ...size,
     });
   }

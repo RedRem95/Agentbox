@@ -25,6 +25,7 @@ import {
   shortCommit,
   useToast,
 } from "../components.tsx";
+import { ProjectTokensCard } from "./Access.tsx";
 import { ProjectAgentsTab, ProjectInstructionsTab } from "./Agents.tsx";
 import {
   BoxActions,
@@ -37,8 +38,10 @@ import {
 } from "./Box.tsx";
 import { DesktopCard, DesktopTab } from "./Desktop.tsx";
 import { FollowCard, SuggestionsCard } from "./Follow.tsx";
+import { PortsCard, ProjectPortsCard } from "./Ports.tsx";
 import { toolchainsOf } from "./Projects.tsx";
 import { ProjectSessionsCard } from "./Sessions.tsx";
+import { TasksTab } from "./Tasks.tsx";
 
 export type ProjectTab =
   | "overview"
@@ -46,6 +49,7 @@ export type ProjectTab =
   | "helpers"
   | "agents"
   | "instructions"
+  | "tasks"
   | "terminal"
   | "desktop"
   | "general";
@@ -55,6 +59,7 @@ export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [
   { id: "helpers", label: "Helpers" },
   { id: "agents", label: "Agents" },
   { id: "instructions", label: "Instructions & files" },
+  { id: "tasks", label: "Tasks" },
   { id: "terminal", label: "Terminal" },
   { id: "desktop", label: "Desktop" },
   { id: "general", label: "General" },
@@ -143,6 +148,7 @@ export function ProjectPage() {
       {tab === "helpers" && <HelpersTab p={p} box={box.data} />}
       {tab === "agents" && <ProjectAgentsTab p={p} />}
       {tab === "instructions" && <ProjectInstructionsTab p={p} />}
+      {tab === "tasks" && <TasksTab p={p} />}
       {tab === "terminal" && <TerminalTab p={p} box={box.data} />}
       {tab === "desktop" && <DesktopTab p={p} running={box.data?.state === "running"} />}
       {tab === "general" && <General p={p} />}
@@ -205,6 +211,7 @@ function Overview({ p, box }: { p: Project; box: BoxStatus | undefined }) {
 
       <div className="col">
         <ProjectSessionsCard p={p} />
+        <PortsCard p={p} box={box} />
         <ConnectCard p={p} box={box} />
         {pending.length > 0 && (
           <section className="card">
@@ -685,6 +692,8 @@ function General({ p }: { p: Project }) {
 
       <FollowCard p={p} />
       <DesktopCard p={p} />
+      <ProjectPortsCard project={p.id} />
+      <ProjectTokensCard project={p.id} />
 
       <section className="card" style={{ gap: 14 }}>
         <h2 className="h2">Copy or remove</h2>

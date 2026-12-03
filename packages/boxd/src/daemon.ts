@@ -1,8 +1,10 @@
 import {
   type AgentId,
   type BoxConfig,
+  type BoxRequest,
   type BoxToServer,
   type LinkSession,
+  type ListeningPort,
   parseTunnelFrame,
   type ServerToBox,
   tunnelFrame,
@@ -10,6 +12,15 @@ import {
 import { VERSION } from "@agentbox/shared/version";
 import { AgentProcess } from "./agent.ts";
 import { Terminals } from "./herdr.ts";
+import {
+  browserArgs,
+  capture,
+  findChromium,
+  freePort,
+  probeHttp,
+  scanPorts,
+  waitForCdp,
+} from "./preview.ts";
 import {
   desktopRunning,
   installAgents,
@@ -36,6 +47,11 @@ export interface DaemonOptions {
   dryRun?: boolean;
   /** Fake agents: configure everything, but install no agents or browser. */
   skipInstalls?: boolean;
+  /** Demo: what `ports` and `screenshot` answer instead of looking at this machine. */
+  demo?: {
+    ports: Omit<ListeningPort, "label">[];
+    screenshot: (port: number, mobile: boolean) => Uint8Array | null;
+  };
   log?: (msg: string) => void;
 }
 
@@ -263,6 +279,106 @@ export class Daemon {
         this.tunnels.get(msg.ch)?.end();
         this.tunnels.delete(msg.ch);
         return;
+      case "req":
+        void this.request(msg.op).then(
+          (data) => this.send({ t: "res", id: msg.id, ok: true, data }),
+          (e: Error) => this.send({ t: "res", id: msg.id, ok: false, error: e.message }),
+        );
+        return;
+    }
+  }
+
+  /** Debugging ports of browsers the server started next to the box (not the user's ports). */
+  private cdpPorts = new Set<number>();
+
+  private async request(r: BoxRequest): Promise<unknown> {
+    switch (r.op) {
+      case "ports":
+        return this.ports();
+      case "screenshot":
+        return this.screenshot(r);
+      case "exec":
+        return this.exec(r);
+    }
+  }
+
+  private async ports(): Promise<Omit<ListeningPort, "label">[]> {
+    if (this.opts.demo) return this.opts.demo.ports;
+    const mcpCommands = Object.values(this.config?.mcp ?? {})
+      .map((m) => [m.command, ...(m.args ?? [])].filter(Boolean).join(" "))
+      .filter(Boolean);
+    const found = scanPorts({ mcpCommands }).filter((p) => !this.cdpPorts.has(p.port));
+    return Promise.all(
+      found.map(async (p) => ({ ...p, http: (await probeHttp(p.port)) !== null })),
+    );
+  }
+
+  /**
+   * A PNG of http://localhost:<port>/ as base64, with the browser installed for the agents. When
+   * there is none, answers `{ browser: false, cdp }`: the server then starts one next to the box
+   * on that debugging port and asks again.
+   */
+  private async screenshot(
+    r: Extract<BoxRequest, { op: "screenshot" }>,
+  ): Promise<{ png: string; via: "box" | "container" } | { browser: false; cdp: number }> {
+    const size = { width: r.width, height: r.height, mobile: r.mobile };
+    if (this.opts.demo) {
+      const png = this.opts.demo.screenshot(r.port, r.mobile);
+      if (!png) throw new Error("Nothing to show on this port");
+      return { png: Buffer.from(png).toString("base64"), via: "box" };
+    }
+    const host = (await probeHttp(r.port)) ?? "127.0.0.1";
+    const url = `http://${host}:${r.port}/`;
+    if (r.cdp) {
+      this.cdpPorts.add(r.cdp);
+      try {
+        await waitForCdp(r.cdp);
+        const png = await capture(r.cdp, url, size);
+        return { png: Buffer.from(png).toString("base64"), via: "container" };
+      } finally {
+        this.cdpPorts.delete(r.cdp);
+      }
+    }
+    const chrome = findChromium(this.opts.paths.tools);
+    const cdp = await freePort();
+    if (!chrome) return { browser: false, cdp };
+    this.cdpPorts.add(cdp);
+    const proc = Bun.spawn([chrome, ...browserArgs(cdp)], {
+      stdout: "ignore",
+      stderr: "ignore",
+      env: { ...process.env, AGENTBOX_PREVIEW: "1" },
+    });
+    try {
+      await waitForCdp(cdp);
+      const png = await capture(cdp, url, size);
+      return { png: Buffer.from(png).toString("base64"), via: "box" };
+    } finally {
+      proc.kill();
+      this.cdpPorts.delete(cdp);
+    }
+  }
+
+  /** Runs a command as dev (tasks: worktrees, git, gh). Output is cut at 200 kB. */
+  private async exec(
+    r: Extract<BoxRequest, { op: "exec" }>,
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
+    if (this.opts.dryRun) return { code: 0, stdout: "", stderr: "" };
+    const proc = Bun.spawn(r.cmd, {
+      cwd: r.cwd,
+      env: { ...process.env, ...r.env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const timer = setTimeout(() => proc.kill(), r.timeoutMs ?? 120_000);
+    try {
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      return { code, stdout: stdout.slice(-200_000), stderr: stderr.slice(-200_000) };
+    } finally {
+      clearTimeout(timer);
     }
   }
 

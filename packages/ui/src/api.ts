@@ -2,6 +2,8 @@ import type {
   AgentDefaults,
   AgentInfo,
   Answer,
+  AnswerRight,
+  AppPortSettingsInfo,
   AuditEvent,
   AuthState,
   BoxStatus,
@@ -16,12 +18,15 @@ import type {
   Lease,
   Meta,
   Monitor,
+  Passkey,
   PluginInfo,
   Project,
   ProjectAgents,
   ProjectAgentsSet,
   ProjectCreate,
   ProjectPatch,
+  ProjectPorts,
+  ProjectToken,
   Question,
   RepoInput,
   RepoPatch,
@@ -31,6 +36,16 @@ import type {
   Session,
   SessionEvent,
   Suggestions,
+  Task,
+  TaskCreate,
+  TaskSettings,
+  TaskSettingsInfo,
+  Token,
+  TokenCreate,
+  TokenCreated,
+  Webhook,
+  WebhookDelivery,
+  WebhookInput,
 } from "@agentbox/shared";
 
 export class ApiError extends Error {
@@ -109,7 +124,17 @@ export const api = {
   deleteRepo: (id: string, repoId: number) =>
     request<Project>("DELETE", `/api/v1/projects/${enc(id)}/repos/${repoId}`),
   draft: (r: DraftRequest) => request<Draft>("POST", "/api/v1/drafts", r),
-  audit: (limit = 20) => request<AuditEvent[]>("GET", `/api/v1/audit?limit=${limit}`),
+  audit: (
+    f: { limit?: number; before?: number; target?: string; actor?: string; action?: string } = {},
+  ) => {
+    const qs = new URLSearchParams(
+      Object.entries({ limit: 50, ...f })
+        .filter(([, v]) => v !== undefined && v !== "")
+        .map(([k, v]) => [k, String(v)]),
+    );
+    return request<AuditEvent[]>("GET", `/api/v1/audit?${qs}`);
+  },
+  auditActors: () => request<string[]>("GET", "/api/v1/audit/actors"),
 
   box: (id: string) => request<BoxStatus>("GET", `/api/v1/projects/${enc(id)}/box`),
   boxAction: (id: string, action: "start" | "stop" | "recreate") =>
@@ -231,4 +256,79 @@ export const api = {
   unsubscribe: (endpoint: string) =>
     request<{ ok: boolean }>("POST", "/api/v1/push/unsubscribe", { endpoint }),
   testPush: () => request<{ sent: number }>("POST", "/api/v1/push/test"),
+
+  // ---- tasks
+  tasks: (project?: string) =>
+    request<Task[]>("GET", `/api/v1/tasks${project ? `?project=${enc(project)}` : ""}`),
+  createTask: (project: string, t: TaskCreate) =>
+    request<Task>("POST", `/api/v1/projects/${enc(project)}/tasks`, t),
+  cancelTask: (id: string) => request<Task>("POST", `/api/v1/tasks/${enc(id)}/cancel`),
+  followUpTask: (id: string, text: string) =>
+    request<Task>("POST", `/api/v1/tasks/${enc(id)}/follow-up`, { text }),
+  removeTaskWorktrees: (id: string) =>
+    request<Task>("DELETE", `/api/v1/tasks/${enc(id)}/worktrees`),
+  taskSettings: () => request<TaskSettingsInfo>("GET", "/api/v1/settings/tasks"),
+  setTaskSettings: (s: TaskSettings) =>
+    request<TaskSettingsInfo>("PUT", "/api/v1/settings/tasks", s),
+  setGithubToken: (value: string | null) =>
+    request<TaskSettingsInfo>("PUT", "/api/v1/settings/tasks/github-token", { value }),
+
+  // ---- app ports and previews
+  ports: (id: string) => request<ProjectPorts>("GET", `/api/v1/projects/${enc(id)}/ports`),
+  setProjectPorts: (id: string, count: number | null) =>
+    request<ProjectPorts>("PUT", `/api/v1/projects/${enc(id)}/ports`, { count }),
+  appPortSettings: () => request<AppPortSettingsInfo>("GET", "/api/v1/settings/app-ports"),
+  setAppPortSettings: (count: number) =>
+    request<AppPortSettingsInfo>("PUT", "/api/v1/settings/app-ports", { count }),
+  screenshotUrl: (id: string, port: number, device: "desktop" | "phone") =>
+    `/api/v1/projects/${enc(id)}/ports/${port}/screenshot?device=${device}`,
+  screenshot: async (id: string, port: number, device: "desktop" | "phone", fresh: boolean) => {
+    const res = await fetch(
+      `/api/v1/projects/${enc(id)}/ports/${port}/screenshot?device=${device}${fresh ? "&fresh=1" : ""}`,
+      { credentials: "same-origin" },
+    );
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new ApiError(
+        res.status,
+        data?.error?.code ?? "error",
+        data?.error?.message ?? `Request failed (${res.status})`,
+      );
+    }
+    return {
+      blob: await res.blob(),
+      via: res.headers.get("x-agentbox-via"),
+      at: res.headers.get("x-agentbox-taken-at"),
+    };
+  },
+
+  // ---- tokens, passkeys, webhooks
+  tokens: () => request<Token[]>("GET", "/api/v1/tokens"),
+  createToken: (t: TokenCreate) => request<TokenCreated>("POST", "/api/v1/tokens", t),
+  revokeToken: (id: number) => request<void>("DELETE", `/api/v1/tokens/${id}`),
+  projectTokens: (id: string) =>
+    request<ProjectToken[]>("GET", `/api/v1/projects/${enc(id)}/tokens`),
+  setProjectTokenLimit: (id: string, token: number, answers: AnswerRight | null) =>
+    request<ProjectToken[]>("PUT", `/api/v1/projects/${enc(id)}/tokens/${token}`, { answers }),
+  passkeys: () => request<Passkey[]>("GET", "/api/v1/auth/passkeys"),
+  passkeyOptions: () => request<Record<string, unknown>>("POST", "/api/v1/auth/passkeys/options"),
+  addPasskey: (name: string, response: unknown) =>
+    request<Passkey>("POST", "/api/v1/auth/passkeys", { name, response }),
+  removePasskey: (id: string) => request<void>("DELETE", `/api/v1/auth/passkeys/${enc(id)}`),
+  passkeySignInOptions: () =>
+    request<{ id: string; options: Record<string, unknown> }>(
+      "POST",
+      "/api/v1/auth/passkey/options",
+    ),
+  passkeySignIn: (id: string, response: unknown) =>
+    request<{ user: { name: string } }>("POST", "/api/v1/auth/passkey", { id, response }),
+  webhooks: () => request<Webhook[]>("GET", "/api/v1/webhooks"),
+  createWebhook: (w: WebhookInput) =>
+    request<{ webhook: Webhook; secret: string }>("POST", "/api/v1/webhooks", w),
+  updateWebhook: (id: number, w: WebhookInput) =>
+    request<Webhook>("PUT", `/api/v1/webhooks/${id}`, w),
+  deleteWebhook: (id: number) => request<void>("DELETE", `/api/v1/webhooks/${id}`),
+  renewWebhookSecret: (id: number) =>
+    request<{ secret: string }>("POST", `/api/v1/webhooks/${id}/secret`),
+  testWebhook: (id: number) => request<WebhookDelivery>("POST", `/api/v1/webhooks/${id}/test`),
 };

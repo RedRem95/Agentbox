@@ -16,6 +16,11 @@ export const helperSchema = z
     container: z.string(),
     /** Other projects using the same shared helper. */
     sharedWith: z.array(z.string()),
+    /**
+     * Shared: "own" when each project gets a space of its own (the plugin's per_project), "full"
+     * when every project using it has full access to all of its data. null for exclusive ones.
+     */
+    isolation: z.enum(["own", "full"]).nullable(),
   })
   .meta({ id: "Helper" });
 export type Helper = z.infer<typeof helperSchema>;
@@ -246,4 +251,64 @@ export type Suggestions = z.infer<typeof suggestionsSchema>;
 export const applySuggestionsSchema = z.object({
   /** Sections to take from the file. The others keep the project's values. */
   sections: z.array(z.enum(["box", "repos", "helpers", "agents"])),
+});
+
+// ---------------------------------------------------------------- app ports and previews
+
+export const portOriginSchema = z.enum(["agent", "terminal", "other"]);
+export type PortOrigin = z.infer<typeof portOriginSchema>;
+
+/** A TCP port something listens on in the box. */
+export const listeningPortSchema = z
+  .object({
+    port: z.number().int(),
+    address: z.string(),
+    pid: z.number().int().nullable(),
+    command: z.string().nullable(),
+    cwd: z.string().nullable(),
+    /** Started by an agent session, from a terminal you opened, or something else. */
+    origin: portOriginSchema,
+    /** The agent session it belongs to (its name), when started by an agent. */
+    session: z.string().nullable(),
+    /** Answers HTTP. */
+    http: z.boolean(),
+    /** What an agent said it is (announce_port). */
+    label: z.string().nullable(),
+  })
+  .meta({ id: "ListeningPort" });
+export type ListeningPort = z.infer<typeof listeningPortSchema>;
+
+export const projectPortsSchema = z
+  .object({
+    /** Host ports published for this box, the same number inside and outside. */
+    published: z.array(z.number().int()),
+    /** What listens in the box right now (empty while it is not running). */
+    listening: z.array(listeningPortSchema),
+    running: z.boolean(),
+    /** How many ports the box gets, and whether that is the project's own setting. */
+    count: z.number().int(),
+    countIsDefault: z.boolean(),
+    /** Saved count or range differs from what the running box has: recreate to apply. */
+    pending: z.boolean(),
+  })
+  .meta({ id: "ProjectPorts" });
+export type ProjectPorts = z.infer<typeof projectPortsSchema>;
+
+export const appPortSettingsSchema = z
+  .object({
+    /** Ports per box unless a project says otherwise. */
+    count: z.number().int().min(0).max(20),
+  })
+  .meta({ id: "AppPortSettings" });
+export type AppPortSettings = z.infer<typeof appPortSettingsSchema>;
+
+export const appPortSettingsInfoSchema = appPortSettingsSchema
+  .extend({ range: z.string(), bind: z.string() })
+  .meta({ id: "AppPortSettingsInfo" });
+export type AppPortSettingsInfo = z.infer<typeof appPortSettingsInfoSchema>;
+
+export const portAnnounceSchema = z.object({
+  port: z.number().int().min(1).max(65535),
+  label: z.string().trim().min(1).max(100),
+  session: z.string().max(100).nullable().optional(),
 });

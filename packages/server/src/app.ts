@@ -6,7 +6,6 @@ import { Names } from "@agentbox/runner";
 import {
   type Actor,
   apiErrorSchema,
-  auditEventSchema,
   authStateSchema,
   credentialsSchema,
   draftRequestSchema,
@@ -30,10 +29,11 @@ import type { Hono, Env as HonoEnv } from "hono";
 import { getConnInfo, upgradeWebSocket } from "hono/bun";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
+import { checkToken, type Lookups, MCP_PATH, sees } from "./access.ts";
 import { Agents } from "./agents.ts";
-import { listAudit, record } from "./audit.ts";
+import { record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
-import { Boxes, type BoxOptions } from "./boxes.ts";
+import { Boxes, type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import { Follows } from "./follow.ts";
@@ -41,16 +41,26 @@ import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
 import { Leases } from "./leases.ts";
 import { type LinkSocket, Links } from "./link.ts";
+import { type ApiBytes, type ApiCall, handleMcp, type ToolSet } from "./mcp-server.ts";
+import { Passkeys } from "./passkeys.ts";
 import { Plugins } from "./plugins.ts";
+import { Ports } from "./ports.ts";
 import { Projects, projectSecretScope } from "./projects.ts";
 import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
 import { draftFromRepo, draftFromYaml } from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
+import { accessRoutes } from "./routes-access.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
+import { portRoutes } from "./routes-ports.ts";
+import { taskRoutes, taskTools } from "./routes-tasks.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
+import { Spaces } from "./spaces.ts";
+import { Tasks } from "./tasks.ts";
+import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
 import { Settings, Vault } from "./vault.ts";
+import { Webhooks } from "./webhooks.ts";
 
 export interface AppOptions {
   db: Db;
@@ -73,6 +83,8 @@ const PUBLIC_PATHS = new Set([
   "/api/v1/auth/state",
   "/api/v1/auth/login",
   "/api/v1/auth/setup",
+  "/api/v1/auth/passkey/options",
+  "/api/v1/auth/passkey",
 ]);
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -126,12 +138,30 @@ export function createApp(opts: AppOptions) {
     selfContainer: null,
     ssh: { bind: "0.0.0.0", from: 2222, to: 2299 },
     rustdesk: { bind: "0.0.0.0", from: 21200, to: 21299 },
+    apps: { bind: "0.0.0.0", from: 8100, to: 8199 },
+    previewImage: PREVIEW_IMAGE,
     kvmGid: kvmGid(),
     hostName: hostInfo().name,
     ...opts.runner,
     names,
   });
   const follows = new Follows(db, projects, helpers, git);
+  const spaces = new Spaces(
+    db,
+    helpers,
+    names,
+    () => boxes.dockerApi(),
+    kvmGid(),
+    (c) => boxes.containerRunning(c),
+    (c) => boxes.containerExists(c),
+  );
+  helpers.onRemoved = (project, helper) => spaces.release(project, { helper });
+  boxes.afterSync = () => {
+    void (async () => {
+      for (const p of boxes.runningProjectIds()) await spaces.ensureProject(p).catch(() => {});
+      await spaces.work();
+    })();
+  };
 
   // Agents, sessions and questions (milestone 3).
   const hub = new Hub();
@@ -143,6 +173,34 @@ export function createApp(opts: AppOptions) {
   const questions = new Questions(db, hub, sessions);
   const links = new Links(db, sessions, questions, agents);
   const push = new Push(db, vault);
+  const ports = new Ports(db, projects, boxes, links, settings);
+  agents.appPorts = (id) => boxes.publishedAppPorts(id);
+  const tokens = new Tokens(db);
+  const passkeys = new Passkeys(db);
+  const webhooks = new Webhooks(db, vault);
+  const lookups: Lookups = {
+    session: (id) => {
+      try {
+        return sessions.row(id).projectId;
+      } catch {
+        return null;
+      }
+    },
+    question: (id) => {
+      try {
+        return questions.get(id).project;
+      } catch {
+        return null;
+      }
+    },
+    task: (id) => {
+      try {
+        return taskService.get(id).project;
+      } catch {
+        return null;
+      }
+    },
+  };
   agents.onChange = (p) => links.pushConfig(p);
   follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });
   questions.onAsked = (q) => {
@@ -159,6 +217,7 @@ export function createApp(opts: AppOptions) {
       url: q.session ? `/sessions/${q.session}` : "/sessions",
       tag: `question-${q.id}`,
     });
+    webhooks.emit("question.asked", q.project, { question: q });
   };
   // What a box needs from the agent side: API keys, project secrets, the desktop.
   boxes.extras = (p) => {
@@ -196,7 +255,20 @@ export function createApp(opts: AppOptions) {
     };
   };
   // A box that just started: is there a newer .agentbox.yaml?
-  boxes.onStarted = (p) => void follows.check(p).catch(() => {});
+  boxes.onStarted = (p) => {
+    void follows.check(p).catch(() => {});
+    webhooks.emit("box.started", p, {});
+  };
+  boxes.onStopped = (p) => {
+    ports.drop(p);
+    webhooks.emit("box.stopped", p, {});
+  };
+  const answered = questions.onAnswered;
+  questions.onAnswered = (q, request) => {
+    answered(q, request);
+    webhooks.emit("question.answered", q.project, { question: q });
+  };
+  sessions.onError = (x) => webhooks.emit("session.error", x.project, { session: x });
 
   const app = new OpenAPIHono<Env>({
     defaultHook: (result, c) => {
@@ -220,7 +292,7 @@ export function createApp(opts: AppOptions) {
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:"],
+        imgSrc: ["'self'", "data:", "blob:"],
         fontSrc: ["'self'", "data:"],
         connectSrc: ["'self'"],
         frameAncestors: ["'none'"],
@@ -229,9 +301,12 @@ export function createApp(opts: AppOptions) {
     }),
   );
 
-  // Who is calling: session cookie (web UI) or bearer token (CLI).
+  // Who is calling: session cookie (web UI), sign-in token (CLI) or API token. The external MCP
+  // server calls the REST API in-process with the caller's credentials and this marker.
+  const internalKey = randomBytes(24).toString("base64url");
   app.use("/api/*", async (c, next) => {
     const bearer = c.req.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const viaMcp = c.req.header("x-agentbox-internal") === internalKey;
     c.set("boxProject", null);
     // Agents in a box: only the box API, with the box's own token.
     if (c.req.path.startsWith("/api/v1/box/")) {
@@ -239,16 +314,28 @@ export function createApp(opts: AppOptions) {
       if (!project) return c.json(errorBody("unauthorized", "Box token required"), 401);
       c.set("boxProject", project);
       c.set("signedIn", null);
+      c.set("access", { kind: "box", project });
       c.set("actor", { kind: "token", name: `box:${project}`, via: "api" });
+      return next();
+    }
+    if (bearer?.startsWith(TOKEN_PREFIX)) {
+      const token = tokens.resolve(bearer);
+      if (!token) return c.json(errorBody("unauthorized", "Unknown or expired token"), 401);
+      const denied = checkToken(token, c.req.method, c.req.path, lookups);
+      if (denied) return c.json(errorBody("forbidden", denied), 403);
+      c.set("signedIn", null);
+      c.set("access", { kind: "token", token });
+      c.set("actor", { kind: "token", name: token.name, via: viaMcp ? "mcp" : "api" });
       return next();
     }
     const cookie = getCookie(c, SESSION_COOKIE);
     const signedIn = auth.resolve(bearer ?? cookie);
     c.set("signedIn", signedIn);
+    c.set("access", signedIn ? { kind: "user" } : { kind: "anonymous" });
     c.set("actor", {
       kind: "user",
       name: signedIn?.username ?? "anonymous",
-      via: signedIn?.client === "cli" ? "cli" : "web",
+      via: viaMcp ? "mcp" : signedIn?.client === "cli" ? "cli" : "web",
     });
 
     // Cross-site request forgery: a browser always sends Origin on unsafe requests.
@@ -418,7 +505,16 @@ export function createApp(opts: AppOptions) {
       summary: "Version and the machine the server runs on",
       responses: { 200: json(metaSchema, "Server facts"), 401: errors[401] },
     }),
-    (c) => c.json({ version: VERSION, role: "server" as const, host: hostInfo() }, 200),
+    (c) =>
+      c.json(
+        {
+          version: VERSION,
+          role: "server" as const,
+          host: hostInfo(),
+          publicUrl: process.env.AGENTBOX_PUBLIC_URL?.replace(/\/+$/, "") || null,
+        },
+        200,
+      ),
   );
 
   // ---- projects
@@ -430,7 +526,11 @@ export function createApp(opts: AppOptions) {
       summary: "All projects",
       responses: { 200: json(z.array(projectSchema), "Projects"), 401: errors[401] },
     }),
-    (c) => c.json(projects.list(), 200),
+    (c) =>
+      c.json(
+        projects.list().filter((p) => sees(c, p.id)),
+        200,
+      ),
   );
 
   app.openapi(
@@ -508,6 +608,7 @@ export function createApp(opts: AppOptions) {
     async (c) => {
       const id = c.req.valid("param").id;
       projects.remove(id, c.get("actor"));
+      spaces.release(id);
       helpers.pruneShared();
       await boxes.purge(id).catch((e) => console.error(`agentbox: cleaning up ${id}:`, e));
       return c.body(null, 204);
@@ -670,7 +771,58 @@ export function createApp(opts: AppOptions) {
     hostKvm: () => opts.host?.kvm ?? hasKvm(),
   });
 
-  agentRoutes(app, { db, agents, projects, sessions, questions, links, push, hub, vault, boxes });
+  const taskService = new Tasks(
+    {
+      db,
+      projects,
+      boxes,
+      links,
+      sessions,
+      questions,
+      agents,
+      spaces,
+      settings,
+      webhooks,
+      push,
+      vault,
+    },
+    { countedIds: Boolean(opts.runner?.demo) },
+  );
+  links.envOf = (s) => taskService.envOf(s);
+  links.decide = (s, text, detail) => taskService.decide(s, text, detail);
+  sessions.onState = (s, prev) => taskService.onSessionState(s, prev);
+  const asked = questions.onAsked;
+  questions.onAsked = (q) => {
+    asked(q);
+    taskService.onQuestion(q);
+  };
+  const answeredForTasks = questions.onAnswered;
+  questions.onAnswered = (q, request) => {
+    answeredForTasks(q, request);
+    taskService.onQuestion(q);
+  };
+  const synced = boxes.afterSync;
+  boxes.afterSync = () => {
+    synced();
+    void taskService.tick();
+  };
+  const tickTimer = setInterval(() => void taskService.tick(), 10_000);
+  tickTimer.unref?.();
+  taskRoutes(app, taskService);
+
+  agentRoutes(app, {
+    db,
+    agents,
+    projects,
+    sessions,
+    questions,
+    links,
+    push,
+    hub,
+    vault,
+    boxes,
+    tokens,
+  });
 
   // The box's daemon (agentboxd) dials in here with its box token.
   app.get(
@@ -837,20 +989,8 @@ export function createApp(opts: AppOptions) {
     }),
   );
 
-  // ---- audit
-  app.openapi(
-    createRoute({
-      method: "get",
-      path: "/api/v1/audit",
-      tags: ["Audit"],
-      summary: "Who did what, newest first",
-      request: {
-        query: z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) }),
-      },
-      responses: { 200: json(z.array(auditEventSchema), "Events"), 401: errors[401] },
-    }),
-    (c) => c.json(listAudit(db, c.req.valid("query").limit), 200),
-  );
+  accessRoutes(app, { db, auth, tokens, passkeys, webhooks, projects });
+  portRoutes(app, { ports, boxes });
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
@@ -864,6 +1004,44 @@ export function createApp(opts: AppOptions) {
   app.openAPIRegistry.registerComponent("securitySchemes", "bearer", {
     type: "http",
     scheme: "bearer",
+  });
+
+  // MCP for external agents: each tool calls the REST API above with the caller's credentials.
+  const mcpTools: ToolSet[] = [taskTools];
+  app.all(MCP_PATH, async (c) => {
+    const auth = c.req.header("authorization");
+    const cookie = c.req.header("cookie");
+    const send = (method: string, path: string, payload?: unknown) =>
+      app.request(path, {
+        method,
+        headers: {
+          ...(auth ? { authorization: auth } : {}),
+          ...(cookie ? { cookie } : {}),
+          "x-agentbox-internal": internalKey,
+          ...(payload === undefined ? {} : { "content-type": "application/json" }),
+        },
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+      });
+    const failed = async (res: Response) => {
+      const data = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+      return new Error(data?.error?.message ?? `HTTP ${res.status}`);
+    };
+    const call: ApiCall = async (method, path, payload) => {
+      const res = await send(method, path, payload);
+      if (!res.ok) throw await failed(res);
+      const raw = await res.text();
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
+    };
+    const bytes: ApiBytes = async (path) => {
+      const res = await send("GET", path);
+      if (!res.ok) throw await failed(res);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    return handleMcp(c.req.raw, call, bytes, mcpTools);
   });
 
   app.all("/api/*", (c) => c.json(errorBody("not_found", "No such API endpoint"), 404));
@@ -885,6 +1063,13 @@ export function createApp(opts: AppOptions) {
       links,
       push,
       hub,
+      tokens,
+      passkeys,
+      webhooks,
+      mcpTools,
+      ports,
+      spaces,
+      tasks: taskService,
     },
   });
 }

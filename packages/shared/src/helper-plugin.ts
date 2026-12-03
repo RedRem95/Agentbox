@@ -21,6 +21,23 @@ const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Not a valid variab
 const memorySchema = z.union([z.string(), z.number()]);
 const commandSchema = z.union([z.string(), z.array(z.string())]);
 
+/**
+ * A space of its own on a helper, set up and torn down by agentbox: per project on a shared
+ * helper (a role and a database each), per task on any helper (a database per task). `attach`
+ * and `detach` are shell commands run in the helper's container; both must be idempotent.
+ */
+export const helperSpaceSchema = z.object({
+  /** Generated once per project (`{project_secret.<name>}`). */
+  secrets: z.record(envName, z.literal("generate")).default({}),
+  attach: z.string().min(1).max(4000),
+  detach: z.string().min(1).max(4000),
+  /** Environment for the box (per project) or the task's session (per task). */
+  env: z.record(envName, z.string()).default({}),
+  /** Replaces the plugin's agent_info while the space is used. */
+  agent_info: z.string().max(4000).optional(),
+});
+export type HelperSpace = z.infer<typeof helperSpaceSchema>;
+
 /** Devices a plugin may ask for. Anything else is refused. */
 export const ALLOWED_DEVICES = ["/dev/kvm", "/dev/dri"] as const;
 
@@ -64,8 +81,19 @@ export const helperPluginSchema = z.object({
       box_packages: z.array(z.string().regex(/^[a-z0-9][a-z0-9+.-]*$/)).default([]),
       /** adb port: the box keeps `adb connect <host>:<port>` alive. */
       adb: z.number().int().positive().optional(),
-      /** Per-task resources, e.g. `{ database: "task_{task}" }`. Used from milestone 4 on. */
-      per_task: z.record(z.string(), z.string()).optional(),
+      /**
+       * A space per project on a shared helper, so projects can't reach each other's data. Without
+       * it, every project using the shared helper gets the same full access.
+       */
+      per_project: helperSpaceSchema.optional(),
+      /** A space per task (e.g. its own database), created when the task starts, dropped after. */
+      per_task: z
+        .union([
+          helperSpaceSchema,
+          // the format before milestone 4 (`{ database: "task_{task}" }`): accepted, not used
+          z.record(z.string(), z.string()).transform(() => undefined),
+        ])
+        .optional(),
       /** Whether its data moves with a box to another machine. Used from milestone 6 on. */
       sync: z.boolean().default(false),
       /** Agents may read its logs and restart it. */
@@ -119,11 +147,16 @@ export interface TemplateValues {
   secrets: Record<string, string>;
   env?: Record<string, string>;
   kvmGid?: number | null;
+  /** per_project and per_task: the project's own secrets on the helper. */
+  projectSecrets?: Record<string, string>;
+  /** per_task: the task's ID. */
+  task?: string;
 }
 
 /**
- * Fills `{host}`, `{project}`, `{instance}`, `{cpus}` (rounded up), `{kvm_gid}`,
- * `{secret.<name>}` and `{env.<NAME>}`. Unknown placeholders stay as they are.
+ * Fills `{host}`, `{project}`, `{instance}`, `{cpus}` (rounded up), `{kvm_gid}`, `{task}`,
+ * `{secret.<name>}`, `{project_secret.<name>}` and `{env.<NAME>}`. Unknown placeholders stay as
+ * they are.
  */
 export function fillTemplate(text: string, v: TemplateValues): string {
   return text.replace(
@@ -142,6 +175,12 @@ export function fillTemplate(text: string, v: TemplateValues): string {
           return v.kvmGid == null ? "" : String(v.kvmGid);
         case "secret":
           return sub && sub in v.secrets ? (v.secrets[sub] as string) : whole;
+        case "project_secret":
+          return sub && v.projectSecrets && sub in v.projectSecrets
+            ? (v.projectSecrets[sub] as string)
+            : whole;
+        case "task":
+          return v.task ?? whole;
         case "env":
           return sub && v.env && sub in v.env ? (v.env[sub] as string) : whole;
         default:

@@ -14,11 +14,11 @@ Four areas, on desktop as a sidebar and on phones as a bottom tab bar:
 - **Sessions:** every agent session, grouped by project, sortable per group (recent / A–Z) and
   filterable (all / needs you / working). A session opens as a classic chat (input at the bottom,
   history scrolling above) or as its terminal.
-- **Monitor:** host (CPU, memory, disk, checks), containers (status, limits, restarts, leases, logs)
-  and agent processes (working, idle, needs you, stalled, error).
-- **Settings:** General (address, sign-in with passkeys, notifications, appearance, defaults for new
-  projects), Agents and Instructions & files (the defaults every project inherits), Plugins, API,
-  MCP, Tokens and Tasks.
+- **Monitor:** host (CPU, memory, disk, checks), containers (status, limits, restarts, leases, logs),
+  agent processes (working, idle, needs you, stalled, error) and the audit log.
+- **Settings:** General (sign-in with passkeys, notifications, appearance, SSH keys, app ports,
+  RustDesk), Agents and Instructions & files (the defaults every project inherits), Plugins, Tasks,
+  Tokens, Webhooks, and API & MCP.
 
 Editing happens in sheets that slide in from the right on desktop and up from the bottom on phones.
 
@@ -141,8 +141,12 @@ A plugin definition describes:
 - **environment variables** set in the box for the agents (e.g. a connection string)
 - an **MCP server**: either a URL the helper serves itself, or a command agentbox runs in the box
 - **packages** to install in the box (e.g. a client tool)
-- **per-task** resources (e.g. one database per task) and whether its data is **synced** when a box
-  moves to another machine
+- **spaces** agentbox sets up on the helper: one **per project** on a shared helper (a role and a
+  database each, so projects can't reach each other's data) and one **per task** (e.g. a database
+  per task). Each has `attach` and `detach` shell commands that agentbox runs in the helper's
+  container, and the environment the box or the task's session gets. A shared helper without a
+  space per project gives every project full access; the Helpers tab says so.
+- whether its data is **synced** when a box moves to another machine
 - whether agents may read its logs and restart it (`agent_control`)
 - the text the agents are told about it
 
@@ -172,7 +176,20 @@ capabilities:
     command: [npx, -y, mongodb-mcp-server@latest]
     env: { MDB_MCP_CONNECTION_STRING: "{env.MONGODB_URI}" }
   box_packages: [mongosh]
-  per_task: { database: "task_{task}" }
+  # Shared: each project gets a user and a database of its own.
+  per_project:
+    secrets: { password: generate }
+    attach: >-
+      mongosh -u agentbox -p '{secret.password}' --quiet --eval '
+      const d = db.getSiblingDB("{project}");
+      const roles = [{ role: "readWrite", db: "{project}" }];
+      d.getUser("{project}") ? d.updateUser("{project}", { pwd: "{project_secret.password}" })
+        : d.createUser({ user: "{project}", pwd: "{project_secret.password}", roles })'
+    detach: >-
+      mongosh -u agentbox -p '{secret.password}' --quiet --eval '
+      const d = db.getSiblingDB("{project}"); d.dropUser("{project}"); d.dropDatabase()'
+    env:
+      MONGODB_URI: "mongodb://{project}:{project_secret.password}@{host}:27017/{project}?authSource={project}"
   sync: true
   agent_control: true
 agent_info: >-
@@ -181,10 +198,10 @@ agent_info: >-
 ```
 
 In the web UI: Settings › Plugins › New plugin › "From image" reads the image's ports and volumes
-and pre-fills the form (or write YAML, or import from a plugin source); then Project › Helpers ›
-Add helper. With the CLI: `agentbox plugin new mongodb --image mongo:8`, then
-`agentbox -p <project> helper add mongo --plugin mongodb`. Builtin plugins can be customised; the
-copy wins over the builtin one.
+and pre-fills the form (or write YAML); then Project › Helpers › Add helper. Through the API:
+`PUT /api/v1/plugins/{name}`, then `POST /api/v1/projects/{id}/helpers`. Builtin plugins can be
+customised; the copy wins over the builtin one. The builtin postgres gives each project on a shared
+instance its own role and database, and each task a database of its own.
 
 ## Agents
 
@@ -238,6 +255,25 @@ RustDesk is set up once for all boxes in Settings › General:
 - **Password:** one generated per box, or one for all boxes. It is a permanent password: a client
   that knows it connects without anyone confirming in the box.
 
+### Trying what agents build (app ports)
+
+Each box gets a few host ports (`AGENTBOX_APP_PORTS`, default 8100-8199; 3 per box, changeable in
+Settings › General and per project) with the same number inside and outside. Agents are told to run
+an app the user should try on `0.0.0.0:<port>`; `app_ports` in the `agentbox` MCP server says which
+are free, `announce_port` says what runs there.
+
+The project overview lists everything that listens in the box, with a screenshot of
+`http://localhost:<port>/` taken inside the box – also for ports that are not published, and for
+apps that only listen on localhost. No interaction and no login: it shows whether anything runs and
+what a browser would see first. Desktop and phone width, from the box's own browser when it has one
+(the agents' browser), otherwise from a short-lived headless Chromium next to the box that shares
+its network (`AGENTBOX_PREVIEW_IMAGE`).
+
+Which ports are listed is decided by the process behind them, not by the port number: what an agent
+session or a terminal you opened started is shown; agentbox's own services (SSH, the desktop,
+RustDesk, herdr, agentboxd) and the tools it gives the agents (MCP servers, the browser) are left
+out. Ports that don't answer HTTP are folded away.
+
 ## Instructions and files
 
 Agents read three layers, later ones winning: the generated agentbox block (layout, repos, helpers
@@ -264,29 +300,58 @@ with its token name.
 
 ## Tasks
 
-A task is a prompt for one agent in one project, from the UI, the API or MCP.
+A task is a prompt for one agent in one project: from Project › Tasks, the API, the MCP server
+(`create_task`) or the CLI (`agentbox task new`).
 
 - The box is started if needed. The task gets its own session (`task-<id>`) and its own folder
   `/src/.tasks/<id>` with worktrees of all repos marked "in tasks", fresh from `origin/<base
-  branch>`, on a branch `task/<id>`. The user's checkout is never touched.
-- Each task gets its own port range (`AGENTBOX_PORT_BASE`) and, where a helper offers it, its own
-  database.
-- A task ends when the agent calls `task_complete` and agentbox has verified the result itself
-  (e.g. the pull request exists). A turn that ends without a result gets one follow-up; after that
-  the task is **stalled** and the user is notified. Questions wait for a configurable time; there is
-  a hard runtime limit.
+  branch>`, on a branch `task/<id>`. The user's checkouts are never touched.
+- Each task gets ten ports of its own inside the box (`$AGENTBOX_PORT_BASE`) and, where a helper
+  offers it, its own database (`$DATABASE_URL` for postgres).
+- When the agent calls `task_complete`, agentbox checks the result in the box: the branch is pushed
+  with its last commit and a pull request is open. What is missing goes back to the agent. Then the
+  task is **in review** until its pull requests are merged; agentbox looks every few minutes.
+  Review comments reach the agent when you send them ("Take on the review", or the chat): it is
+  the same session, so the agent still knows everything. The box may be off meanwhile when a
+  GitHub token is set in Settings › Tasks (the server asks GitHub itself); without one, gh in the
+  box asks while the box runs. Merged: done. Closed without merging: cancelled. Settings › Tasks can ask for less (a pushed branch, or nothing); an agent
+  that says nothing had to change is believed only if nothing changed.
+- A turn that ends without a result gets one follow-up; after that the task is **stalled** and you
+  are notified. A question left open longer than the waiting time (Settings › Tasks) and the hard
+  runtime limit stall it too. A message to the task's agent gets a stalled task going again.
+- Tasks run with a fixed permission profile that agentbox applies to the agent's permission
+  requests: allowed (tests, builds, commits, pushing `task/<id>`, opening pull requests), always
+  asking (sudo, installing packages, restarting helpers, network beyond localhost), never (pushing
+  other branches, force pushes, merging, files outside the task folder). A `pre-push` hook in the
+  task's worktrees refuses the same pushes in git.
+- States: queued, starting, working, needs you, stalled, in review, done, cancelled, failed.
+  Worktrees, the branch in the box and the task's database go when the pull requests are merged,
+  or when you remove them.
 - The box is stopped afterwards only if the task started it and nobody else was active in it.
-- Tasks run with a fixed permission profile: allowed (tests, builds, commits, pushing `task/*`,
-  opening PRs), always asking (restarting helpers, installing packages, unusual network access),
-  never (pushing the base branch, force push, files outside the task folder, merging).
-- States: working, needs you, stalled, done, cancelled. Worktrees are kept until the PR is merged.
-- Alternative per project: tasks in a throwaway box instead of a worktree.
+- Later, per project: tasks in a throwaway box instead of a worktree.
 
 ## External agents and tokens
 
-Other agents (a personal assistant, CI, a dashboard) use the REST API or the MCP server with an API
-token. A token's rights are fixed when it is created: what it may do (read, start and stop projects,
-create tasks, write into sessions) and what it may answer (nothing, only offered options, anything).
-A project can narrow a token's answer rights, never widen them. agentbox enforces this itself and
-marks every answer and action with the token's name. Events (question asked, task stalled or done,
-agent crashed) can be pushed to webhooks.
+Other agents (a personal assistant, CI, a dashboard) use the REST API or the MCP server
+(`/api/v1/mcp`, Streamable HTTP) with an API token from Settings › Tokens. A token's rights are
+fixed when it is created:
+
+- what it may do: read; start and stop boxes; create and cancel tasks; write into sessions; change
+  projects and settings (which includes the others)
+- what it may answer: nothing, only the offered options, or anything; never a question an agent
+  marked as needing a human
+- which projects it reaches: all, or a list; and optionally when it expires
+
+Tokens, passkeys and webhooks are only managed by a signed-in user, never by a token. A project can
+narrow a token's answer rights (Project › General), never widen them. agentbox checks every request
+itself and records every answer and action with the token's name and whether it came through the
+API or MCP. The MCP server's tools call the same REST API with the caller's token, so both always
+allow the same.
+
+**Webhooks** (Settings › Webhooks) post events as JSON: question asked or answered, task created,
+waiting, stalled, in review, done or cancelled, agent crashed, box started or stopped – for all
+projects or a list. Each is signed with the webhook's secret (`X-Agentbox-Signature:
+sha256=<HMAC>`) and tried three times.
+
+**Sign-in:** a password, and passkeys added in Settings › General. **Monitor › Audit log** shows who
+did what, filtered by project, person or token and action.

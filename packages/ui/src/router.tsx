@@ -75,7 +75,9 @@ export const monitorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/monitor",
   validateSearch: (s: Record<string, unknown>): { tab?: MonitorTab; c?: string } => ({
-    ...(s.tab === "system" || s.tab === "containers" || s.tab === "agents" ? { tab: s.tab } : {}),
+    ...(s.tab === "system" || s.tab === "containers" || s.tab === "agents" || s.tab === "audit"
+      ? { tab: s.tab }
+      : {}),
     ...(str(s.c) ? { c: str(s.c) } : {}),
   }),
   component: MonitorPage,

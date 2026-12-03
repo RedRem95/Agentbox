@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Logo, Spinner, Wordmark } from "../components.tsx";
+import { passkeysSupported, signInWithPasskey } from "./Access.tsx";
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const auth = useQuery({ queryKey: ["auth"], queryFn: api.authState, staleTime: 60_000 });
@@ -108,6 +109,27 @@ function LoginForm() {
         <button type="submit" className="btn btn-p" disabled={busy}>
           {busy && <Spinner />} Sign in
         </button>
+        {passkeysSupported() && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await signInWithPasskey();
+                await qc.invalidateQueries();
+              } catch (err) {
+                if ((err as Error).name !== "NotAllowedError") setError(err);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Sign in with a passkey
+          </button>
+        )}
       </form>
     </AuthCard>
   );

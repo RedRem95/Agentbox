@@ -7,7 +7,7 @@
  *   bun run screenshots                 # all, into docs/screenshots
  *   bun run screenshots --out /tmp/x    # somewhere else (CI uses this as a UI smoke test)
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
@@ -15,8 +15,10 @@ import { applyDecisions } from "../packages/shared/src/index.ts";
 import {
   AGENTBOX_UPDATE,
   AGENTBOX_URL,
+  DEMO_PORTS,
   DEMO_REPOS,
   DEMO_SSH_KEY,
+  demoAppHtml,
   GITHUB,
   GREENHOUSE,
   JOURFOLD_URL,
@@ -54,6 +56,9 @@ async function main() {
   if (build.exitCode !== 0) throw new Error("building the web UI failed");
   const git = serveRepos(DEMO_REPOS);
   const data = mkdtempSync(join(tmpdir(), "agentbox-shots-"));
+  const previews = join(data, "previews");
+  mkdirSync(previews);
+  writeFileSync(join(previews, "ports.json"), JSON.stringify(DEMO_PORTS));
   const port = 18000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const server = Bun.spawn(
@@ -69,6 +74,8 @@ async function main() {
         AGENTBOX_GIT_INSTEAD_OF: `${GITHUB}=${git.url}`,
         // Made-up containers: boxes "run" without Docker, the same on every machine.
         AGENTBOX_RUNNER: "demo",
+        AGENTBOX_PUBLIC_URL: "https://agentbox.example.com",
+        AGENTBOX_DEMO_PREVIEWS: previews,
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -85,6 +92,24 @@ async function main() {
     await createByHand(api, GREENHOUSE);
     await api("PUT", "/api/v1/settings/ssh-keys", { keys: DEMO_SSH_KEY });
     browser = await chromium.launch();
+    // What the demo boxes' apps look like (their port previews).
+    for (const [project, list] of Object.entries(DEMO_PORTS)) {
+      for (const p of list.filter((x) => x.http)) {
+        const html = demoAppHtml(
+          "Mosaicast",
+          p.port === 8100 ? "preview build" : "weather plugin · dev server",
+        );
+        for (const [device, viewport] of [
+          ["desktop", { width: 1280, height: 800 }],
+          ["phone", { width: 390, height: 844 }],
+        ] as const) {
+          const page = await browser.newPage({ viewport });
+          await page.setContent(html);
+          await page.screenshot({ path: join(previews, `${project}-${p.port}-${device}.png`) });
+          await page.close();
+        }
+      }
+    }
 
     const shoot = async (
       name: string,
@@ -167,6 +192,8 @@ async function main() {
     git.update("RedRem95/Agentbox", { ".agentbox.yaml": AGENTBOX_UPDATE });
     await api("POST", "/api/v1/projects/agentbox/follow/check");
     await seedAgents(api);
+    await seedTasks(api);
+    await seedAccess(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -206,6 +233,38 @@ async function main() {
       await page.getByText("HELPER").first().waitFor();
     };
     await shoot("project-terminal", {}, terminal);
+    await shoot("project-tasks", {}, open("/projects/mosaicast?tab=tasks", "New task"));
+    await shoot(
+      "project-tasks",
+      { phone: true },
+      open("/projects/mosaicast?tab=tasks", "New task"),
+    );
+    await shoot("project-task", {}, async (page: Page) => {
+      await open("/projects/mosaicast?tab=tasks", "New task")(page);
+      await page.getByRole("button", { name: /Check that the README/ }).click();
+      await page.getByText("Checked:").waitFor();
+    });
+    await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
+    const portPreview = async (page: Page) => {
+      await open("/projects/mosaicast", "Mosaicast, preview build")(page);
+      await page.getByRole("button", { name: "Preview of port 8100" }).click();
+      await page.getByRole("img", { name: "Port 8100" }).waitFor();
+    };
+    const portsCard = async (page: Page) => {
+      await open("/projects/mosaicast", "Mosaicast, preview build")(page);
+      await page.getByRole("heading", { name: "Ports" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24);
+      });
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll<HTMLImageElement>(".port-thumb img")].every(
+          (i) => i.complete && i.naturalWidth > 0,
+        ),
+      );
+    };
+    await shoot("project-ports", {}, portsCard);
+    await shoot("project-ports", { phone: true }, portsCard);
+    await shoot("project-port-preview", {}, portPreview);
+    await shoot("project-port-preview", { phone: true }, portPreview);
     await shoot("project-general", {}, open("/projects/jourfold?tab=general", "Copy or remove"));
     await shoot("monitor-containers", {}, open("/monitor", "Recent logs"));
     await shoot("monitor-containers", { phone: true }, open("/monitor", "agentbox-shared-phone"));
@@ -255,6 +314,12 @@ async function main() {
       {},
       open("/settings?tab=plugins&plugin=mosquitto", "What agents are told"),
     );
+    await shoot("settings-tokens", {}, open("/settings?tab=tokens", "home-assistant"));
+    await shoot("settings-tokens", { phone: true }, open("/settings?tab=tokens", "home-assistant"));
+    await shoot("settings-webhooks", {}, open("/settings?tab=webhooks", "assistant"));
+    await shoot("settings-api", {}, open("/settings?tab=api", "MCP server"));
+    await shoot("monitor-audit", {}, open("/monitor?tab=audit", "token.create"));
+    await shoot("monitor-audit", { phone: true }, open("/monitor?tab=audit", "token.create"));
   } finally {
     await browser?.close();
     server.kill();
@@ -294,6 +359,54 @@ async function seedSettings(api: Call) {
     { name: "tile-api-key", description: "API key of the tile provider", env: "TILE_API_KEY" },
   ]);
   await api("PUT", "/api/v1/projects/mosaicast/secrets/tile-api-key", { value: "demo-key" });
+}
+
+/** Three tasks in Mosaicast: one done, one stalled, one waiting for an answer. */
+async function seedTasks(api: Call) {
+  for (const prompt of [
+    "Check that the README matches the plugin API and finish.",
+    "Let the weather plugin show wind speed in km/h or mph, with a setting and tests.",
+    "Thumbnails are slow: install the system libraries for sharp and use it for the tile previews.",
+  ]) {
+    await api("POST", "/api/v1/projects/mosaicast/tasks", { prompt, agent: "claude" });
+  }
+  const want = ["done", "stalled", "needs_you"];
+  for (let i = 0; i < 200; i++) {
+    const list = (await api("GET", "/api/v1/tasks?project=mosaicast")) as { state: string }[];
+    const states = list.map((t) => t.state).reverse();
+    if (JSON.stringify(states) === JSON.stringify(want)) return;
+    await Bun.sleep(100);
+  }
+  throw new Error("the demo tasks did not settle");
+}
+
+/** API tokens (one narrowed in Jourfold) and a webhook for task events. */
+async function seedAccess(api: Call) {
+  await api("POST", "/api/v1/tokens", {
+    name: "home-assistant",
+    rights: ["read", "tasks", "sessions"],
+    answers: "options",
+    projects: null,
+    expiresInDays: null,
+  });
+  await api("POST", "/api/v1/tokens", {
+    name: "ci",
+    rights: ["read", "boxes", "tasks"],
+    answers: "none",
+    projects: ["mosaicast", "agentbox"],
+    expiresInDays: 90,
+  });
+  const ha = (await api("GET", "/api/v1/tokens")).find(
+    (t: { name: string }) => t.name === "home-assistant",
+  );
+  await api("PUT", `/api/v1/projects/jourfold/tokens/${ha.id}`, { answers: "none" });
+  await api("POST", "/api/v1/webhooks", {
+    name: "assistant",
+    url: "https://hooks.example/agentbox",
+    events: ["task.needs_you", "task.stalled", "task.done"],
+    projects: null,
+    enabled: true,
+  });
 }
 
 /** A few sessions with history and open questions. */

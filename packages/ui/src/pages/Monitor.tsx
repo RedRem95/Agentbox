@@ -1,12 +1,14 @@
+import type { AuditEvent } from "@agentbox/shared";
 import { type ContainerInfo, formatMemoryLabel, type Monitor } from "@agentbox/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Spinner, useToast } from "../components.tsx";
 import { ContainerPill, LogView } from "./Box.tsx";
 import { agentName, SessionPill } from "./Sessions.tsx";
 
-export type MonitorTab = "system" | "containers" | "agents";
+export type MonitorTab = "system" | "containers" | "agents" | "audit";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const pct = (a: number, b: number) => `${Math.min(100, b > 0 ? (a / b) * 100 : 0)}%`;
@@ -41,7 +43,9 @@ export function MonitorPage() {
       <div className="head">
         <div>
           <h1 className="h1">Monitor</h1>
-          <p className="muted">Health of the host, the containers, the agents and the leases.</p>
+          <p className="muted">
+            Health of the host, the containers, the agents and the leases, and who did what.
+          </p>
         </div>
       </div>
       <ErrorAlert error={m.error} />
@@ -55,6 +59,7 @@ export function MonitorPage() {
                 ["containers", "Containers"],
                 ["agents", "Agents"],
                 ["system", "System"],
+                ["audit", "Audit log"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -71,6 +76,7 @@ export function MonitorPage() {
           </div>
           {tab === "system" && <System m={m.data} />}
           {tab === "agents" && <Agents />}
+          {tab === "audit" && <AuditLog />}
           {tab === "containers" && (
             <Containers
               m={m.data}
@@ -451,6 +457,119 @@ function Agents() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const VIA: Record<AuditEvent["actor"]["via"], string> = {
+  web: "web UI",
+  cli: "CLI",
+  api: "API",
+  mcp: "MCP",
+  system: "agentbox",
+};
+
+function detailText(d: Record<string, unknown> | null): string {
+  if (!d) return "";
+  return Object.entries(d)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(
+      ([k, v]) =>
+        `${k}: ${typeof v === "string" ? v : Array.isArray(v) ? v.join(", ") : JSON.stringify(v)}`,
+    )
+    .join(" · ");
+}
+
+/** Who did what: every action of users, tokens, boxes and agentbox itself. */
+function AuditLog() {
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const actors = useQuery({ queryKey: ["audit-actors"], queryFn: api.auditActors });
+  const [target, setTarget] = useState("");
+  const [actor, setActor] = useState("");
+  const [action, setAction] = useState("");
+  const PAGE = 50;
+  const q = useInfiniteQuery({
+    queryKey: ["audit", target, actor, action],
+    queryFn: ({ pageParam }) =>
+      api.audit({ limit: PAGE, before: pageParam, target, actor, action: action.trim() }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => (last.length < PAGE ? undefined : last[last.length - 1]?.id),
+  });
+  const events = q.data?.pages.flat() ?? [];
+  return (
+    <section className="card">
+      <div className="inline" style={{ gap: 10, flexWrap: "wrap" }}>
+        <select
+          className="input"
+          aria-label="Project"
+          style={{ flex: "1 1 160px" }}
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+        >
+          <option value="">All projects and settings</option>
+          {projects.data?.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          className="input"
+          aria-label="Who"
+          style={{ flex: "1 1 140px" }}
+          value={actor}
+          onChange={(e) => setActor(e.target.value)}
+        >
+          <option value="">Everyone</option>
+          {actors.data?.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+        <input
+          className="input mono"
+          aria-label="Action"
+          placeholder="action, e.g. box or question"
+          style={{ flex: "1 1 180px" }}
+          value={action}
+          onChange={(e) => setAction(e.target.value)}
+        />
+      </div>
+      <ErrorAlert error={q.error} />
+      {q.isPending && <Spinner />}
+      {q.data && events.length === 0 && <p className="muted">Nothing found.</p>}
+      <div className="audit-list">
+        {events.map((e) => (
+          <div key={e.id} className="audit-row">
+            <span className="mono small audit-action">
+              {e.action} {e.target && <span className="muted">{e.target}</span>}
+            </span>
+            <span className="small audit-who">
+              <strong>{e.actor.name}</strong>{" "}
+              <span className="muted">
+                {e.actor.kind === "token" ? "token" : ""} via {VIA[e.actor.via]}
+              </span>
+            </span>
+            <span className="small muted audit-at" title={new Date(e.at).toLocaleString()}>
+              {ago(e.at)}
+            </span>
+            {e.detail && <span className="small muted audit-detail">{detailText(e.detail)}</span>}
+          </div>
+        ))}
+      </div>
+      {q.hasNextPage && (
+        <div className="actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={q.isFetchingNextPage}
+            onClick={() => void q.fetchNextPage()}
+          >
+            {q.isFetchingNextPage && <Spinner />} Older
+          </button>
         </div>
       )}
     </section>

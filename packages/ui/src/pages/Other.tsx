@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
-import { ago, ErrorAlert, Switch, useToast } from "../components.tsx";
+import { ErrorAlert, Switch, useToast } from "../components.tsx";
 import {
   ACCENTS,
   type Accent,
@@ -11,9 +11,12 @@ import {
   currentTheme,
   type Theme,
 } from "../theme.ts";
+import { ApiSettings, PasskeysCard, TokensSettings, WebhooksSettings } from "./Access.tsx";
 import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { RustDeskSettingsCard } from "./Desktop.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
+import { AppPortsSettingsCard } from "./Ports.tsx";
+import { TaskSettingsTab } from "./Tasks.tsx";
 
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(currentTheme());
@@ -61,8 +64,25 @@ function Appearance() {
   );
 }
 
-export type SettingsTab = "general" | "agents" | "instructions" | "plugins";
-export const SETTINGS_TABS: SettingsTab[] = ["general", "agents", "instructions", "plugins"];
+export type SettingsTab =
+  | "general"
+  | "agents"
+  | "instructions"
+  | "plugins"
+  | "tasks"
+  | "tokens"
+  | "webhooks"
+  | "api";
+export const SETTINGS_TABS: SettingsTab[] = [
+  "general",
+  "agents",
+  "instructions",
+  "plugins",
+  "tasks",
+  "tokens",
+  "webhooks",
+  "api",
+];
 
 function urlKey(base64: string): Uint8Array<ArrayBuffer> {
   const pad = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -208,6 +228,10 @@ export function SettingsPage() {
             ["agents", "Agents"],
             ["instructions", "Instructions & files"],
             ["plugins", "Plugins"],
+            ["tasks", "Tasks"],
+            ["tokens", "Tokens"],
+            ["webhooks", "Webhooks"],
+            ["api", "API & MCP"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -228,6 +252,10 @@ export function SettingsPage() {
       {tab === "agents" && <AgentsSettings />}
       {tab === "instructions" && <InstructionsSettingsTab />}
       {tab === "plugins" && <PluginsSettings selected={plugin} />}
+      {tab === "tasks" && <TaskSettingsTab />}
+      {tab === "tokens" && <TokensSettings />}
+      {tab === "webhooks" && <WebhooksSettings />}
+      {tab === "api" && <ApiSettings />}
     </div>
   );
 }
@@ -235,20 +263,15 @@ export function SettingsPage() {
 function GeneralSettings() {
   const qc = useQueryClient();
   const auth = useQuery({ queryKey: ["auth"], queryFn: api.authState });
-  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta });
-  const audit = useQuery({ queryKey: ["audit"], queryFn: () => api.audit(15) });
   return (
     <div className="grid2">
       <Appearance />
       <Notifications />
       <SshKeys />
+      <AppPortsSettingsCard />
       <RustDeskSettingsCard />
-      <section className="card">
-        <h2 className="h2">Sign-in</h2>
-        <div className="kv">
-          <span className="muted">Signed in</span>
-          <span>{auth.data?.user?.name}</span>
-        </div>
+      <div className="stack" style={{ gap: 16 }}>
+        <PasskeysCard user={auth.data?.user?.name} />
         <div className="actions">
           <button
             type="button"
@@ -262,32 +285,7 @@ function GeneralSettings() {
             Sign out
           </button>
         </div>
-      </section>
-      <section className="card">
-        <h2 className="h2">API</h2>
-        <div className="kv">
-          <span className="muted">Version</span>
-          <span className="mono">{meta.data?.version}</span>
-          <span className="muted">OpenAPI</span>
-          <a href="/openapi.json" className="mono small">
-            /openapi.json
-          </a>
-        </div>
-      </section>
-      <section className="card">
-        <h2 className="h2">Recent activity</h2>
-        {audit.data?.length === 0 && <p className="muted">Nothing yet.</p>}
-        {audit.data?.map((e) => (
-          <div key={e.id} className="row" style={{ padding: "8px 0" }}>
-            <span className="mono small" style={{ flex: "1 1 160px" }}>
-              {e.action} <span className="muted">{e.target ?? ""}</span>
-            </span>
-            <span className="small muted">
-              {e.actor.name} via {e.actor.via} · {ago(e.at)}
-            </span>
-          </div>
-        ))}
-      </section>
+      </div>
     </div>
   );
 }
