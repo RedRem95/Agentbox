@@ -27,7 +27,7 @@ change one, update this table.
 | Mosaicast | quickstart, `mosaicast/mosaicast-core` | 7: core, plugin SDK, four plugins, edge proxy | `claude`, `start: both` (one in `/src`, one per repo); `codex` turned on in the project | many repos, mixed base branches, a Postgres helper from the file, files, tasks, bigger box, project instructions and a secret; running, used for the terminal; sessions: a finished one (`mosaicast-core`) and one waiting for a permission (`mosaicast`); ports: a preview build on 8100 (published, announced), a dev server on 5173 and a debugger on 9229 (not HTTP); tasks: one done, one stalled, one waiting for an answer (`seedTasks`, IDs counted in the demo) |
 | Jourfold | quickstart, `travelrepo-org/jourfold` | 2: jourfold, travelrepo | `claude`, `start: root` (one for both) | Android emulators: a shared `phone` with a lease, an exclusive `tablet`; bigger box; running |
 | agentbox | quickstart, `RedRem95/Agentbox` | 1 | `claude` and `codex` in `/src` | the simplest case, default box; its file changes after creation, so the overview shows "Suggested by repository"; its `codex` session waits for an answer to `ask_user` |
-| Greenhouse | by hand, one repository at a time | 4: firmware, dashboard, home-assistant, esphome | – | no `.agentbox.yaml`, https/ssh/scp URLs on a self-hosted forge, branches `production` and `dev`, a reference repo kept out of tasks, small box, a helper from the user's own plugin (`mosquitto`); stopped |
+| Greenhouse | by hand, one repository at a time | 4: firmware, dashboard, home-assistant, esphome | – | no `.agentbox.yaml`, https/ssh/scp URLs on a self-hosted forge, branches `production` and `dev`, a reference repo kept out of tasks, small box, a helper from the user's own plugin (`mosquitto`); pinned to the second runner (Laptop), stopped, with a snapshot from its last stop (`seedRunners`) |
 
 The first three are real public repositories. They have no `.agentbox.yaml` upstream; the files in
 `demo.ts` are written for the demo, and a local git server serves them in place of github.com with
@@ -39,7 +39,7 @@ script sends a few prompts (`seedAgents`). Jourfold's `jourfold` session has fin
 Their port lists and previews come from `DEMO_PORTS` and `demoAppHtml` in `demo.ts`
 (rendered to PNGs by the script, `AGENTBOX_DEMO_PREVIEWS`). API tokens and a webhook are seeded
 by `seedAccess`. A made-up GitHub (`demoGithub`, `AGENTBOX_DEMO_GITHUB`) has the app on two organisations,
-repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`). Agent plugins come from a demo marketplace (`mosaicast/agent-plugins`) and npm; Jourfold has a desktop with RustDesk, and an in-memory RustDesk API server holds the address book (`seedPlugins`).
+repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`). Agent plugins come from a demo marketplace (`mosaicast/agent-plugins`) and npm; Jourfold has a desktop with RustDesk, and an in-memory RustDesk API server holds the address book (`seedPlugins`). The demo has a second runner, Laptop (8 cores, 32 GB, a GPU), with made-up containers; it joins and connects like a real one.
 
 ## When to update
 

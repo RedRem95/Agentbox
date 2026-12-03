@@ -3,12 +3,12 @@
  * Entry point of the agentbox image: `server` (API, MCP later, and the web UI unless --no-ui) or
  * `ui` (the web UI only, pointed at a server).
  */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Daemon, fakeAgentCommand } from "@agentbox/boxd";
-import { type DockerApi, DockerClient, FakeDocker } from "@agentbox/runner";
+import { type DockerApi, DockerClient, FakeDocker, RunnerAgent } from "@agentbox/runner";
 import { DEFAULT_PORT } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import { Hono } from "hono";
@@ -24,6 +24,7 @@ const USAGE = `agentbox ${VERSION}
 Usage:
   agentbox server [--no-ui] [--port N] [--data DIR]
   agentbox ui --server URL [--port N]
+  agentbox runner --server URL [--data DIR]
 
 Environment:
   AGENTBOX_PORT             port to listen on (default ${DEFAULT_PORT})
@@ -56,6 +57,16 @@ Runner (boxes and helpers on this machine):
   AGENTBOX_KVM_GID          group of /dev/kvm on the host, if the server can't see the device
   AGENTBOX_NAME_PREFIX      prefix of container, network and volume names (default agentbox)
   AGENTBOX_BOX_ENV          extra environment for every box, "NAME=value" separated by spaces
+  AGENTBOX_SNAPSHOT_DIR     where snapshot repositories live (default <data>/snapshots)
+
+Runner on another machine (agentbox runner; also AGENTBOX_DOCKER_SOCKET, the port ranges, the
+binds, AGENTBOX_KVM_GID, AGENTBOX_CONTAINER_NAME and AGENTBOX_BOX_SERVER_URL from above):
+  AGENTBOX_SERVER_URL       the server it connects to
+  AGENTBOX_JOIN_TOKEN       one-time token from Settings › Runners (first start only)
+  AGENTBOX_RUNNER_NAME      its name (default: AGENTBOX_HOST_NAME or the host name)
+  AGENTBOX_HOST_NAME        how people reach this machine for SSH, RustDesk and app ports
+  AGENTBOX_PORT             port of the proxy its boxes reach the server through (default ${DEFAULT_PORT})
+  AGENTBOX_DATA_DIR         where its key and identity live (default ./data)
 `;
 
 function flag(args: string[], name: string): string | undefined {
@@ -86,6 +97,27 @@ function parsePairs(value: string | undefined): [string, string][] {
     .filter(([from, to]) => from && to);
 }
 
+const range = (v: string | undefined, def: string, bind: string) => {
+  const [from, to] = (v ?? def).split("-").map(Number);
+  const [dFrom, dTo] = def.split("-").map(Number) as [number, number];
+  return { bind, from: from || dFrom, to: to || from || dTo };
+};
+
+/** The port ranges of the machine's runner, from the environment. */
+function ranges() {
+  const env = process.env;
+  const sshBind = env.AGENTBOX_SSH_BIND ?? "0.0.0.0";
+  return {
+    ssh: range(env.AGENTBOX_SSH_PORTS, "2222-2299", sshBind),
+    rustdesk: range(
+      env.AGENTBOX_RUSTDESK_PORTS,
+      "21200-21299",
+      env.AGENTBOX_RUSTDESK_BIND ?? sshBind,
+    ),
+    apps: range(env.AGENTBOX_APP_PORTS, "8100-8199", env.AGENTBOX_APP_BIND ?? sshBind),
+  };
+}
+
 function runnerOptions(port: number): Partial<BoxOptions> {
   const env = process.env;
   const mode = env.AGENTBOX_RUNNER ?? "local";
@@ -99,12 +131,6 @@ function runnerOptions(port: number): Partial<BoxOptions> {
   }
   const inContainer = existsSync("/.dockerenv");
   const self = inContainer ? (env.AGENTBOX_CONTAINER_NAME ?? hostname()) : null;
-  const range = (v: string | undefined, def: string, bind: string) => {
-    const [from, to] = (v ?? def).split("-").map(Number);
-    const [dFrom, dTo] = def.split("-").map(Number) as [number, number];
-    return { bind, from: from || dFrom, to: to || from || dTo };
-  };
-  const sshBind = env.AGENTBOX_SSH_BIND ?? "0.0.0.0";
   return {
     docker,
     demo: mode === "demo",
@@ -114,13 +140,7 @@ function runnerOptions(port: number): Partial<BoxOptions> {
       env.AGENTBOX_BOX_SERVER_URL ??
       (self ? `http://agentbox:${port}` : `http://host.docker.internal:${port}`),
     selfContainer: env.AGENTBOX_BOX_SERVER_URL ? null : self,
-    ssh: range(env.AGENTBOX_SSH_PORTS, "2222-2299", sshBind),
-    rustdesk: range(
-      env.AGENTBOX_RUSTDESK_PORTS,
-      "21200-21299",
-      env.AGENTBOX_RUSTDESK_BIND ?? sshBind,
-    ),
-    apps: range(env.AGENTBOX_APP_PORTS, "8100-8199", env.AGENTBOX_APP_BIND ?? sshBind),
+    ...ranges(),
     ...(env.AGENTBOX_PREVIEW_IMAGE ? { previewImage: env.AGENTBOX_PREVIEW_IMAGE } : {}),
   };
 }
@@ -146,6 +166,7 @@ async function server(args: string[]) {
     git: { insteadOf: parsePairs(process.env.AGENTBOX_GIT_INSTEAD_OF) },
     secretKey: Vault.keyFromFile(join(dataDir, "server.key")),
     runner: runnerOptions(port),
+    snapshotDir: process.env.AGENTBOX_SNAPSHOT_DIR || join(dataDir, "snapshots"),
     boxEnv: Object.fromEntries(parsePairs(process.env.AGENTBOX_BOX_ENV)),
     // The demo pretends to have KVM, so screenshots look the same on every machine.
     ...(process.env.AGENTBOX_RUNNER === "demo" ? { host: { kvm: true, gpu: false } } : {}),
@@ -162,6 +183,7 @@ async function server(args: string[]) {
   });
   console.log(`agentbox ${VERSION} server on http://${s.hostname}:${s.port}`);
   if (process.env.AGENTBOX_RUNNER === "demo") {
+    await demoRunner(app, s.port ?? port);
     demoDaemons(app, s.port ?? port);
     demoGithub(app);
     demoRustdeskApi(app);
@@ -257,13 +279,114 @@ function ui(args: string[]) {
   console.log(`agentbox ${VERSION} ui on http://${s.hostname}:${s.port}, server ${target}`);
 }
 
+/** A runner on another machine: boxes and helpers here, for a server elsewhere. */
+async function runner(args: string[]) {
+  const env = process.env;
+  const serverUrl = (flag(args, "--server") ?? env.AGENTBOX_SERVER_URL ?? "").replace(/\/+$/, "");
+  if (!serverUrl) {
+    console.error("agentbox runner: --server URL (or AGENTBOX_SERVER_URL) is required");
+    process.exit(2);
+  }
+  const socket = env.AGENTBOX_DOCKER_SOCKET ?? "/var/run/docker.sock";
+  if (!existsSync(socket)) {
+    console.error(`agentbox runner: no Docker socket at ${socket}`);
+    process.exit(1);
+  }
+  const docker = new DockerClient(socket);
+  const self = existsSync("/.dockerenv") ? (env.AGENTBOX_CONTAINER_NAME ?? hostname()) : null;
+  const port = Number(env.AGENTBOX_PORT ?? DEFAULT_PORT);
+  const name = env.AGENTBOX_RUNNER_NAME || env.AGENTBOX_HOST_NAME || hostname();
+  const kvm = process.platform === "linux" && existsSync("/dev/kvm");
+  let kvmGid: number | null = env.AGENTBOX_KVM_GID ? Number(env.AGENTBOX_KVM_GID) : null;
+  if (kvmGid === null && kvm) kvmGid = statSync("/dev/kvm").gid;
+  let gpu = existsSync("/dev/dri");
+  try {
+    gpu ||= (await docker.facts()).runtimes.includes("nvidia");
+  } catch (e) {
+    console.error(`agentbox runner: Docker isn't reachable: ${(e as Error).message}`);
+    process.exit(1);
+  }
+  const agent = new RunnerAgent({
+    serverUrl,
+    dataDir: flag(args, "--data") ?? env.AGENTBOX_DATA_DIR ?? "./data",
+    joinToken: env.AGENTBOX_JOIN_TOKEN || undefined,
+    name,
+    docker,
+    selfContainer: self,
+    proxyPort: port,
+    hello: {
+      version: VERSION,
+      hostName: env.AGENTBOX_HOST_NAME || name,
+      arch: process.arch,
+      kvm: kvm || kvmGid !== null,
+      kvmGid,
+      gpu,
+      ...ranges(),
+      boxServerUrl:
+        env.AGENTBOX_BOX_SERVER_URL ??
+        (self ? `http://agentbox:${port}` : `http://host.docker.internal:${port}`),
+    },
+  });
+  try {
+    await agent.start();
+  } catch (e) {
+    console.error(`agentbox runner: ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
+
 const [role, ...rest] = process.argv.slice(2);
 if (role === "server") await server(rest);
 else if (role === "ui") ui(rest);
+else if (role === "runner") await runner(rest);
 else if (role === "--version" || role === "version") console.log(VERSION);
 else {
   console.log(USAGE);
   process.exit(role === "--help" || role === "-h" ? 0 : 2);
+}
+
+/**
+ * The demo's second machine: a runner ("Laptop") with made-up containers, joined and connected
+ * like a real one (over the WebSocket, with its own key).
+ */
+async function demoRunner(app: ReturnType<typeof createApp>, port: number) {
+  const url = `http://127.0.0.1:${port}`;
+  const docker = new FakeDocker();
+  docker.facts = async () => ({
+    version: "28.5.2",
+    cpus: 8,
+    memoryBytes: 32 * 1024 ** 3,
+    runtimes: ["runc", "nvidia"],
+  });
+  const { token } = app.services.runners.createJoin("Laptop", url, {
+    kind: "system",
+    name: "demo",
+    via: "system",
+  });
+  const agent = new RunnerAgent({
+    serverUrl: url,
+    dataDir: mkdtempSync(join(tmpdir(), "agentbox-demo-runner-")),
+    joinToken: token,
+    name: "Laptop",
+    docker,
+    selfContainer: null,
+    proxyPort: 0,
+    hello: {
+      version: VERSION,
+      hostName: "laptop.tailnet.example",
+      arch: "arm64",
+      kvm: false,
+      kvmGid: null,
+      gpu: true,
+      ssh: { bind: "0.0.0.0", from: 2222, to: 2299 },
+      rustdesk: { bind: "0.0.0.0", from: 21200, to: 21299 },
+      apps: { bind: "0.0.0.0", from: 8100, to: 8199 },
+      boxServerUrl: "http://agentbox:8420",
+    },
+    log: () => {},
+  });
+  await agent.start();
+  await agent.connected;
 }
 
 /** The demo's RustDesk API server: one account with a personal address book, in memory. */

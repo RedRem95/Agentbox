@@ -26,12 +26,13 @@ export class Spaces {
     private db: Db,
     private helpers: Helpers,
     private names: Names,
-    private docker: () => DockerApi | null,
+    /** The Docker a container is on (a shared helper: the one on the project's runner). */
+    private docker: (container: string, project: string) => DockerApi | null,
     private kvmGid: number | null,
     /** Whether a container runs right now (the runner's last look). */
-    private running: (container: string) => boolean,
+    private running: (container: string, project: string) => boolean,
     /** Whether it exists at all: a space on a helper that is gone has nothing left to tear down. */
-    private exists: (container: string) => boolean = () => true,
+    private exists: (container: string, project: string) => boolean = () => true,
   ) {}
 
   private container(project: string, h: HelperRun): string {
@@ -52,8 +53,8 @@ export class Spaces {
       .get();
   }
 
-  private async exec(container: string, script: string): Promise<string | null> {
-    const docker = this.docker();
+  private async exec(container: string, project: string, script: string): Promise<string | null> {
+    const docker = this.docker(container, project);
     if (!docker) return "No runner";
     try {
       const r = await docker.run(container, { cmd: ["sh", "-c", script], timeoutMs: 120_000 });
@@ -86,7 +87,7 @@ export class Spaces {
   ): Promise<string | null> {
     const container = this.container(project, h);
     const v = this.values(project, h, task || undefined);
-    const err = await this.exec(container, fillTemplate(space.attach, v));
+    const err = await this.exec(container, project, fillTemplate(space.attach, v));
     const existing = this.row(container, project, task);
     if (err) {
       if (existing) {
@@ -129,7 +130,7 @@ export class Spaces {
       const container = this.container(project, h);
       const r = this.row(container, project, "");
       if (r?.state === "attached" && !r.error) continue;
-      if (!this.running(container)) continue;
+      if (!this.running(container, project)) continue;
       await this.attach(project, h, space, "", SYSTEM);
     }
   }
@@ -182,12 +183,12 @@ export class Spaces {
         .from(helperSpaces)
         .where(eq(helperSpaces.state, "detach"))
         .all()) {
-        if (!this.exists(r.container)) {
+        if (!this.exists(r.container, r.projectId)) {
           this.db.delete(helperSpaces).where(eq(helperSpaces.id, r.id)).run();
           continue;
         }
-        if (!this.running(r.container)) continue;
-        const err = await this.exec(r.container, r.detach);
+        if (!this.running(r.container, r.projectId)) continue;
+        const err = await this.exec(r.container, r.projectId, r.detach);
         if (err) {
           this.db
             .update(helperSpaces)
@@ -204,6 +205,22 @@ export class Spaces {
       }
     });
     return this.busy;
+  }
+
+  /**
+   * The project moved to another runner: its spaces on shared helpers were on the old runner's
+   * helper and are set up again on the new one.
+   */
+  forgetShared(project: string): void {
+    for (const r of this.db
+      .select()
+      .from(helperSpaces)
+      .where(eq(helperSpaces.projectId, project))
+      .all()) {
+      if (r.task === "" && r.container.includes("-shared-")) {
+        this.db.delete(helperSpaces).where(eq(helperSpaces.id, r.id)).run();
+      }
+    }
   }
 
   /** For the UI: spaces of a project and their state. */

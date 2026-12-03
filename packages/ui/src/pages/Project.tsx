@@ -41,6 +41,7 @@ import { FollowCard, SuggestionsCard } from "./Follow.tsx";
 import { ProjectGitCard } from "./Git.tsx";
 import { PortsCard, ProjectPortsCard } from "./Ports.tsx";
 import { toolchainsOf } from "./Projects.tsx";
+import { ProjectRunnerCard } from "./Runners.tsx";
 import { ProjectSessionsCard } from "./Sessions.tsx";
 import { TasksTab } from "./Tasks.tsx";
 
@@ -691,6 +692,7 @@ function General({ p }: { p: Project }) {
         </div>
       </form>
 
+      <ProjectRunnerCard project={p.id} />
       <FollowCard p={p} />
       <DesktopCard p={p} />
       <ProjectGitCard project={p.id} />

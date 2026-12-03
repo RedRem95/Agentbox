@@ -55,6 +55,15 @@ updates and recreation.
                                  └───────────────────────────────────────────┘
 ```
 
+### More machines
+
+Boxes can run on other machines too: Settings › Runners › Add a runner gives a compose file with a
+one-time token. The runner connects out to the server (no open port on that machine), and projects
+move between machines with their data, through snapshots the server keeps. See
+[Runners and snapshots](docs/CONCEPTS.md#runners-and-snapshots).
+
+![Settings › Runners: the built-in runner and a laptop](docs/screenshots/settings-runners-dark-desktop.png)
+
 ## The CLI
 
 One file for Linux and macOS (x64 and arm64), from the

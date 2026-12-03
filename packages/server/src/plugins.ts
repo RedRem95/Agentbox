@@ -66,8 +66,8 @@ export class Plugins {
   /** Why this host can't run the plugin, or null. */
   unavailable(p: HelperPlugin): string | null {
     const host = this.host();
-    if (p.requires.includes("kvm") && !host.kvm) return "Needs KVM, which this host doesn't have";
-    if (p.requires.includes("gpu") && !host.gpu) return "Needs a GPU, which this host doesn't have";
+    if (p.requires.includes("kvm") && !host.kvm) return "Needs KVM, which no runner has";
+    if (p.requires.includes("gpu") && !host.gpu) return "Needs a GPU, which no runner has";
     return null;
   }
 

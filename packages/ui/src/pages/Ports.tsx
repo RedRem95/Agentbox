@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Sheet, Spinner, Switch, useToast } from "../components.tsx";
+import { boxHost } from "./Box.tsx";
 
 const ORIGIN: Record<ListeningPort["origin"], string> = {
   agent: "agent",
@@ -10,9 +11,9 @@ const ORIGIN: Record<ListeningPort["origin"], string> = {
   other: "box",
 };
 
-/** Where a published port is reached from outside: the host the web UI is opened on. */
-const outside = (port: number) =>
-  `${location.protocol === "https:" ? "http:" : location.protocol}//${location.hostname}:${port}/`;
+/** Where a published port is reached from outside: the box's machine (or this page's host). */
+const outsideOf = (host: string) => (port: number) =>
+  `${location.protocol === "https:" ? "http:" : location.protocol}//${host}:${port}/`;
 
 function Thumb({ project, port, onOpen }: { project: string; port: number; onOpen: () => void }) {
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
@@ -56,6 +57,7 @@ function describe(p: ListeningPort): string {
 
 /** The project overview's card: published ports and what listens in the box, with previews. */
 export function PortsCard({ p, box }: { p: Project; box: BoxStatus | undefined }) {
+  const outside = outsideOf(boxHost(box));
   const running = box?.state === "running";
   const ports = useQuery({
     queryKey: ["ports", p.id],
@@ -159,6 +161,7 @@ export function PortsCard({ p, box }: { p: Project; box: BoxStatus | undefined }
       )}
       {preview !== null && (
         <PreviewSheet
+          host={boxHost(box)}
           project={p.id}
           port={preview}
           published={published.has(preview)}
@@ -170,16 +173,19 @@ export function PortsCard({ p, box }: { p: Project; box: BoxStatus | undefined }
 }
 
 function PreviewSheet({
+  host,
   project,
   port,
   published,
   onClose,
 }: {
+  host: string;
   project: string;
   port: number;
   published: boolean;
   onClose: () => void;
 }) {
+  const outside = outsideOf(host);
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [nonce, setNonce] = useState(0);
   const [shot, setShot] = useState<{ url: string; via: string | null; at: string | null } | null>(
