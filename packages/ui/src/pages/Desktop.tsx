@@ -3,7 +3,7 @@ import RFB from "@novnc/novnc";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
-import { ErrorAlert, Field, Switch, useToast } from "../components.tsx";
+import { ErrorAlert, Field, Icon, Switch, useToast } from "../components.tsx";
 import { boxHost, Copyable, useBox } from "./Box.tsx";
 import { ProjectAddressBookSwitch } from "./RustDeskAb.tsx";
 
@@ -47,7 +47,7 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
             <span className="actions" style={{ alignItems: "center" }}>
               <button
                 type="button"
-                className="btn"
+                className="link"
                 aria-expanded={clipOpen}
                 onClick={() => setClipOpen((o) => !o)}
               >
@@ -117,47 +117,48 @@ function ClipboardPanel({ projectId }: { projectId: string }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening
   useEffect(() => load.mutate(), []);
   return (
-    <div className="clip-panel">
+    <div className="clip-bar">
+      <span className="kicker">Clipboard</span>
       <textarea
         ref={field}
         className="input mono"
-        rows={3}
+        rows={1}
         value={text}
         aria-label="Clipboard of the box"
-        placeholder="Text copied in the box shows up here. Type or paste text here to send it to the box."
+        placeholder="Copied in the box, or text to send to it"
         onChange={(e) => setText(e.target.value)}
       />
+      <button
+        type="button"
+        className="link small"
+        disabled={load.isPending}
+        onClick={() => load.mutate()}
+      >
+        Get from box
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Copy"
+        title="Copy"
+        disabled={!text}
+        onClick={() =>
+          toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
+        }
+      >
+        <Icon name="copy" size={15} />
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Send to box"
+        title="Send to box"
+        disabled={!text || send.isPending}
+        onClick={() => send.mutate()}
+      >
+        <Icon name="send" size={15} />
+      </button>
       <ErrorAlert error={load.error ?? send.error} />
-      <div className="clip-foot">
-        <button
-          type="button"
-          className="link"
-          disabled={load.isPending}
-          onClick={() => load.mutate()}
-        >
-          Get from the box
-        </button>
-        <span className="actions">
-          <button
-            type="button"
-            className="btn"
-            disabled={!text}
-            onClick={() =>
-              toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
-            }
-          >
-            Copy
-          </button>
-          <button
-            type="button"
-            className="btn btn-p"
-            disabled={!text || send.isPending}
-            onClick={() => send.mutate()}
-          >
-            Send to box
-          </button>
-        </span>
-      </div>
     </div>
   );
 }

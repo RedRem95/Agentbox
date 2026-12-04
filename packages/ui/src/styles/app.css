@@ -1494,21 +1494,27 @@ select.input {
   padding: 10px 0;
   border-top: 1px solid var(--border-soft);
 }
-.clip-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.clip-panel textarea {
-  width: 100%;
-  resize: vertical;
-}
-.clip-foot {
+.clip-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+}
+.clip-bar textarea {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 6px 8px;
+  font-size: 12px;
+  resize: vertical;
+}
+.clip-bar .icon-btn {
+  width: 32px;
+  height: 32px;
+}
+.clip-bar .alert {
+  flex-basis: 100%;
 }
 .vnc {
   width: 100%;
