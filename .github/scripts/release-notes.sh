@@ -54,7 +54,7 @@ docker compose logs agentbox   # the setup code for the first sign-in
 \`\`\`
 
 Then open \`http://<host>:8420\`. The CLI is one file (\`linux-x64\`, \`linux-arm64\`, \`darwin-x64\`,
-\`darwin-arm64\`; checksums in \`SHA256SUMS\`):
+\`darwin-arm64\`, \`windows-x64.exe\`, \`windows-arm64.exe\`; checksums in \`SHA256SUMS\`):
 
 \`\`\`bash
 curl -fsSLo agentbox https://github.com/$repo/releases/download/$tag/agentbox-linux-x64

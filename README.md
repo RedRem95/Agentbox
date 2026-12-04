@@ -74,7 +74,7 @@ need HTTPS. See [The app and notifications](docs/CONCEPTS.md#the-app-and-notific
 
 ## The CLI
 
-One file for Linux and macOS (x64 and arm64), from the
+One file for Linux, macOS and Windows (x64 and arm64), from the
 [releases](https://github.com/RedRem95/Agentbox/releases):
 
 ```bash
@@ -84,6 +84,8 @@ chmod +x agentbox
 ./agentbox project ls
 ./agentbox --help
 ```
+
+On Windows: `agentbox-windows-x64.exe` (or `-arm64`), e.g. saved as `agentbox.exe`.
 
 It is a client of the server's API like everything else; scripts use `AGENTBOX_SERVER` and
 `AGENTBOX_TOKEN` (an API token from Settings › Tokens).

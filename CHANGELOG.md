@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-04 – “Zealous Zebra”
+
+The second release candidate: 1.0.0-rc.1 with a fixed release workflow, which didn't publish the
+server image and the CLI. Everything new since 0.x is under 1.0.0-rc.1 below.
+
+### Added
+
+- The CLI for Windows (`agentbox-windows-x64.exe`, `agentbox-windows-arm64.exe`).
+
+### Fixed
+
+- Releases publish the server image again: its build mixed up the digests of the two images.
+
 ## [1.0.0-rc.1] - 2026-12-04 – “Zealous Zebra”
 
 The first release of the real implementation: a server with a web UI for desktop and phone, boxes
@@ -377,7 +390,8 @@ attach to over SSH, and optionally Android emulators and a desktop for GUI testi
 - The image is published for `linux/amd64` only.
 - The CLI talks German for now.
 
-[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.1...v1.0.0-rc.1
 [0.3.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/RedRem95/Agentbox/compare/v0.2.1...v0.3.0
