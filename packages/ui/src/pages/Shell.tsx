@@ -4,7 +4,7 @@ import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { api } from "../api.ts";
 import { useAppBadge, useStandalone } from "../app.ts";
-import { Icon, type IconName, Logo, Wordmark } from "../components.tsx";
+import { Icon, type IconName, Logo, ProjectDot, Wordmark } from "../components.tsx";
 import { ACCENTS, applyAppearance, currentAccent, currentTheme } from "../theme.ts";
 import { useLiveUpdates } from "./Sessions.tsx";
 import { UpdateNotice, useUpdates, WhatsNewSheet } from "./Updates.tsx";
@@ -116,7 +116,7 @@ export function Shell({ children }: { children: ReactNode }) {
               className="side-project"
               aria-current={path === `/projects/${p.id}` ? "page" : undefined}
             >
-              <span className={`dot ${p.status === "running" ? "dot-ok" : ""}`} />
+              <ProjectDot status={p.status} waiting={open.data?.some((q) => q.project === p.id)} />
               <span className="ellipsis">{p.name}</span>
             </Link>
           ))}

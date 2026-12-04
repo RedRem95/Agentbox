@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   the last one you used, including any you skipped.
 - **Setup progress:** a box's first start shows each step (toolchains, clones, agents, …) and
   which one it is on, and failed steps say so.
+- **Project dots:** the sidebar shows at a glance which boxes run, start, fail or wait for you.
 
 ### Added – updates and what's new
 
@@ -34,6 +35,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   the list of steps, and failed steps with their reason or a link to the box log. Agents, the
   browser and agent plugins installed after the box is up count as steps too. Older box images
   keep the single line they had.
+- Each project's dot in the sidebar shows its box: grey stopped, pulsing while starting or
+  stopping, green running, red on an error, and the hot colour when an agent waits for an answer.
+  Open pages hear about box state changes right away instead of on their next refresh.
 
 ### Fixed
 

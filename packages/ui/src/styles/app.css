@@ -1172,6 +1172,11 @@ select.input {
     opacity: 0.3;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .dot-pulse {
+    animation: none;
+  }
+}
 .ink {
   color: var(--ink);
 }

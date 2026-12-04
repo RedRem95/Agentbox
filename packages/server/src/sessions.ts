@@ -22,7 +22,7 @@ export type HubMessage =
   | { type: "event"; event: SessionEvent }
   | { type: "session"; session: Session }
   | { type: "question"; question: Question }
-  | { type: "changed"; what: "sessions" | "questions" };
+  | { type: "changed"; what: "sessions" | "questions" | "projects" | "box" };
 
 /** In-process pub/sub: `session:<id>` for one session, `all` for list changes. */
 export class Hub {

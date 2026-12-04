@@ -171,6 +171,24 @@ describe("boxes", () => {
     expect((await box()).setup).toEqual([]);
   });
 
+  test("open pages hear when a box's state changes", async () => {
+    const { s, project, app, sync } = await setup();
+    await project("Demo");
+    const heard: string[] = [];
+    const off = app.services.hub.on("all", (m) => {
+      if (m.type === "changed") heard.push(m.what);
+    });
+    await sync();
+    heard.length = 0;
+    await sync();
+    expect(heard).toEqual([]);
+    await s.call("POST", "/api/v1/projects/demo/box/start");
+    await sync();
+    expect(heard).toContain("projects");
+    expect(heard).toContain("box");
+    off();
+  });
+
   test("a failing image shows as an error with the reason", async () => {
     const { s, docker, project } = await setup();
     docker.missingImages.add("agentbox-box:test");

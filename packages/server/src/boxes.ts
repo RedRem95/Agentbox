@@ -215,6 +215,9 @@ export class Boxes {
    * last snapshot was started (it places the project itself when done).
    */
   restoreOnPlace: (project: string, runner: string) => boolean = () => false;
+  /** A box's state changed (stopped, starting, running, stopping, error). */
+  onStateChange: () => void = () => {};
+  private lastStates = new Map<string, BoxState>();
   /** agentboxd's setup steps for a project's box (agents, browser, plugins). */
   setupOf: (project: string) => SetupStep[] = () => [];
 
@@ -477,6 +480,7 @@ export class Boxes {
     return Promise.all([...this.slots.values()].map((s) => this.syncSlot(s))).then(() => {
       this.watchFailures();
       this.afterSync();
+      this.checkStates();
     });
   }
 
@@ -580,6 +584,19 @@ export class Boxes {
     }
   }
 
+  /** Tells onStateChange when any box's state differs from the last look. */
+  private checkStates(): void {
+    const now = new Map<string, BoxState>();
+    for (const r of this.db.select({ id: projectsTable.id }).from(projectsTable).all()) {
+      now.set(r.id, this.boxState(r.id).state);
+    }
+    const changed =
+      now.size !== this.lastStates.size ||
+      [...now].some(([id, state]) => this.lastStates.get(id) !== state);
+    this.lastStates = now;
+    if (changed) this.onStateChange();
+  }
+
   /**
    * Boxes still setting up print their progress in their health check: look at them more often
    * than the reconcile loop does, so the web UI can follow step by step.
@@ -603,6 +620,7 @@ export class Boxes {
         }
       }),
     );
+    this.checkStates();
   }
 
   private async refreshStats(): Promise<void> {
