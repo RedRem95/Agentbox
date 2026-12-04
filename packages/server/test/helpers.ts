@@ -5,12 +5,19 @@ import { type DockerApi, FakeDocker } from "@agentbox/runner";
 import { createApp } from "../src/app.ts";
 import { Auth } from "../src/auth.ts";
 import { openDb } from "../src/db/index.ts";
+import type { UpdateSource } from "../src/updates.ts";
 
 export const PASSWORD = "correct-horse-battery";
 
 /** A server on an in-memory database with an admin "admin" and git rewrites to local repos. */
 export async function makeApp(
-  opts: { admin?: boolean; reposDir?: string; docker?: DockerApi | null; kvm?: boolean } = {},
+  opts: {
+    admin?: boolean;
+    reposDir?: string;
+    docker?: DockerApi | null;
+    kvm?: boolean;
+    updates?: { source?: UpdateSource; lockedOff?: boolean };
+  } = {},
 ) {
   const db = openDb(":memory:");
   const auth = new Auth(db);
@@ -29,6 +36,8 @@ export async function makeApp(
     auth,
     git,
     host: { kvm: opts.kvm ?? false, gpu: false },
+    // Tests never ask GitHub.
+    updates: opts.updates ?? { source: { name: "none", latest: async () => null } },
     runner: {
       docker,
       image: "agentbox-box:test",

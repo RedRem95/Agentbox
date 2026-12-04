@@ -47,5 +47,7 @@ Housekeeping:
 - Shell scripts (`docker/`, `scripts/`, `.github/scripts/`): `shellcheck -S warning`.
 - Adding or updating a runtime dependency: run `bun scripts/licenses.ts` (Settings › About lists
   it; CI fails when the list is stale or a license is not on its allowed list).
-- User-facing changes get an entry under "Unreleased" in CHANGELOG.md.
+- User-facing changes get an entry under "Unreleased" in CHANGELOG.md. What users should notice
+  also gets a line under its `### Highlights` (`- **Title:** text`): the web UI shows those once
+  after an update ("What's new"), so keep them short and few.
 - The version lives only in the root `package.json`.

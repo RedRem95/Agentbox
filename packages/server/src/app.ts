@@ -75,8 +75,10 @@ import { resticRest, Snapshots } from "./snapshots.ts";
 import { Spaces } from "./spaces.ts";
 import { Tasks } from "./tasks.ts";
 import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
+import { DEFAULT_UPDATE_REPO, githubReleases, type UpdateSource, Updates } from "./updates.ts";
 import { Settings, Vault } from "./vault.ts";
 import { Webhooks } from "./webhooks.ts";
+import { WhatsNew } from "./whats-new.ts";
 
 export interface AppOptions {
   db: Db;
@@ -94,6 +96,10 @@ export interface AppOptions {
   host?: { kvm: boolean; gpu: boolean };
   /** Where snapshot repositories live; default: a temporary folder (tests). */
   snapshotDir?: string;
+  /** Where new versions are looked up (default: GitHub releases); off with lockedOff. */
+  updates?: { source?: UpdateSource; lockedOff?: boolean };
+  /** Where "What's new" starts for users from before (the demo); default: the last release without it. */
+  whatsNewSince?: string;
 }
 
 const PUBLIC_PATHS = new Set([
@@ -933,7 +939,13 @@ export function createApp(opts: AppOptions) {
   const tickTimer = setInterval(() => void taskService.tick(), 10_000);
   tickTimer.unref?.();
   taskRoutes(app, taskService);
-  aboutRoutes(app);
+  const updates = new Updates(db, settings, {
+    current: VERSION,
+    source: opts.updates?.source ?? githubReleases(DEFAULT_UPDATE_REPO, VERSION),
+    lockedOff: opts.updates?.lockedOff,
+  });
+  const whatsNew = new WhatsNew(db, settings, VERSION, undefined, opts.whatsNewSince);
+  aboutRoutes(app, { updates, whatsNew });
 
   agentRoutes(app, {
     db,
@@ -1227,6 +1239,8 @@ export function createApp(opts: AppOptions) {
   if (opts.uiDir) mountUi(app, opts.uiDir);
   return Object.assign(app, {
     services: {
+      updates,
+      whatsNew,
       projects,
       helpers,
       plugins,

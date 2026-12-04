@@ -25,6 +25,7 @@ const USER_ONLY = [
   /^\/api\/v1\/github\/(app|token)(\/|$)/,
   /^\/api\/v1\/settings\/rustdesk\/address-book$/,
   /^\/api\/v1\/push(\/|$)/,
+  /^\/api\/v1\/whats-new(\/|$)/,
   // a runner gets Docker access to its machine for this server
   /^\/api\/v1\/runners(\/|$)/,
   /^\/api\/v1\/projects\/[^/]+\/tokens(\/|$)/,

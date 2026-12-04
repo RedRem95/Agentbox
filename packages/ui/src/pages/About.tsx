@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Logo, Spinner, Wordmark } from "../components.tsx";
+import { ReleaseNotesCard, UpdatesCard } from "./Updates.tsx";
 
 /** Settings › About: version and code name, agentbox's license, what it ships and fetches. */
 export function AboutSettings() {
@@ -56,6 +57,8 @@ export function AboutSettings() {
             </span>
           </div>
         </section>
+        <UpdatesCard />
+        <ReleaseNotesCard />
         <section className="card">
           <h2 className="h2">License</h2>
           <details className="about-text">
