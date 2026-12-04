@@ -43,6 +43,7 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
       <section className="card term-card">
         <div className="head">
           <h2 className="h2">Desktop</h2>
+          {live && clipOpen && <ClipboardPanel projectId={p.id} />}
           {live && (
             <span className="actions" style={{ alignItems: "center" }}>
               <button
@@ -60,7 +61,6 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
         </div>
         {live ? (
           <>
-            {clipOpen && <ClipboardPanel projectId={p.id} />}
             <div ref={host} className="vnc" />
             {state === "closed" && (
               <span className="small muted">
@@ -99,7 +99,8 @@ function copyText(text: string, field: HTMLTextAreaElement | null): boolean {
 
 /**
  * The box's clipboard by hand, through agentbox (not VNC): what was copied in the box shows up here
- * to copy, and text typed or pasted here goes to the box, to paste there with Ctrl+V.
+ * to copy, and text typed or pasted here goes to the box, to paste there with Ctrl+V. Sits in the
+ * card's head row (its own row on phones), so opening it doesn't push the desktop down.
  */
 function ClipboardPanel({ projectId }: { projectId: string }) {
   const toast = useToast();
@@ -108,60 +109,58 @@ function ClipboardPanel({ projectId }: { projectId: string }) {
   const load = useMutation({
     mutationFn: () => api.desktopClipboard(projectId),
     onSuccess: (r) => setText(r.text),
+    onError: (e) => toast(e.message, true),
   });
   const send = useMutation({
     mutationFn: () => api.setDesktopClipboard(projectId, text),
     onSuccess: () => toast("On the box's clipboard: paste it there with Ctrl+V"),
+    onError: (e) => toast(e.message, true),
   });
   // what the box has when the panel opens
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening
   useEffect(() => load.mutate(), []);
   return (
-    <>
-      <div className="clip-bar">
-        <span className="kicker">Clipboard</span>
-        <textarea
-          ref={field}
-          className="input mono"
-          rows={1}
-          value={text}
-          aria-label="Clipboard of the box"
-          placeholder="Copied in the box, or text to send to it"
-          onChange={(e) => setText(e.target.value)}
-        />
-        <button
-          type="button"
-          className="link small"
-          disabled={load.isPending}
-          onClick={() => load.mutate()}
-        >
-          Get from box
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Copy"
-          title="Copy"
-          disabled={!text}
-          onClick={() =>
-            toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
-          }
-        >
-          <Icon name="copy" size={15} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Send to box"
-          title="Send to box"
-          disabled={!text || send.isPending}
-          onClick={() => send.mutate()}
-        >
-          <Icon name="send" size={15} />
-        </button>
-      </div>
-      <ErrorAlert error={load.error ?? send.error} />
-    </>
+    <div className="clip-bar">
+      <textarea
+        ref={field}
+        className="input mono"
+        rows={1}
+        value={text}
+        aria-label="Clipboard of the box"
+        placeholder="Copied in the box, or text to send to it"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button
+        type="button"
+        className="link small"
+        disabled={load.isPending}
+        onClick={() => load.mutate()}
+      >
+        Get from box
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Copy"
+        title="Copy"
+        disabled={!text}
+        onClick={() =>
+          toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
+        }
+      >
+        <Icon name="copy" size={15} />
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Send to box"
+        title="Send to box"
+        disabled={!text || send.isPending}
+        onClick={() => send.mutate()}
+      >
+        <Icon name="send" size={15} />
+      </button>
+    </div>
   );
 }
 
