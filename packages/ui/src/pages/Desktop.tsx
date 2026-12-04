@@ -17,6 +17,7 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"connecting" | "connected" | "closed">("connecting");
   const [viewOnly, setViewOnly] = useState(false);
+  const [clipOpen, setClipOpen] = useState(false);
   const rfb = useRef<RFB | null>(null);
   const live = running && info.data?.running;
   useEffect(() => {
@@ -44,6 +45,14 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
           <h2 className="h2">Desktop</h2>
           {live && (
             <span className="actions" style={{ alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn"
+                aria-expanded={clipOpen}
+                onClick={() => setClipOpen((o) => !o)}
+              >
+                Clipboard
+              </button>
               <span className="small muted">View only</span>
               <Switch label="View only" checked={viewOnly} onChange={setViewOnly} />
             </span>
@@ -51,6 +60,7 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
         </div>
         {live ? (
           <>
+            {clipOpen && <ClipboardPanel projectId={p.id} />}
             <div ref={host} className="vnc" />
             {state === "closed" && (
               <span className="small muted">
@@ -72,6 +82,82 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
         </span>
       </section>
       {p.desktop.rustdesk && info.data?.rustdesk && <RustDeskCard p={p} rd={info.data.rustdesk} />}
+    </div>
+  );
+}
+
+/** Copies text, also where the async clipboard API is missing (plain HTTP). */
+function copyText(text: string, field: HTMLTextAreaElement | null): boolean {
+  if (window.isSecureContext && navigator.clipboard) {
+    void navigator.clipboard.writeText(text);
+    return true;
+  }
+  if (!field) return false;
+  field.select();
+  return document.execCommand("copy");
+}
+
+/**
+ * The box's clipboard by hand, through agentbox (not VNC): what was copied in the box shows up here
+ * to copy, and text typed or pasted here goes to the box, to paste there with Ctrl+V.
+ */
+function ClipboardPanel({ projectId }: { projectId: string }) {
+  const toast = useToast();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState("");
+  const load = useMutation({
+    mutationFn: () => api.desktopClipboard(projectId),
+    onSuccess: (r) => setText(r.text),
+  });
+  const send = useMutation({
+    mutationFn: () => api.setDesktopClipboard(projectId, text),
+    onSuccess: () => toast("On the box's clipboard: paste it there with Ctrl+V"),
+  });
+  // what the box has when the panel opens
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening
+  useEffect(() => load.mutate(), []);
+  return (
+    <div className="clip-panel">
+      <textarea
+        ref={field}
+        className="input mono"
+        rows={3}
+        value={text}
+        aria-label="Clipboard of the box"
+        placeholder="Text copied in the box shows up here. Type or paste text here to send it to the box."
+        onChange={(e) => setText(e.target.value)}
+      />
+      <ErrorAlert error={load.error ?? send.error} />
+      <div className="clip-foot">
+        <button
+          type="button"
+          className="link"
+          disabled={load.isPending}
+          onClick={() => load.mutate()}
+        >
+          Get from the box
+        </button>
+        <span className="actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={!text}
+            onClick={() =>
+              toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
+            }
+          >
+            Copy
+          </button>
+          <button
+            type="button"
+            className="btn btn-p"
+            disabled={!text || send.isPending}
+            onClick={() => send.mutate()}
+          >
+            Send to box
+          </button>
+        </span>
+      </div>
     </div>
   );
 }

@@ -288,6 +288,12 @@ agents' browser show up there. The web UI shows it in the project's Desktop tab;
 turned on as well for a native client. The web view publishes nothing: it goes through the box's
 link to the server.
 
+**Clipboard:** the web view doesn't share your computer's clipboard with the box. Its Clipboard
+panel shows what was last copied in the box, to copy it on your side, and sends text you type or
+paste there to the box, to paste with Ctrl+V. It goes through agentbox (`/desktop/clipboard`, xclip
+in the box), not VNC, so any text works, emoji included; sending is recorded in the audit log, the
+text is not. RustDesk shares the clipboard on its own.
+
 RustDesk is set up once for all boxes in Settings › General:
 
 - **Servers:** RustDesk's public servers, your own (ID and relay server, key, API server), or

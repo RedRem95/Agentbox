@@ -39,6 +39,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   stopping, green running, red on an error, and the hot colour when an agent waits for an answer.
   Open pages hear about box state changes right away instead of on their next refresh.
 
+### Added – desktop
+
+- The desktop in the browser has a Clipboard panel: it shows what was copied in the box and sends
+  text to the box's clipboard (`GET`/`PUT /api/v1/projects/{id}/desktop/clipboard`). Boxes with a
+  desktop get `xclip` on their next start.
+
 ### Fixed
 
 - The built-in runner is named after the Docker host instead of the server container's ID, and

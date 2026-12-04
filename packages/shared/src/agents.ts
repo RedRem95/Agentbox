@@ -601,6 +601,8 @@ export type ServerToBox =
 /** Things the server asks a box and waits for (answered with `res`). */
 export type BoxRequest =
   | { op: "ports" }
+  /** The desktop's clipboard: reads it, or sets it to `text` first. Answers `{ text }`. */
+  | { op: "clipboard"; text?: string }
   | {
       op: "screenshot";
       port: number;
