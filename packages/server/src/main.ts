@@ -8,8 +8,8 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Daemon, fakeAgentCommand } from "@agentbox/boxd";
-import { type DockerApi, DockerClient, FakeDocker, RunnerAgent } from "@agentbox/runner";
-import { DEFAULT_PORT } from "@agentbox/shared";
+import { type DockerApi, DockerClient, FakeDocker, LABEL, RunnerAgent } from "@agentbox/runner";
+import { DEFAULT_PORT, toolchainLabel } from "@agentbox/shared";
 import { codename } from "@agentbox/shared/codename";
 import { VERSION } from "@agentbox/shared/version";
 import { Hono } from "hono";
@@ -152,7 +152,7 @@ async function runnerOptions(port: number): Promise<Partial<BoxOptions>> {
   const mode = env.AGENTBOX_RUNNER ?? "local";
   let docker: DockerApi | null = null;
   if (mode === "demo") {
-    docker = new FakeDocker();
+    docker = demoDocker();
   } else if (mode !== "off") {
     const socket = env.AGENTBOX_DOCKER_SOCKET ?? "/var/run/docker.sock";
     if (existsSync(socket)) docker = new DockerClient(socket);
@@ -390,7 +390,7 @@ else {
  */
 async function demoRunner(app: ReturnType<typeof createApp>, port: number) {
   const url = `http://127.0.0.1:${port}`;
-  const docker = new FakeDocker();
+  const docker = demoDocker();
   docker.facts = async () => ({
     name: "laptop",
     version: "28.5.2",
@@ -427,6 +427,39 @@ async function demoRunner(app: ReturnType<typeof createApp>, port: number) {
   });
   await agent.start();
   await agent.connected;
+}
+
+/**
+ * Made-up containers for the demo. The box of the project in AGENTBOX_DEMO_SETUP never finishes
+ * setting up: its steps (from its spec) stay at the third one, for the screenshots.
+ */
+function demoDocker(): FakeDocker {
+  const docker = new FakeDocker();
+  const project = process.env.AGENTBOX_DEMO_SETUP;
+  docker.health = (spec) => {
+    if (!project || spec.labels[LABEL.kind] !== "box" || spec.labels[LABEL.project] !== project) {
+      return null;
+    }
+    const box = JSON.parse(spec.env.AGENTBOX_SPEC ?? "{}") as {
+      toolchains?: string[];
+      repos?: { name: string; setup?: string }[];
+      desktop?: { enabled?: boolean };
+    };
+    const labels = [
+      ...(box.toolchains ?? []).map((t) => `Install ${toolchainLabel(t)}`),
+      ...(box.repos ?? []).flatMap((r) => [
+        `Clone ${r.name}`,
+        ...(r.setup ? [`Set up ${r.name}`] : []),
+      ]),
+      ...(box.desktop?.enabled ? ["Install the desktop"] : []),
+    ];
+    const steps = labels.map((label, i) => ({
+      label,
+      state: i < 2 ? "done" : i === 2 ? "running" : "pending",
+    }));
+    return { status: "starting", output: `${JSON.stringify({ steps })}\n` };
+  };
+  return docker;
 }
 
 /** The demo's RustDesk API server: one account with a personal address book, in memory. */

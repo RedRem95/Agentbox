@@ -35,6 +35,13 @@ Cloning a project copies its configuration, not its data.
 A project can have no repositories: the box starts with an empty `/src`, e.g. for trying something
 out or for an agent that starts a new repository.
 
+**Setting up:** the first start of a box installs what it needs: system packages, toolchains,
+clones and setup commands, the desktop, then the agents, the browser for agents and agent plugins.
+The project shows each step while it runs ("Setting up the box: Install Node 22 (3 of 9)"), the
+whole list behind "Steps", and failed steps in red with a link to the box log, until the box starts
+again. Later starts only list what is missing. Every tab and device sees the same progress; closing
+the page doesn't stop anything.
+
 Each repository has a **base branch**: agents branch off it and open pull requests against it. The
 UI shows which branch the user's own checkout is on. A repository can be left out of task folders.
 

@@ -315,6 +315,7 @@ export function createApp(opts: AppOptions) {
     });
     webhooks.emit("question.asked", q.project, { question: q });
   };
+  boxes.setupOf = (p) => links.setup(p);
   boxes.onFailed = (p, detail) => {
     const name = projectName(p);
     void push.send({

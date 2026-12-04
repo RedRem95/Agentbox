@@ -31,6 +31,8 @@ import {
   LOCAL_RUNNER,
   type Monitor,
   type Project,
+  parseSetupSteps,
+  type SetupStep,
 } from "@agentbox/shared";
 import { eq } from "drizzle-orm";
 import { record } from "./audit.ts";
@@ -75,6 +77,8 @@ export interface BoxOptions extends RunnerOptions {
   /** Image with headless Chromium for screenshots when a box has no browser. */
   previewImage: string;
   intervalMs?: number;
+  /** How often boxes that are setting up are looked at (default 3 s). */
+  setupIntervalMs?: number;
   /** Demo runner: host use comes from the containers, not from this machine. */
   demo?: boolean;
 }
@@ -192,6 +196,7 @@ export class Boxes {
   private busy = new Map<string, string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
+  private setupTimer: ReturnType<typeof setInterval> | null = null;
   private cpu = new CpuSampler();
   /** Called after every sync with the projects whose box just became ready. */
   onStarted: (project: string) => void = () => {};
@@ -210,6 +215,8 @@ export class Boxes {
    * last snapshot was started (it places the project itself when done).
    */
   restoreOnPlace: (project: string, runner: string) => boolean = () => false;
+  /** agentboxd's setup steps for a project's box (agents, browser, plugins). */
+  setupOf: (project: string) => SetupStep[] = () => [];
 
   constructor(
     private db: Db,
@@ -448,6 +455,10 @@ export class Boxes {
     const every = this.opts.intervalMs ?? 15_000;
     this.timer = setInterval(() => void this.sync(), every);
     this.statsTimer = setInterval(() => void this.refreshStats(), Math.max(5_000, every / 2));
+    this.setupTimer = setInterval(
+      () => void this.refreshSetup(),
+      this.opts.setupIntervalMs ?? 3000,
+    );
     this.cpu.sample();
     void this.sync().then(() => this.refreshStats());
   }
@@ -455,8 +466,10 @@ export class Boxes {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     if (this.statsTimer) clearInterval(this.statsTimer);
+    if (this.setupTimer) clearInterval(this.setupTimer);
     this.timer = null;
     this.statsTimer = null;
+    this.setupTimer = null;
   }
 
   /** Runs a reconcile on every runner now (or right after the current one). */
@@ -565,6 +578,31 @@ export class Boxes {
         // Not fatal: the box can't reach the box API until the next try.
       }
     }
+  }
+
+  /**
+   * Boxes still setting up print their progress in their health check: look at them more often
+   * than the reconcile loop does, so the web UI can follow step by step.
+   */
+  async refreshSetup(): Promise<void> {
+    await Promise.all(
+      [...this.slots.values()].map(async (slot) => {
+        const docker = slot.docker;
+        if (!docker) return;
+        const starting = [...slot.actual.values()].filter(
+          (c) =>
+            c.labels[LABEL.kind] === "box" && c.status === "running" && c.health === "starting",
+        );
+        for (const c of starting) {
+          try {
+            const now = await docker.inspect(c.name);
+            if (now && slot.actual.get(c.name)?.id === now.id) slot.actual.set(c.name, now);
+          } catch {
+            // the next reconcile looks again
+          }
+        }
+      }),
+    );
   }
 
   private async refreshStats(): Promise<void> {
@@ -1103,8 +1141,20 @@ export class Boxes {
     if (progress) return { state: "starting", detail: progress };
     if (!c) return { state: "starting", detail: "Preparing the box" };
     if (c.status === "running") {
-      if (c.health === "starting")
-        return { state: "starting", detail: "Installing toolchains and cloning repositories" };
+      if (c.health === "starting") {
+        const steps = parseSetupSteps(c.healthOutput);
+        const i = steps.findIndex((s) => s.state === "running");
+        return {
+          state: "starting",
+          detail:
+            i >= 0
+              ? `${steps[i]?.label} (${i + 1} of ${steps.length})`
+              : // older box images print no steps
+                c.healthOutput?.includes('"steps"')
+                ? "Starting"
+                : "Installing toolchains and cloning repositories",
+        };
+      }
       if (c.health === "unhealthy")
         return { state: "error", detail: "The box didn't finish starting. See its logs." };
       return { state: "running", detail: null };
@@ -1119,6 +1169,19 @@ export class Boxes {
 
   state(projectId: string): BoxState {
     return this.boxState(projectId).state;
+  }
+
+  /** The box's own setup steps and agentboxd's, while there is something to show. */
+  setup(projectId: string): SetupStep[] {
+    const { state } = this.boxState(projectId);
+    if (state !== "starting" && state !== "running") return [];
+    const steps = [...this.boxSteps(projectId), ...this.setupOf(projectId)];
+    return steps.every((s) => s.state === "done") ? [] : steps;
+  }
+
+  private boxSteps(projectId: string): SetupStep[] {
+    const c = this.slotOf(projectId)?.actual.get(this.opts.names.box(projectId));
+    return c?.status === "running" ? parseSetupSteps(c.healthOutput) : [];
   }
 
   status(projectId: string): BoxStatus {
@@ -1193,6 +1256,7 @@ export class Boxes {
       sshPort: row?.sshPort ?? null,
       runner: slot ? { id: slot.id, name: slot.name } : null,
       host: slot && !slot.local ? slot.o.hostName : null,
+      setup: this.setup(projectId),
       containers,
     };
   }

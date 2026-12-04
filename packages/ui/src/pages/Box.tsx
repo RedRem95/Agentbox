@@ -5,6 +5,7 @@ import {
   type Helper,
   type PluginInfo,
   type Project,
+  type SetupStep,
 } from "@agentbox/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -21,7 +22,12 @@ export function useBox(id: string) {
     queryFn: () => api.box(id),
     refetchInterval: (q) => {
       const s = q.state.data?.state;
-      return s === "starting" || s === "stopping" ? 2000 : s === "running" ? 10_000 : 30_000;
+      if (s === "starting" || s === "stopping") return 2000;
+      // agentboxd still installing (the box itself already runs)
+      if (q.state.data?.setup.some((x) => x.state === "running" || x.state === "pending")) {
+        return 2000;
+      }
+      return s === "running" ? 10_000 : 30_000;
     },
   });
 }
@@ -73,6 +79,72 @@ export function BoxActions({ id, box }: { id: string; box: BoxStatus | undefined
   );
 }
 
+const STEP_MARK: Record<SetupStep["state"], string> = {
+  pending: "Waiting",
+  running: "Running",
+  done: "Done",
+  failed: "Failed",
+};
+
+/** Setting the box up, step by step: the current one, and the whole list to open. */
+export function SetupBanner({ box }: { box: BoxStatus }) {
+  const [logs, setLogs] = useState(false);
+  const steps = box.setup;
+  const failed = steps.filter((s) => s.state === "failed");
+  const current = steps.findIndex((s) => s.state === "running" || s.state === "pending");
+  const busy = current >= 0;
+  const boxContainer = box.containers.find((c) => c.kind === "box");
+  return (
+    <div
+      role={busy ? "status" : "alert"}
+      className={`alert setup ${busy ? "alert-info" : "alert-bad"}`}
+    >
+      <details>
+        <summary>
+          {busy && <Spinner />}
+          <span className="setup-now">
+            {busy ? (
+              <>
+                Setting up the box: <b>{steps[current]?.label}</b>{" "}
+                <span className="setup-count">
+                  ({current + 1} of {steps.length})
+                </span>
+              </>
+            ) : (
+              <>
+                Setting up the box failed: <b>{failed.map((s) => s.label).join(", ")}</b>
+              </>
+            )}
+          </span>
+          <span className="setup-toggle">Steps</span>
+        </summary>
+        <ol className="setup-steps">
+          {steps.map((s, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the steps are a fixed list
+            <li key={i} className={`setup-step setup-${s.state}`}>
+              <span className="setup-mark" role="img" aria-label={STEP_MARK[s.state]}>
+                {s.state === "running" ? <Spinner /> : null}
+              </span>
+              <span>
+                {s.label}
+                {s.detail && <span className="setup-detail mono">{s.detail}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+        {boxContainer && (
+          <button type="button" className="link" onClick={() => setLogs(true)}>
+            Box log
+          </button>
+        )}
+      </details>
+      {logs && boxContainer && (
+        <LogSheet container={boxContainer.name} title="Box log" onClose={() => setLogs(false)} />
+      )}
+    </div>
+  );
+}
+
 /** What the box is doing, and saved changes it doesn't use yet. */
 export function BoxBanner({ id, box }: { id: string; box: BoxStatus | undefined }) {
   const act = useBoxAction(id);
@@ -84,7 +156,8 @@ export function BoxBanner({ id, box }: { id: string; box: BoxStatus | undefined 
           {box.detail}
         </div>
       )}
-      {box.state === "starting" && box.detail && (
+      {box.setup.length > 0 && <SetupBanner box={box} />}
+      {box.state === "starting" && box.detail && box.setup.length === 0 && (
         <div className="alert alert-info banner">
           <Spinner /> <span>{box.detail}</span>
         </div>

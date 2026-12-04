@@ -86,6 +86,8 @@ async function main() {
         // A newer release appears later (seedUpdate); "What's new" as after an update from 0.3.1.
         AGENTBOX_DEMO_LATEST_RELEASE: join(previews, "latest-release.json"),
         AGENTBOX_DEMO_SEEN: "0.3.1",
+        // Greenhouse's box never finishes setting up (the last screenshots)
+        AGENTBOX_DEMO_SETUP: "greenhouse",
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -464,6 +466,18 @@ async function main() {
         window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70);
       });
     });
+    // Skipped again, so the last screenshots don't show the notice.
+    await api("POST", "/api/v1/updates/skip", { version: "1.0.0" });
+
+    // A box setting up: its steps, opened. Last, as Greenhouse stays like this.
+    await api("POST", "/api/v1/projects/greenhouse/box/start");
+    const setup = async (page: Page) => {
+      await open("/projects/greenhouse", "Setting up the box")(page);
+      await page.locator(".setup summary").filter({ visible: true }).first().click();
+      await page.getByText("Box log").filter({ visible: true }).first().waitFor();
+    };
+    await shoot("project-setup", {}, setup);
+    await shoot("project-setup", { phone: true }, setup);
   } finally {
     await browser?.close();
     server.kill();

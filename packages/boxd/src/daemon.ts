@@ -1,4 +1,5 @@
 import {
+  AGENTS,
   type AgentId,
   type BoxConfig,
   type BoxRequest,
@@ -7,6 +8,7 @@ import {
   type ListeningPort,
   parseTunnelFrame,
   type ServerToBox,
+  type SetupStep,
   tunnelFrame,
 } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
@@ -24,8 +26,10 @@ import {
   waitForCdp,
 } from "./preview.ts";
 import {
+  agentsToInstall,
+  browserToInstall,
   desktopRunning,
-  installAgents,
+  installAgent,
   installBrowser,
   installedAgents,
   registerMcp,
@@ -35,6 +39,7 @@ import {
   writeFiles,
   writeInstructions,
 } from "./setup.ts";
+import { runSteps, type StepRun } from "./setup-steps.ts";
 
 export interface DaemonOptions {
   serverUrl: string;
@@ -174,6 +179,46 @@ export class Daemon {
       rustdeskId: this.opts.demo?.rustdeskId ?? (desktop ? await rustdeskId() : null),
       desktop,
     });
+    // a reconnect in the middle of the setup: the server starts with an empty list
+    if (this.setup.length) this.send({ t: "setup", steps: this.setup });
+  }
+
+  /** What the setup does now (agents, browser, plugins), as the web UI shows it. */
+  private setup: SetupStep[] = [];
+
+  /** Runs the installs one after another, reporting each as a setup step. */
+  private async runSetup(config: BoxConfig): Promise<void> {
+    const { paths } = this.opts;
+    const steps: StepRun[] = [];
+    if (!this.opts.skipInstalls) {
+      for (const a of agentsToInstall(paths, config)) {
+        steps.push({
+          label: `Install ${AGENTS[a.id].name}`,
+          run: async (log) => {
+            const ok = await installAgent(paths, a, log);
+            if (ok) this.refreshLogins();
+            return ok;
+          },
+        });
+      }
+      if (browserToInstall(paths, config)) {
+        steps.push({
+          label: "Install Chromium for the browser",
+          run: (log) => installBrowser(paths, config, log),
+        });
+      }
+    }
+    if (config.plugins.length) {
+      steps.push({ label: "Install agent plugins", run: (log) => this.syncPlugins(config, log) });
+    }
+    await runSteps(
+      steps,
+      (list) => {
+        this.setup = list;
+        this.send({ t: "setup", steps: list });
+      },
+      this.log,
+    );
   }
 
   private refreshLogins(): void {
@@ -209,26 +254,15 @@ export class Daemon {
     } catch (e) {
       this.log(`applying the configuration failed: ${(e as Error).message}`);
     }
-    if (this.opts.skipInstalls) {
-      this.setupRunning = this.setupRunning.then(() => this.syncPlugins(config));
-      return;
-    }
     // Installs take a while; one at a time, in the background.
-    this.setupRunning = this.setupRunning.then(async () => {
-      try {
-        if (await installAgents(paths, config, this.log)) this.refreshLogins();
-        await installBrowser(paths, config, this.log);
-      } catch (e) {
-        this.log(`installing failed: ${(e as Error).message}`);
-      }
-      await this.syncPlugins(config);
-    });
+    this.setupRunning = this.setupRunning.then(() => this.runSetup(config));
   }
 
   /** Updates plugins without a pinned version once per daemon start. */
   private pluginsUpdated = false;
 
-  private async syncPlugins(config: BoxConfig): Promise<void> {
+  /** False when a plugin failed. */
+  private async syncPlugins(config: BoxConfig, log = this.log): Promise<boolean> {
     try {
       const at = new Date().toISOString();
       this.send({
@@ -240,9 +274,11 @@ export class Daemon {
       });
       this.pluginsUpdated = true;
       this.send({ t: "plugins", status });
-      for (const s of status) if (s.state === "failed") this.log(`plugin ${s.key}: ${s.error}`);
+      for (const s of status) if (s.state === "failed") log(`plugin ${s.key}: ${s.error}`);
+      return status.every((s) => s.state !== "failed");
     } catch (e) {
-      this.log(`agent plugins: ${(e as Error).message}`);
+      log(`agent plugins: ${(e as Error).message}`);
+      return false;
     }
   }
 

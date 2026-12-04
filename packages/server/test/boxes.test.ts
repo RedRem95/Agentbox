@@ -98,6 +98,79 @@ describe("boxes", () => {
     expect(actions).toContain("box.stop");
   });
 
+  test("setup steps: the box's own from its health check, then agentboxd's", async () => {
+    const { s, docker, project, app } = await setup();
+    await project("Demo");
+    await s.call("POST", "/api/v1/projects/demo/box/start");
+    const c = docker.containers.get("agentbox-demo");
+    if (!c) throw new Error("no box");
+    const out = (...states: string[]) =>
+      `${JSON.stringify({
+        steps: ["Install Node 22", "Clone app", "Set up app"].map((label, i) => ({
+          label,
+          state: states[i],
+        })),
+      })}\n`;
+    const box = async () => (await s.call("GET", "/api/v1/projects/demo/box")).data;
+
+    c.state = { ...c.state, health: "starting", healthOutput: out("done", "running", "pending") };
+    await app.services.boxes.sync();
+    let b = await box();
+    expect(b.state).toBe("starting");
+    expect(b.detail).toBe("Clone app (2 of 3)");
+    expect(b.setup.map((x: { state: string }) => x.state)).toEqual(["done", "running", "pending"]);
+
+    // between reconciles, boxes setting up are looked at more often
+    c.state = { ...c.state, healthOutput: out("done", "done", "running") };
+    await app.services.boxes.refreshSetup();
+    expect((await box()).detail).toBe("Set up app (3 of 3)");
+
+    // ready; agentboxd installs an agent: the box runs, the setup isn't done yet
+    c.state = { ...c.state, health: "healthy", healthOutput: out("done", "done", "done") };
+    await app.services.boxes.refreshSetup();
+    const links = app.services.links;
+    links.attach("demo", { send() {}, close() {} });
+    const step = (state: string, detail: string | null = null) =>
+      links.handle("demo", {
+        t: "setup",
+        steps: [{ label: "Install Claude Code", state: state as "running", detail }],
+      });
+    step("running");
+    b = await box();
+    expect(b.state).toBe("running");
+    expect(b.setup.map((x: { label: string }) => x.label)).toEqual([
+      "Install Node 22",
+      "Clone app",
+      "Set up app",
+      "Install Claude Code",
+    ]);
+    step("failed", "npm install failed (1): E404");
+    expect((await box()).setup.at(-1)).toEqual({
+      label: "Install Claude Code",
+      state: "failed",
+      detail: "npm install failed (1): E404",
+    });
+    step("done");
+    expect((await box()).setup).toEqual([]);
+
+    // a failed step of the box's own stays while the box runs
+    c.state = { ...c.state, healthOutput: out("done", "failed", "failed") };
+    await app.services.boxes.sync();
+    expect((await box()).setup.filter((x: { state: string }) => x.state === "failed")).toHaveLength(
+      2,
+    );
+
+    // older box images print no steps
+    c.state = { ...c.state, health: "starting", healthOutput: "" };
+    await app.services.boxes.sync();
+    b = await box();
+    expect(b.detail).toBe("Installing toolchains and cloning repositories");
+    expect(b.setup).toEqual([]);
+
+    await s.call("POST", "/api/v1/projects/demo/box/stop");
+    expect((await box()).setup).toEqual([]);
+  });
+
   test("a failing image shows as an error with the reason", async () => {
     const { s, docker, project } = await setup();
     docker.missingImages.add("agentbox-box:test");

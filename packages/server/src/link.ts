@@ -7,6 +7,7 @@ import {
   type LinkSession,
   parseTunnelFrame,
   type ServerToBox,
+  type SetupStep,
   tunnelFrame,
 } from "@agentbox/shared";
 import type { Agents } from "./agents.ts";
@@ -32,6 +33,8 @@ interface Link {
   rustdeskId: string | null;
   desktop: boolean;
   version: string;
+  /** agentboxd's setup steps (agents, browser, plugins). */
+  setup: SetupStep[];
   tunnels: Map<number, Tunnel>;
   requests: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>;
 }
@@ -74,6 +77,11 @@ export class Links {
     };
   }
 
+  /** agentboxd's setup steps for a box, as last reported. */
+  setup(project: string): SetupStep[] {
+    return this.links.get(project)?.setup ?? [];
+  }
+
   connected(project: string): boolean {
     return this.links.has(project);
   }
@@ -98,6 +106,7 @@ export class Links {
       rustdeskId: null,
       desktop: false,
       version: "",
+      setup: [],
       tunnels: new Map(),
       requests: new Map(),
     });
@@ -358,6 +367,9 @@ export class Links {
         return;
       case "plugins":
         this.onPlugins(project, msg.status);
+        return;
+      case "setup":
+        l.setup = msg.steps;
         return;
       case "res": {
         const r = l.requests.get(msg.id);

@@ -55,6 +55,8 @@ export interface ContainerState {
   labels: Record<string, string>;
   status: "created" | "running" | "restarting" | "paused" | "exited" | "dead" | "removing";
   health: string | null;
+  /** What the last health check printed (a box prints its setup steps there). */
+  healthOutput: string | null;
   startedAt: string | null;
   restarts: number;
   oomKilled: boolean;
@@ -176,6 +178,7 @@ function toState(j: DockerInspect): ContainerState {
     labels: j.Config?.Labels ?? {},
     status: (s.Status ?? "created") as ContainerState["status"],
     health: s.Health?.Status ?? null,
+    healthOutput: s.Health?.Log?.at(-1)?.Output ?? null,
     startedAt: s.StartedAt && !s.StartedAt.startsWith("0001") ? s.StartedAt : null,
     restarts: j.RestartCount ?? 0,
     oomKilled: Boolean(s.OOMKilled),
@@ -196,7 +199,7 @@ interface DockerInspect {
     ExitCode?: number;
     Error?: string;
     StartedAt?: string;
-    Health?: { Status?: string };
+    Health?: { Status?: string; Log?: { Output?: string }[] };
   };
 }
 
