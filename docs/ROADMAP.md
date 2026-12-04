@@ -25,7 +25,7 @@ tracking issues.
    address book. *(done)*
 6. **Multi-system** – remote runners, snapshots, moving boxes. *(done)*
 7. **App on the phone** – agentbox as an installable web app (PWA): home screen, its own window,
-   notifications for more events with answers right from them. *(in progress)*
+   notifications for more events with answers right from them. *(done)*
 
 ## Planned: multi-system
 

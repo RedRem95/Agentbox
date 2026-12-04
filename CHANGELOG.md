@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-04 – “Zealous Zebra”
+
+The first release of the real implementation: a server with a web UI for desktop and phone, boxes
+and helpers, agents and sessions, tasks, GitHub access, agent plugins, runners on other machines
+with snapshots, and an installable app with notifications. It takes over nothing from 0.x (the
+Python MVP): set projects up again in the web UI; a repository's `.agentbox.yaml` does most of it.
+This is a release candidate: try it before 1.0.0.
+
 ### Added – about
 
 - **Settings › About:** version and code name, agentbox's license (MIT), the open source packages
@@ -234,16 +242,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   hand. Imported YAML is kept with the project like a repository's `.agentbox.yaml`.
 - **Audit log** of every change, with user and client.
 - **One image** (`docker/agentbox.Dockerfile`) with the roles `server`, `ui` and `cli`.
-- **New CLI** (`packages/cli`, single file): `login`, `logout`, `project ls|show|export`. The MVP
-  CLI stays for now.
-
-The MVP CLI below still works; agents (milestone 3) only run with it so far.
+- **New CLI** (`packages/cli`, single file): `login`, `logout`, `project ls|show|export`.
 
 ### Changed
 
 - **Direction: agentbox is web UI first.** The web UI (in development) is the main way to use
-  agentbox; the CLI becomes a companion and gives way where it would limit a feature. What exists
-  today is the MVP / feasibility test; the real implementation does not need to stay compatible.
+  agentbox; the CLI becomes a companion and gives way where it would limit a feature. The real
+  implementation does not stay compatible with the MVP.
 - **Docs for the real implementation:** [principles](docs/PRINCIPLES.md),
   [concepts](docs/CONCEPTS.md), [architecture](docs/ARCHITECTURE.md) (server, ui, runner and cli
   roles; database as source of truth; runners on other machines), [roadmap](docs/ROADMAP.md) and
@@ -372,7 +377,8 @@ attach to over SSH, and optionally Android emulators and a desktop for GUI testi
 - The image is published for `linux/amd64` only.
 - The CLI talks German for now.
 
-[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.1...v1.0.0-rc.1
 [0.3.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/RedRem95/Agentbox/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/RedRem95/Agentbox/compare/v0.2.0...v0.2.1
