@@ -1,7 +1,7 @@
 {
   "a": {
     "adjectives": ["Augmented", "Analog", "Atomic", "Anodized"],
-    "objects": ["Android", "Antenna", "Arcade", "Amplifier"],
+    "animals": ["Axolotl", "Anaconda", "Aardvark", "Armadillo"],
     "patchAdjectives": [
       "Abrasive",
       "Acidic",
@@ -23,7 +23,7 @@
   },
   "b": {
     "adjectives": ["Bionic", "Binary", "Blazing", "Brutal"],
-    "objects": ["Backdoor", "Blade", "Bot", "Bunker"],
+    "animals": ["Bat", "Badger", "Basilisk", "Bobcat"],
     "patchAdjectives": [
       "Backlit",
       "Bitcrushed",
@@ -45,7 +45,7 @@
   },
   "c": {
     "adjectives": ["Chrome", "Cyber", "Cobalt", "Coded"],
-    "objects": ["Cyberdeck", "Circuit", "Console", "Cartridge"],
+    "animals": ["Cobra", "Cheetah", "Coyote", "Cricket"],
     "patchAdjectives": [
       "Caffeinated",
       "Calibrated",
@@ -67,7 +67,7 @@
   },
   "d": {
     "adjectives": ["Digital", "Dystopian", "Dark", "Daring"],
-    "objects": ["Drone", "Datapad", "Decoder", "Dish"],
+    "animals": ["Dodo", "Dugong", "Duck", "Dolphin"],
     "patchAdjectives": [
       "Dazzling",
       "Decrypted",
@@ -89,7 +89,7 @@
   },
   "e": {
     "adjectives": ["Electric", "Encrypted", "Edgy", "Elite"],
-    "objects": ["Exoskeleton", "Emitter", "Engine", "Eyepiece"],
+    "animals": ["Eagle", "Eel", "Ermine", "Echidna"],
     "patchAdjectives": [
       "Eclectic",
       "Electrified",
@@ -111,7 +111,7 @@
   },
   "f": {
     "adjectives": ["Flickering", "Fluorescent", "Feral", "Fused"],
-    "objects": ["Firewall", "Fiber", "Floppy", "Fuse"],
+    "animals": ["Fox", "Firefly", "Frog", "Finch"],
     "patchAdjectives": [
       "Fast",
       "Fiery",
@@ -133,7 +133,7 @@
   },
   "g": {
     "adjectives": ["Glitched", "Glowing", "Gritty", "Gilded"],
-    "objects": ["Grid", "Gadget", "Gauntlet", "Goggles"],
+    "animals": ["Gorilla", "Grizzly", "Goose", "Gopher"],
     "patchAdjectives": [
       "Galvanic",
       "Gaudy",
@@ -155,7 +155,7 @@
   },
   "h": {
     "adjectives": ["Hacked", "Holographic", "Hardwired", "Hazy"],
-    "objects": ["Hologram", "Headset", "Hoverbike", "Hub"],
+    "animals": ["Hyena", "Hornet", "Hamster", "Hawk"],
     "patchAdjectives": [
       "Halogen",
       "Hardened",
@@ -177,7 +177,7 @@
   },
   "i": {
     "adjectives": ["Infrared", "Ionized", "Illicit", "Iridescent"],
-    "objects": ["Implant", "Interface", "Injector", "Icebreaker"],
+    "animals": ["Iguana", "Impala", "Ibex", "Inchworm"],
     "patchAdjectives": [
       "Icy",
       "Illuminated",
@@ -199,7 +199,7 @@
   },
   "j": {
     "adjectives": ["Jacked", "Jagged", "Jittery", "Jammed"],
-    "objects": ["Jack", "Joystick", "Jetpack", "Jukebox"],
+    "animals": ["Jellyfish", "Jackrabbit", "Jackdaw", "Jaguar"],
     "patchAdjectives": [
       "Jaded",
       "Jarring",
@@ -221,7 +221,7 @@
   },
   "k": {
     "adjectives": ["Kinetic", "Knockoff", "Keyed", "Kitbashed"],
-    "objects": ["Katana", "Keycard", "Kiosk", "Keyboard"],
+    "animals": ["Kangaroo", "Kiwi", "Koi", "Kookaburra"],
     "patchAdjectives": [
       "Keen",
       "Kicking",
@@ -243,7 +243,7 @@
   },
   "l": {
     "adjectives": ["Laser", "Luminous", "Lucid", "Liquid"],
-    "objects": ["Lens", "Link", "Lockpick", "Loudspeaker"],
+    "animals": ["Lobster", "Leopard", "Lion", "Locust"],
     "patchAdjectives": [
       "Lagging",
       "Lambent",
@@ -265,7 +265,7 @@
   },
   "m": {
     "adjectives": ["Mechanical", "Modded", "Midnight", "Magnetic"],
-    "objects": ["Mainframe", "Modem", "Monocle", "Motherboard"],
+    "animals": ["Mantis", "Mole", "Mongoose", "Moth"],
     "patchAdjectives": [
       "Matte",
       "Maximal",
@@ -287,7 +287,7 @@
   },
   "n": {
     "adjectives": ["Neon", "Networked", "Nocturnal", "Nanotech"],
-    "objects": ["Node", "Nanobot", "Nixie", "Neurochip"],
+    "animals": ["Narwhal", "Nautilus", "Nighthawk", "Newt"],
     "patchAdjectives": [
       "Narrow",
       "Natty",
@@ -309,7 +309,7 @@
   },
   "o": {
     "adjectives": ["Overclocked", "Offline", "Obsidian", "Optical"],
-    "objects": ["Oscilloscope", "Overlay", "Orb", "Outlet"],
+    "animals": ["Owl", "Octopus", "Ostrich", "Oriole"],
     "patchAdjectives": [
       "Oblique",
       "Obscure",
@@ -331,7 +331,7 @@
   },
   "p": {
     "adjectives": ["Pixelated", "Plasma", "Pulsing", "Psychedelic"],
-    "objects": ["Proxy", "Pager", "Processor", "Payload"],
+    "animals": ["Python", "Panther", "Piranha", "Platypus"],
     "patchAdjectives": [
       "Phantom",
       "Phosphor",
@@ -353,7 +353,7 @@
   },
   "r": {
     "adjectives": ["Rogue", "Radiant", "Rusted", "Rewired"],
-    "objects": ["Router", "Relay", "Robot", "Rig"],
+    "animals": ["Rhino", "Rattlesnake", "Rat", "Roadrunner"],
     "patchAdjectives": [
       "Rabid",
       "Radioactive",
@@ -375,7 +375,7 @@
   },
   "s": {
     "adjectives": ["Synthetic", "Static", "Shadowy", "Sonic"],
-    "objects": ["Server", "Socket", "Synth", "Satellite"],
+    "animals": ["Shark", "Scorpion", "Sloth", "Squid"],
     "patchAdjectives": [
       "Savvy",
       "Scrambled",
@@ -398,7 +398,7 @@
   },
   "t": {
     "adjectives": ["Turbo", "Tactical", "Toxic", "Terminal"],
-    "objects": ["Transistor", "Tracker", "Turbine", "Tablet"],
+    "animals": ["Tiger", "Tarantula", "Toad", "Termite"],
     "patchAdjectives": [
       "Tangled",
       "Tattooed",
@@ -420,7 +420,7 @@
   },
   "u": {
     "adjectives": ["Ultraviolet", "Underground", "Uplinked", "Unshackled"],
-    "objects": ["Uplink", "Umbrella", "Unit", "Upgrade"],
+    "animals": ["Unicorn", "Urchin", "Unicornfish", "Umbrellabird"],
     "patchAdjectives": [
       "Ultra",
       "Unbound",
@@ -442,7 +442,7 @@
   },
   "v": {
     "adjectives": ["Virtual", "Volatile", "Vaporwave", "Vivid"],
-    "objects": ["Visor", "Vault", "Valve", "Vocoder"],
+    "animals": ["Viper", "Vixen", "Vulture", "Vervet"],
     "patchAdjectives": [
       "Vagrant",
       "Vacant",
@@ -464,7 +464,7 @@
   },
   "w": {
     "adjectives": ["Wired", "Wireless", "Warped", "Wild"],
-    "objects": ["Wetware", "Widget", "Wrench", "Waveform"],
+    "animals": ["Wolf", "Wasp", "Weasel", "Wolverine"],
     "patchAdjectives": [
       "Wandering",
       "Wary",
@@ -486,7 +486,7 @@
   },
   "z": {
     "adjectives": ["Zapped", "Zany", "Zealous", "Zippy"],
-    "objects": ["Zeppelin", "Zapper", "Zoetrope", "Zipline"],
+    "animals": ["Zebrafish", "Zebra", "Zebu", "Zonkey"],
     "patchAdjectives": [
       "Zen",
       "Zesty",

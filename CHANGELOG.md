@@ -17,9 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added – code names
 
-- Every release has a code name (an alliterative adjective and object, e.g. "Midnight Mainframe"),
-  shown in the release title, the sidebar, Settings › API & MCP and the server log; `GET
-  /api/v1/meta` returns it as `codename`.
+- Every release has a code name, an alliterative cyberpunk adjective and an animal (e.g. "Zealous
+  Zebra"), shown in the release title, the sidebar, Settings › API & MCP and the server log;
+  `GET /api/v1/meta` returns it as `codename`.
 
 ### Added – the app on the phone (milestone 7)
 
