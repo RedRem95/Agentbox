@@ -117,49 +117,51 @@ function ClipboardPanel({ projectId }: { projectId: string }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening
   useEffect(() => load.mutate(), []);
   return (
-    <div className="clip-bar">
-      <span className="kicker">Clipboard</span>
-      <textarea
-        ref={field}
-        className="input mono"
-        rows={1}
-        value={text}
-        aria-label="Clipboard of the box"
-        placeholder="Copied in the box, or text to send to it"
-        onChange={(e) => setText(e.target.value)}
-      />
-      <button
-        type="button"
-        className="link small"
-        disabled={load.isPending}
-        onClick={() => load.mutate()}
-      >
-        Get from box
-      </button>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label="Copy"
-        title="Copy"
-        disabled={!text}
-        onClick={() =>
-          toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
-        }
-      >
-        <Icon name="copy" size={15} />
-      </button>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label="Send to box"
-        title="Send to box"
-        disabled={!text || send.isPending}
-        onClick={() => send.mutate()}
-      >
-        <Icon name="send" size={15} />
-      </button>
+    <>
+      <div className="clip-bar">
+        <span className="kicker">Clipboard</span>
+        <textarea
+          ref={field}
+          className="input mono"
+          rows={1}
+          value={text}
+          aria-label="Clipboard of the box"
+          placeholder="Copied in the box, or text to send to it"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button
+          type="button"
+          className="link small"
+          disabled={load.isPending}
+          onClick={() => load.mutate()}
+        >
+          Get from box
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Copy"
+          title="Copy"
+          disabled={!text}
+          onClick={() =>
+            toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
+          }
+        >
+          <Icon name="copy" size={15} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Send to box"
+          title="Send to box"
+          disabled={!text || send.isPending}
+          onClick={() => send.mutate()}
+        >
+          <Icon name="send" size={15} />
+        </button>
+      </div>
       <ErrorAlert error={load.error ?? send.error} />
-    </div>
+    </>
   );
 }
 
