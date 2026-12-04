@@ -18,6 +18,7 @@ import { createApp, mountUi } from "./app.ts";
 import { Auth } from "./auth.ts";
 import { type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
 import { openDb } from "./db/index.ts";
+import { hostName } from "./host-name.ts";
 import { DEFAULT_UPDATE_REPO, githubReleases, type UpdateSource } from "./updates.ts";
 import { Vault } from "./vault.ts";
 
@@ -31,7 +32,7 @@ Usage:
 Environment:
   AGENTBOX_PORT             port to listen on (default ${DEFAULT_PORT})
   AGENTBOX_HOST             address to bind (default 0.0.0.0)
-  AGENTBOX_HOST_NAME        name shown for this machine (default: its hostname)
+  AGENTBOX_HOST_NAME        name shown for this machine (default: the Docker host's name)
   AGENTBOX_DATA_DIR         where the database lives (default ./data)
   AGENTBOX_UI_DIR           folder with the built web UI
   AGENTBOX_ADMIN_USER       admin user created on first start (default admin)
@@ -68,8 +69,9 @@ Runner on another machine (agentbox runner; also AGENTBOX_DOCKER_SOCKET, the por
 binds, AGENTBOX_KVM_GID, AGENTBOX_CONTAINER_NAME and AGENTBOX_BOX_SERVER_URL from above):
   AGENTBOX_SERVER_URL       the server it connects to
   AGENTBOX_JOIN_TOKEN       one-time token from Settings › Runners (first start only)
-  AGENTBOX_RUNNER_NAME      its name (default: AGENTBOX_HOST_NAME or the host name)
+  AGENTBOX_RUNNER_NAME      its name (default: the host name)
   AGENTBOX_HOST_NAME        how people reach this machine for SSH, RustDesk and app ports
+                            (default: the Docker host's name)
   AGENTBOX_PORT             port of the proxy its boxes reach the server through (default ${DEFAULT_PORT})
   AGENTBOX_DATA_DIR         where its key and identity live (default ./data)
 `;
@@ -145,7 +147,7 @@ function updateOptions(): { source?: UpdateSource; lockedOff?: boolean } {
   };
 }
 
-function runnerOptions(port: number): Partial<BoxOptions> {
+async function runnerOptions(port: number): Promise<Partial<BoxOptions>> {
   const env = process.env;
   const mode = env.AGENTBOX_RUNNER ?? "local";
   let docker: DockerApi | null = null;
@@ -160,6 +162,7 @@ function runnerOptions(port: number): Partial<BoxOptions> {
   const self = inContainer ? (env.AGENTBOX_CONTAINER_NAME ?? hostname()) : null;
   return {
     docker,
+    hostName: await hostName(docker, inContainer),
     demo: mode === "demo",
     ...(mode === "demo" ? { kvmGid: 993 } : {}),
     ...(env.AGENTBOX_BOX_IMAGE ? { image: env.AGENTBOX_BOX_IMAGE } : {}),
@@ -192,7 +195,7 @@ async function server(args: string[]) {
     uiDir: dir,
     git: { insteadOf: parsePairs(process.env.AGENTBOX_GIT_INSTEAD_OF) },
     secretKey: Vault.keyFromFile(join(dataDir, "server.key")),
-    runner: runnerOptions(port),
+    runner: await runnerOptions(port),
     snapshotDir: process.env.AGENTBOX_SNAPSHOT_DIR || join(dataDir, "snapshots"),
     boxEnv: Object.fromEntries(parsePairs(process.env.AGENTBOX_BOX_ENV)),
     // The demo pretends to have KVM, so screenshots look the same on every machine.
@@ -330,7 +333,8 @@ async function runner(args: string[]) {
   const docker = new DockerClient(socket);
   const self = existsSync("/.dockerenv") ? (env.AGENTBOX_CONTAINER_NAME ?? hostname()) : null;
   const port = Number(env.AGENTBOX_PORT ?? DEFAULT_PORT);
-  const name = env.AGENTBOX_RUNNER_NAME || env.AGENTBOX_HOST_NAME || hostname();
+  const host = await hostName(docker, self !== null);
+  const name = env.AGENTBOX_RUNNER_NAME || host;
   const kvm = process.platform === "linux" && existsSync("/dev/kvm");
   let kvmGid: number | null = env.AGENTBOX_KVM_GID ? Number(env.AGENTBOX_KVM_GID) : null;
   if (kvmGid === null && kvm) kvmGid = statSync("/dev/kvm").gid;
@@ -351,7 +355,7 @@ async function runner(args: string[]) {
     proxyPort: port,
     hello: {
       version: VERSION,
-      hostName: env.AGENTBOX_HOST_NAME || name,
+      hostName: host,
       arch: process.arch,
       kvm: kvm || kvmGid !== null,
       kvmGid,
@@ -388,6 +392,7 @@ async function demoRunner(app: ReturnType<typeof createApp>, port: number) {
   const url = `http://127.0.0.1:${port}`;
   const docker = new FakeDocker();
   docker.facts = async () => ({
+    name: "laptop",
     version: "28.5.2",
     cpus: 8,
     memoryBytes: 32 * 1024 ** 3,

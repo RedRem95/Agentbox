@@ -79,6 +79,8 @@ export interface ImageInfo {
 }
 
 export interface HostFacts {
+  /** The Docker host's name (`docker info`), also when asked from inside a container. */
+  name: string;
   version: string;
   cpus: number;
   memoryBytes: number;
@@ -255,12 +257,14 @@ export class DockerClient implements DockerApi {
 
   async facts(): Promise<HostFacts> {
     const info = await this.json<{
+      Name: string;
       ServerVersion: string;
       NCPU: number;
       MemTotal: number;
       Runtimes?: Record<string, unknown>;
     }>("GET", "/info");
     return {
+      name: info.Name,
       version: info.ServerVersion,
       cpus: info.NCPU,
       memoryBytes: info.MemTotal,
