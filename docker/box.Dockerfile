@@ -80,6 +80,7 @@ RUN { \
     } > /etc/profile.d/agentbox.sh \
     && printf '\n[ -f /etc/profile.d/agentbox.sh ] && . /etc/profile.d/agentbox.sh\n' >> /etc/bash.bashrc
 
+COPY LICENSE /usr/share/doc/agentbox/LICENSE
 COPY docker/box/entrypoint.sh /usr/local/bin/agentbox-entrypoint
 COPY docker/box/agentbox-box.sh /usr/local/bin/agentbox-box
 COPY docker/box/adb-watch.sh /usr/local/bin/adb-watch

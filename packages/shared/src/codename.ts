@@ -1,5 +1,5 @@
-// Release code names, cyberpunk: an alliterative adjective and object, like "Chrome Cartridge". The letter and
-// the object come from major.minor; each patch release takes another of the letter's adjectives.
+// Release code names: an alliterative cyberpunk adjective and an animal, like "Neon Nautilus". The letter and
+// the animal come from major.minor; each patch release takes another of the letter's adjectives.
 // Pre-releases share the name of their release. Uses node:crypto, so it is not part of the
 // browser bundle: the web UI gets the name from /api/v1/meta.
 import { createHash } from "node:crypto";
@@ -7,7 +7,7 @@ import words from "./codenames.json" with { type: "json" };
 
 interface Letter {
   adjectives: string[];
-  objects: string[];
+  animals: string[];
   patchAdjectives: string[];
 }
 
@@ -22,7 +22,7 @@ export function codename(version: string): string {
   const keys = Object.keys(table).sort();
   const letter = table[keys[pick(0, keys.length)] as string] as Letter;
   let adjective = letter.adjectives[pick(4, letter.adjectives.length)] as string;
-  const object = letter.objects[pick(8, letter.objects.length)] as string;
+  const animal = letter.animals[pick(8, letter.animals.length)] as string;
   const patch = /^\d+$/.test(parts[2] ?? "") ? Number(parts[2]) : 0;
   if (patch > 0) {
     const others = [...new Set([...letter.adjectives, ...letter.patchAdjectives])]
@@ -34,7 +34,7 @@ export function codename(version: string): string {
       });
     adjective = others[(patch - 1) % others.length] as string;
   }
-  return `${adjective} ${object}`;
+  return `${adjective} ${animal}`;
 }
 
 if (import.meta.main) {

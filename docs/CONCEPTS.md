@@ -19,7 +19,9 @@ Five areas, on desktop as a sidebar and on phones as a bottom tab bar:
   agent processes (working, idle, needs you, stalled, error) and the audit log.
 - **Settings:** General (sign-in with passkeys, notifications, appearance, SSH keys, app ports,
   RustDesk), Agents and Instructions & files (the defaults every project inherits), Plugins, Git
-  (GitHub App or token, committer and co-authors), Tasks, Tokens, Webhooks, and API & MCP.
+  (GitHub App or token, committer and co-authors), Tasks, Tokens, Webhooks, API & MCP, and About
+  (version and code name, agentbox's license, the open source packages it ships with their
+  licenses, and what the images contain or boxes fetch).
 
 Editing happens in sheets that slide in from the right on desktop and up from the bottom on phones.
 

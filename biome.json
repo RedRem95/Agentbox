@@ -12,7 +12,8 @@
       "*.json",
       "!**/node_modules",
       "!**/dist",
-      "!packages/server/drizzle/meta"
+      "!packages/server/drizzle/meta",
+      "!packages/shared/src/licenses.json"
     ]
   },
   "formatter": {

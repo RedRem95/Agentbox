@@ -1714,6 +1714,41 @@ select.input {
   accent-color: var(--accent);
 }
 
+/* Settings › About */
+.about-head {
+  gap: 16px;
+}
+.about-codename {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.about-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.about-text summary {
+  cursor: pointer;
+  color: var(--accent-text);
+}
+.about-text[open] summary {
+  margin-bottom: 10px;
+}
+.about-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
 /* The page the service worker shows when the server can't be reached (src/offline.tsx). */
 .offline {
   min-height: 100dvh;

@@ -427,6 +427,14 @@ async function main() {
     await shoot("settings-tokens", { phone: true }, open("/settings?tab=tokens", "home-assistant"));
     await shoot("settings-webhooks", {}, open("/settings?tab=webhooks", "assistant"));
     await shoot("settings-api", {}, open("/settings?tab=api", "MCP server"));
+    const about = async (page: Page) => {
+      await open("/settings?tab=about", "Thank you")(page);
+      await page.locator(".about-row").first().click();
+      await page.locator(".about-pre").filter({ visible: true }).first().waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    };
+    await shoot("settings-about", {}, about);
+    await shoot("settings-about", { phone: true }, open("/settings?tab=about", "Thank you"));
     await shoot("monitor-audit", {}, open("/monitor?tab=audit", "token.create"));
     await shoot("monitor-audit", { phone: true }, open("/monitor?tab=audit", "token.create"));
   } finally {

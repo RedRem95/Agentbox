@@ -58,6 +58,7 @@ import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
 import { draftFromRepo, draftFromRepos, draftFromYaml } from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
+import { aboutRoutes } from "./routes-about.ts";
 import { accessRoutes } from "./routes-access.ts";
 import { agentPluginRoutes } from "./routes-agent-plugins.ts";
 import { agentRoutes } from "./routes-agents.ts";
@@ -932,6 +933,7 @@ export function createApp(opts: AppOptions) {
   const tickTimer = setInterval(() => void taskService.tick(), 10_000);
   tickTimer.unref?.();
   taskRoutes(app, taskService);
+  aboutRoutes(app);
 
   agentRoutes(app, {
     db,

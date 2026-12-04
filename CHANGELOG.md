@@ -6,11 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Added – about
+
+- **Settings › About:** version and code name, agentbox's license (MIT), the open source packages
+  in the web UI, the server and the CLI with their licenses and texts (search, by part), and what
+  the images contain or boxes fetch. `GET /api/v1/about`; `agentbox about [--licenses]` in the CLI.
+- The list comes from the installed packages (`bun scripts/licenses.ts`); CI checks it is current
+  and that every license is on the allowed list. Both images carry `LICENSE` in
+  `/usr/share/doc/agentbox/`.
+
 ### Added – code names
 
-- Every release has a code name (an alliterative adjective and object, e.g. "Midnight Mainframe"),
-  shown in the release title, the sidebar, Settings › API & MCP and the server log; `GET
-  /api/v1/meta` returns it as `codename`.
+- Every release has a code name, an alliterative cyberpunk adjective and an animal (e.g. "Zealous
+  Zebra"), shown in the release title, the sidebar, Settings › API & MCP and the server log;
+  `GET /api/v1/meta` returns it as `codename`.
 
 ### Added – the app on the phone (milestone 7)
 
