@@ -1494,6 +1494,46 @@ select.input {
   padding: 10px 0;
   border-top: 1px solid var(--border-soft);
 }
+.clip-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* wide screens: in the head row, next to its link */
+  flex: 1 1 320px;
+  max-width: 560px;
+  margin-left: auto;
+}
+.clip-bar textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 6px 8px;
+  font-size: 12px;
+  resize: vertical;
+  /* one line until it is pulled taller */
+  white-space: pre;
+  overflow: hidden;
+}
+.clip-bar .link {
+  white-space: nowrap;
+}
+.clip-bar .icon-btn {
+  width: 32px;
+  height: 32px;
+}
+/* phones: its own row under the head, the whole width, wrapped */
+@media (max-width: 720px) {
+  .clip-bar {
+    order: 3;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    max-width: none;
+  }
+  .clip-bar textarea {
+    flex-basis: 100%;
+  }
+}
 .vnc {
   width: 100%;
   height: min(70vh, 720px);

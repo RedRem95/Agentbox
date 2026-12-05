@@ -406,6 +406,51 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
     },
   );
 
+  const clipboardSchema = z.object({ text: z.string().max(1_000_000) }).meta({ id: "Clipboard" });
+  const desktopOn = (id: string) => {
+    if (!projects.get(id).desktop.enabled) {
+      throw new HttpError(409, "no_desktop", "The desktop is off for this project");
+    }
+  };
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/projects/{id}/desktop/clipboard",
+      tags: ["Agents"],
+      summary: "The text on the clipboard of the box's desktop",
+      request: { params: idParam },
+      responses: { 200: json(clipboardSchema, "Clipboard"), ...errors },
+    }),
+    async (c) => {
+      const id = c.req.valid("param").id;
+      desktopOn(id);
+      const r = await links.request<{ text: string }>(id, { op: "clipboard" });
+      return c.json({ text: r.text }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/api/v1/projects/{id}/desktop/clipboard",
+      tags: ["Agents"],
+      summary: "Puts text on the clipboard of the box's desktop (paste it there with Ctrl+V)",
+      request: { params: idParam, ...body(clipboardSchema) },
+      responses: { 200: json(clipboardSchema, "Clipboard"), ...errors },
+    }),
+    async (c) => {
+      const id = c.req.valid("param").id;
+      desktopOn(id);
+      const r = await links.request<{ text: string }>(id, {
+        op: "clipboard",
+        text: c.req.valid("json").text,
+      });
+      record(s.db, c.get("actor"), "desktop.clipboard", id);
+      return c.json({ text: r.text }, 200);
+    },
+  );
+
   // ---- sessions
 
   app.openapi(

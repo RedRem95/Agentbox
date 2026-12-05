@@ -382,6 +382,45 @@ export class Daemon {
         return this.screenshot(r);
       case "exec":
         return this.exec(r);
+      case "clipboard":
+        return this.clipboard(r.text);
+    }
+  }
+
+  /** The demo's clipboard (no X server there). */
+  private demoClipboard = "";
+
+  /** The desktop's clipboard (X CLIPBOARD selection, through xclip), set first when text is given. */
+  private async clipboard(text?: string): Promise<{ text: string }> {
+    if (this.opts.dryRun) {
+      if (text !== undefined) this.demoClipboard = text;
+      return { text: this.demoClipboard };
+    }
+    if (!desktopRunning()) throw new Error("The desktop isn't running");
+    if (!Bun.which("xclip")) throw new Error("xclip is missing in the box: restart the box");
+    const env = { ...process.env, DISPLAY: ":0" };
+    if (text !== undefined) {
+      // xclip stays in the background and hands the text out until something else is copied
+      const set = Bun.spawn(["xclip", "-selection", "clipboard", "-i"], {
+        env,
+        stdin: new Blob([text]),
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      if ((await set.exited) !== 0) throw new Error("Setting the clipboard failed");
+    }
+    const get = Bun.spawn(["xclip", "-o", "-selection", "clipboard"], {
+      env,
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const timer = setTimeout(() => get.kill(), 3000);
+    try {
+      const [out, code] = await Promise.all([new Response(get.stdout).text(), get.exited]);
+      // nothing copied yet: xclip fails
+      return { text: code === 0 ? out : "" };
+    } finally {
+      clearTimeout(timer);
     }
   }
 

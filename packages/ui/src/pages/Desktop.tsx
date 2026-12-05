@@ -3,7 +3,7 @@ import RFB from "@novnc/novnc";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
-import { ErrorAlert, Field, Switch, useToast } from "../components.tsx";
+import { ErrorAlert, Field, Icon, Switch, useToast } from "../components.tsx";
 import { boxHost, Copyable, useBox } from "./Box.tsx";
 import { ProjectAddressBookSwitch } from "./RustDeskAb.tsx";
 
@@ -17,6 +17,7 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"connecting" | "connected" | "closed">("connecting");
   const [viewOnly, setViewOnly] = useState(false);
+  const [clipOpen, setClipOpen] = useState(false);
   const rfb = useRef<RFB | null>(null);
   const live = running && info.data?.running;
   useEffect(() => {
@@ -42,8 +43,17 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
       <section className="card term-card">
         <div className="head">
           <h2 className="h2">Desktop</h2>
+          {live && clipOpen && <ClipboardPanel projectId={p.id} />}
           {live && (
             <span className="actions" style={{ alignItems: "center" }}>
+              <button
+                type="button"
+                className="link"
+                aria-expanded={clipOpen}
+                onClick={() => setClipOpen((o) => !o)}
+              >
+                Clipboard
+              </button>
               <span className="small muted">View only</span>
               <Switch label="View only" checked={viewOnly} onChange={setViewOnly} />
             </span>
@@ -72,6 +82,84 @@ export function DesktopTab({ p, running }: { p: Project; running: boolean }) {
         </span>
       </section>
       {p.desktop.rustdesk && info.data?.rustdesk && <RustDeskCard p={p} rd={info.data.rustdesk} />}
+    </div>
+  );
+}
+
+/** Copies text, also where the async clipboard API is missing (plain HTTP). */
+function copyText(text: string, field: HTMLTextAreaElement | null): boolean {
+  if (window.isSecureContext && navigator.clipboard) {
+    void navigator.clipboard.writeText(text);
+    return true;
+  }
+  if (!field) return false;
+  field.select();
+  return document.execCommand("copy");
+}
+
+/**
+ * The box's clipboard by hand, through agentbox (not VNC): what was copied in the box shows up here
+ * to copy, and text typed or pasted here goes to the box, to paste there with Ctrl+V. Sits in the
+ * card's head row (its own row on phones), so opening it doesn't push the desktop down.
+ */
+function ClipboardPanel({ projectId }: { projectId: string }) {
+  const toast = useToast();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState("");
+  const load = useMutation({
+    mutationFn: () => api.desktopClipboard(projectId),
+    onSuccess: (r) => setText(r.text),
+    onError: (e) => toast(e.message, true),
+  });
+  const send = useMutation({
+    mutationFn: () => api.setDesktopClipboard(projectId, text),
+    onSuccess: () => toast("On the box's clipboard: paste it there with Ctrl+V"),
+    onError: (e) => toast(e.message, true),
+  });
+  // what the box has when the panel opens
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per opening
+  useEffect(() => load.mutate(), []);
+  return (
+    <div className="clip-bar">
+      <textarea
+        ref={field}
+        className="input mono"
+        rows={1}
+        value={text}
+        aria-label="Clipboard of the box"
+        placeholder="Copied in the box, or text to send to it"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button
+        type="button"
+        className="link small"
+        disabled={load.isPending}
+        onClick={() => load.mutate()}
+      >
+        Get from box
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Copy"
+        title="Copy"
+        disabled={!text}
+        onClick={() =>
+          toast(copyText(text, field.current) ? "Copied" : "Select the text and copy it")
+        }
+      >
+        <Icon name="copy" size={15} />
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Send to box"
+        title="Send to box"
+        disabled={!text || send.isPending}
+        onClick={() => send.mutate()}
+      >
+        <Icon name="send" size={15} />
+      </button>
     </div>
   );
 }

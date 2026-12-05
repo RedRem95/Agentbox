@@ -360,6 +360,35 @@ describe("agents and sessions", () => {
     });
   });
 
+  test("the desktop's clipboard: read and set through the box, set ones recorded", async () => {
+    const { s } = ctx;
+    const off = await s.call("GET", "/api/v1/projects/demo/desktop/clipboard");
+    expect(off.status).toBe(409);
+    await s.call("PATCH", "/api/v1/projects/demo", {
+      desktop: { enabled: true, rustdesk: false, resolution: "1600x900" },
+    });
+    try {
+      expect((await s.call("GET", "/api/v1/projects/demo/desktop/clipboard")).data).toEqual({
+        text: "",
+      });
+      const set = await s.call("PUT", "/api/v1/projects/demo/desktop/clipboard", {
+        text: "Grüße 👋",
+      });
+      expect(set.data).toEqual({ text: "Grüße 👋" });
+      expect((await s.call("GET", "/api/v1/projects/demo/desktop/clipboard")).data.text).toBe(
+        "Grüße 👋",
+      );
+      const audit = JSON.stringify((await s.call("GET", "/api/v1/audit")).data);
+      expect(audit).toContain("desktop.clipboard");
+      // what was copied stays out of the audit log
+      expect(audit).not.toContain("Grüße");
+    } finally {
+      await s.call("PATCH", "/api/v1/projects/demo", {
+        desktop: { enabled: false, rustdesk: false, resolution: "1600x900" },
+      });
+    }
+  });
+
   test("push: subscriptions get a notification when an agent asks", async () => {
     const { s, app } = ctx;
     const sent: string[] = [];

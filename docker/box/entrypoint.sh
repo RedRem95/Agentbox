@@ -385,7 +385,7 @@ if [[ "$(spec '.desktop.enabled // false')" == true ]]; then
   DESKTOP_OK=1
   [[ "$(spec '.desktop.rustdesk // false')" == true ]] && RD_ON=1
   step_start desktop
-  apt_install xvfb x11-utils x11-xserver-utils openbox tint2 xterm dbus-x11 x11vnc \
+  apt_install xvfb x11-utils x11-xserver-utils openbox tint2 xterm dbus-x11 x11vnc xclip \
               fonts-dejavu-core libfontconfig1 libice6 libsm6 xdg-utils \
     || { warn "installing the desktop failed"; DESKTOP_OK=0; }
   if ((RD_ON)); then
