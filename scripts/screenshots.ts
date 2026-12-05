@@ -243,6 +243,17 @@ async function main() {
     await shoot("projects-list", { phone: true }, open("/projects", "Jourfold"));
     await shoot("project-overview", {}, open("/projects/mosaicast", "Origin"));
     await shoot("project-overview", { phone: true }, open("/projects/mosaicast", "Origin"));
+    // Connect with VS Code over Remote-SSH, the SSH config opened
+    const connect = async (page: Page) => {
+      await open("/projects/mosaicast", "Origin")(page);
+      const more = page.getByText("Or add the box to ~/.ssh/config").filter({ visible: true });
+      await more.click();
+      await page.getByRole("heading", { name: "Connect" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70);
+      });
+    };
+    await shoot("project-connect", {}, connect);
+    await shoot("project-connect", { phone: true }, connect);
     await shoot("project-repos", {}, open("/projects/mosaicast?tab=repos", "Base branch"));
     await shoot(
       "project-repos",

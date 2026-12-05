@@ -6,6 +6,7 @@ import {
   fileEntrySchema,
   projectSecretSchema,
   secretDeclSchema,
+  vscodeSchema,
 } from "./agents.ts";
 import { helperInputSchema } from "./boxes.ts";
 import { isRepoUrl } from "./repo-url.ts";
@@ -119,6 +120,7 @@ export const projectSchema = z
     files: z.array(fileEntrySchema),
     secrets: z.array(projectSecretSchema),
     desktop: desktopSchema,
+    vscode: vscodeSchema,
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -144,6 +146,7 @@ export const projectCreateSchema = z.object({
     .max(50)
     .optional(),
   desktop: desktopSchema.optional(),
+  vscode: vscodeSchema.optional(),
   /** Helper plugins to install first (from the repository's .agentbox/plugins/). Existing ones stay. */
   plugins: z
     .array(z.object({ yaml: z.string().min(1).max(100_000) }))
@@ -187,6 +190,7 @@ export const projectPatchSchema = z.object({
   instructions: z.string().max(50_000).optional(),
   files: z.array(fileEntrySchema).max(50).optional(),
   desktop: desktopSchema.optional(),
+  vscode: vscodeSchema.optional(),
 });
 export type ProjectPatch = z.infer<typeof projectPatchSchema>;
 

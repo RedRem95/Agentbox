@@ -6,6 +6,7 @@ import {
   type AgentSettings,
   DEFAULT_BOX,
   DEFAULT_DESKTOP,
+  DEFAULT_VSCODE,
   type Follow,
   formatMemoryLabel,
   type Helper,
@@ -592,6 +593,21 @@ export class Follows {
           next: label(nd),
           conflict: d.conflict,
           apply: () => this.projects.update(p.id, { desktop: nd }, actor),
+        });
+      }
+    }
+    if (nextFile.vscode) {
+      const nv = { ...DEFAULT_VSCODE, ...nextFile.vscode };
+      const ov = { ...DEFAULT_VSCODE, ...(oldFile?.vscode ?? {}) };
+      const d = decide(ov, nv, p.vscode);
+      if (d) {
+        changes.push({
+          section: "agents",
+          label: "Open in VS Code (Remote-SSH)",
+          current: p.vscode.remote ? "on" : "off",
+          next: nv.remote ? "on" : "off",
+          conflict: d.conflict,
+          apply: () => this.projects.update(p.id, { vscode: nv }, actor),
         });
       }
     }

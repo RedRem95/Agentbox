@@ -4,6 +4,7 @@ import {
   DEFAULT_BASE_BRANCH,
   DEFAULT_BOX,
   DEFAULT_DESKTOP,
+  DEFAULT_VSCODE,
   type Desktop,
   type FileEntry,
   MANUAL_SOURCE,
@@ -19,6 +20,7 @@ import {
   repoNameFromUrl,
   type SecretDecl,
   slugify,
+  type VsCode,
 } from "@agentbox/shared";
 import { and, asc, eq, max, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
@@ -77,6 +79,7 @@ function toProject(
       set: setSecrets.has(d.name),
     })),
     desktop: { ...DEFAULT_DESKTOP, ...((p.desktop as Desktop | null) ?? {}) },
+    vscode: { ...DEFAULT_VSCODE, ...((p.vscode as VsCode | null) ?? {}) },
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
   };
@@ -172,6 +175,7 @@ export class Projects {
           files: input.files ?? [],
           secretDecls: (input.secrets ?? []).map(({ value: _v, ...d }) => d),
           desktop: input.desktop ?? null,
+          vscode: input.vscode ?? null,
         })
         .run();
       const declared = new Set<string>();
@@ -236,6 +240,7 @@ export class Projects {
         ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
         ...(patch.files !== undefined ? { files: patch.files } : {}),
         ...(patch.desktop !== undefined ? { desktop: patch.desktop } : {}),
+        ...(patch.vscode !== undefined ? { vscode: patch.vscode } : {}),
         updatedAt: nowIso(),
       })
       .where(eq(projects.id, id))
@@ -329,6 +334,7 @@ export class Projects {
         // Declarations only: secret values stay with the original.
         secrets: p.secrets.map(({ set: _set, ...d }) => d),
         desktop: p.desktop,
+        vscode: p.vscode,
       },
       actor,
     );

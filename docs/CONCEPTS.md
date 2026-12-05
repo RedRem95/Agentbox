@@ -317,6 +317,16 @@ RustDesk is set up once for all boxes in Settings › General:
 agentbox doesn't set up hbbs, hbbr or the API server: it works with whatever runs, wherever it runs
 (the same machine or others, e.g. over Tailscale), or with none of them for LAN only.
 
+### VS Code
+
+**Open in VS Code** (Project › General) puts a button in the project's Connect card that opens the
+box's `/src` in VS Code on your computer, over the box's SSH port with the Remote-SSH extension. The
+link carries host, port and user, so no `~/.ssh/config` entry is needed; one is shown for editors
+that only connect to named hosts. Cursor, Windsurf, VSCodium (with open-remote-ssh) and VS Code
+Insiders work the same way; the choice is remembered in the browser. It uses your SSH key from
+Settings, and VS Code installs its server in the box's home on the first connection, so it stays
+for the next one. `.agentbox.yaml`: `vscode: { remote: true }`.
+
 ### Trying what agents build (app ports)
 
 Each box gets a few host ports (`AGENTBOX_APP_PORTS`, default 8100-8199; 3 per box, changeable in

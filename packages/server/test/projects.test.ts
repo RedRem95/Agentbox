@@ -46,10 +46,17 @@ describe("projects", () => {
       box: { cpus: 6, memoryGb: 12 },
     });
     expect(patched.data).toMatchObject({ description: "Tiles", box: { cpus: 6, memoryGb: 12 } });
+    // VS Code over Remote-SSH: off by default, on with a patch, kept by a clone
+    expect(created.data.vscode).toEqual({ remote: false });
+    const vscode = await s.call("PATCH", "/api/v1/projects/mosaicast", {
+      vscode: { remote: true },
+    });
+    expect(vscode.data.vscode).toEqual({ remote: true });
 
     const clone = await s.call("POST", "/api/v1/projects/mosaicast/clone", { name: "Mosaicast B" });
     expect(clone.status).toBe(201);
     expect(clone.data.id).toBe("mosaicast-b");
+    expect(clone.data.vscode).toEqual({ remote: true });
     expect(clone.data.repos.map((r: { name: string }) => r.name)).toEqual([
       "mosaicast-core",
       "mosaicast-web",
@@ -63,6 +70,7 @@ describe("projects", () => {
       "project.delete",
       "project.clone",
       "project.create",
+      "project.update",
       "project.update",
       "project.create",
       "project.create",
@@ -129,6 +137,7 @@ describe("projects", () => {
       name: "travelrepo",
       description: "Travel app",
       box: { cpus: 2, memoryGb: 6 },
+      vscode: { remote: true },
       repos: [
         {
           url: "https://github.com/your-org/travel-app.git",
@@ -143,6 +152,7 @@ describe("projects", () => {
     expect(exported.headers.get("content-type")).toContain("yaml");
     expect(exported.data).toContain("version: 1");
     expect(exported.data).toContain("memory: 6g");
+    expect(exported.data).toContain("remote: true");
 
     const draft = await s.call("POST", "/api/v1/drafts", { yaml: exported.data });
     expect(draft.status).toBe(200);
@@ -151,6 +161,7 @@ describe("projects", () => {
     expect(draft.data.project).toMatchObject({
       id: "travelrepo-2",
       name: "travelrepo",
+      vscode: { remote: true },
       description: "Travel app",
       box: { cpus: 2, memoryGb: 6 },
       repos: [
