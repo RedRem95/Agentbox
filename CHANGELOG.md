@@ -18,6 +18,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   `~/.ssh/config` entry for editors that need one. `.agentbox.yaml`: `vscode: { remote: true }`;
   API: `vscode` on projects.
 
+### Changed
+
+- Project overview: the status is a strip across the top, sessions and ports get the wide column,
+  and Connect, repositories and origin sit in a narrow one beside them. Connect shows a Terminal
+  and a VS Code button and the SSH command; herdr, the `~/.ssh/config` entry and the editor choice
+  are under "More ways to connect". Repository names link to the repository.
+
 ### Highlights
 
 - **Updates:** agentbox looks for a new version once a day and says so at the top of the page,

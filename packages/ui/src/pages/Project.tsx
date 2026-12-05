@@ -159,120 +159,131 @@ export function ProjectPage() {
   );
 }
 
+/** The page of a repository on its forge, for http(s) and scp-like git URLs. */
+function webUrl(url: string): string | null {
+  const scp = /^[\w.-]+@([\w.-]+):(.+)$/.exec(url);
+  const http = scp ? `https://${scp[1]}/${scp[2]}` : url;
+  if (!/^https?:\/\//.test(http)) return null;
+  return http.replace(/\.git$/, "").replace(/\/\/[^/@]*@/, "//");
+}
+
 function Overview({ p, box }: { p: Project; box: BoxStatus | undefined }) {
   const [showFile, setShowFile] = useState(false);
   const tools = toolchainsOf(p);
   const pending = pendingOf(p);
   return (
-    <div className="grid2">
-      <div className="col">
-        <StatusCard p={p} box={box} />
+    <div className="overview">
+      <StatusCard p={p} box={box} />
+      <div className="overview-cols">
+        <div className="col">
+          <ProjectSessionsCard p={p} />
+          <PortsCard p={p} box={box} />
+        </div>
 
-        <section className="card">
-          <div className="head">
-            <h2 className="h2">Repositories</h2>
-            <Link
-              to="/projects/$projectId"
-              params={{ projectId: p.id }}
-              search={{ tab: "repos" }}
-              className="link"
-            >
-              Edit
-            </Link>
-          </div>
-          {p.repos.length === 0 && <p className="muted">No repositories yet.</p>}
-          {p.repos.map((r) => (
-            <div
-              key={r.id}
-              className="stack"
-              style={{ paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}
-            >
-              <span style={{ fontWeight: 600 }}>
-                {r.name}{" "}
-                <span className="muted small" style={{ fontWeight: 400 }}>
-                  · base {r.baseBranch}
-                  {r.inTasks ? "" : " · not in tasks"}
-                </span>
-              </span>
-              <span className="mono muted small wrap-any">{r.url}</span>
-            </div>
-          ))}
-          {tools.length > 0 && (
-            <div
-              className="chips"
-              style={{ paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}
-            >
-              {tools.map((t) => (
-                <span key={t} className="chip">
-                  {toolchainLabel(t)}
-                </span>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className="col">
-        <ProjectSessionsCard p={p} />
-        <PortsCard p={p} box={box} />
-        <ConnectCard p={p} box={box} />
-        {pending.length > 0 && (
+        <div className="col">
+          <ConnectCard p={p} box={box} />
           <section className="card">
-            <div className="stack">
-              <h2 className="h2">
-                {p.source.kind === "repo"
-                  ? `Also in ${QUICKSTART_FILE}`
-                  : "Also in the imported file"}
-              </h2>
-              <span className="small muted">Not applied yet</span>
+            <div className="head">
+              <h2 className="h2">Repositories</h2>
+              <Link
+                to="/projects/$projectId"
+                params={{ projectId: p.id }}
+                search={{ tab: "repos" }}
+                className="link"
+              >
+                Edit
+              </Link>
             </div>
-            <div className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
-              {pending.map((k) => (
-                <PendingRow key={k.section} section={k} />
-              ))}
-            </div>
+            {p.repos.length === 0 && <p className="muted">No repositories yet.</p>}
+            {p.repos.map((r) => {
+              const web = webUrl(r.url);
+              return (
+                <div key={r.id} className="line" title={r.url}>
+                  {web ? (
+                    <a className="repo-name" href={web} target="_blank" rel="noreferrer">
+                      {r.name}
+                    </a>
+                  ) : (
+                    <span className="repo-name">{r.name}</span>
+                  )}
+                  <span className="mono muted small">
+                    {r.inTasks ? "" : "not in tasks · "}
+                    {r.baseBranch}
+                  </span>
+                </div>
+              );
+            })}
+            {tools.length > 0 && (
+              <div
+                className="chips"
+                style={{ paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}
+              >
+                {tools.map((t) => (
+                  <span key={t} className="chip">
+                    {toolchainLabel(t)}
+                  </span>
+                ))}
+              </div>
+            )}
           </section>
-        )}
+          {pending.length > 0 && (
+            <section className="card">
+              <div className="stack">
+                <h2 className="h2">
+                  {p.source.kind === "repo"
+                    ? `Also in ${QUICKSTART_FILE}`
+                    : "Also in the imported file"}
+                </h2>
+                <span className="small muted">Not applied yet</span>
+              </div>
+              <div className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+                {pending.map((k) => (
+                  <PendingRow key={k.section} section={k} />
+                ))}
+              </div>
+            </section>
+          )}
 
-        <section className="card">
-          <h2 className="h2">Origin</h2>
-          {p.source.kind === "repo" && (
-            <>
-              <div className="kv">
-                <span className="muted">Repository</span>
-                <span className="mono small wrap-any">{p.source.repo}</span>
-                <span className="muted">Commit</span>
-                <span className="mono small">{shortCommit(p.source.commit)}</span>
-                <span className="muted">Read</span>
-                <span>{ago(p.source.readAt)}</span>
-                <span className="muted">Set up from</span>
-                <span>{p.source.file ? QUICKSTART_FILE : "detection"}</span>
-              </div>
-              {p.source.file && (
+          <section className="card">
+            <h2 className="h2">Origin</h2>
+            {p.source.kind === "repo" && (
+              <>
+                <div className="kv">
+                  <span className="muted">Repository</span>
+                  <span className="mono small wrap-any">{p.source.repo}</span>
+                  <span className="muted">Commit</span>
+                  <span className="mono small">{shortCommit(p.source.commit)}</span>
+                  <span className="muted">Read</span>
+                  <span>{ago(p.source.readAt)}</span>
+                  <span className="muted">Set up from</span>
+                  <span>{p.source.file ? QUICKSTART_FILE : "detection"}</span>
+                </div>
+                {p.source.file && (
+                  <button type="button" className="link" onClick={() => setShowFile(true)}>
+                    Show {QUICKSTART_FILE}
+                  </button>
+                )}
+              </>
+            )}
+            {p.source.kind === "yaml" && (
+              <>
+                <div className="kv">
+                  <span className="muted">Set up from</span>
+                  <span>Imported YAML</span>
+                  <span className="muted">Imported</span>
+                  <span>{ago(p.source.readAt)}</span>
+                </div>
                 <button type="button" className="link" onClick={() => setShowFile(true)}>
-                  Show {QUICKSTART_FILE}
+                  Show imported file
                 </button>
-              )}
-            </>
-          )}
-          {p.source.kind === "yaml" && (
-            <>
-              <div className="kv">
-                <span className="muted">Set up from</span>
-                <span>Imported YAML</span>
-                <span className="muted">Imported</span>
-                <span>{ago(p.source.readAt)}</span>
-              </div>
-              <button type="button" className="link" onClick={() => setShowFile(true)}>
-                Show imported file
-              </button>
-            </>
-          )}
-          {p.source.kind === "manual" && <p className="muted">Created by hand.</p>}
-          <p className="small muted">
-            Created {ago(p.createdAt)} · changed {ago(p.updatedAt)}
-          </p>
-        </section>
+              </>
+            )}
+            {p.source.kind === "manual" && <p className="muted">Created by hand.</p>}
+            <p className="small muted">
+              Created {ago(p.createdAt)} · changed {ago(p.updatedAt)}
+            </p>
+          </section>
+        </div>
       </div>
 
       {showFile && p.source.kind === "repo" && p.source.file && (
