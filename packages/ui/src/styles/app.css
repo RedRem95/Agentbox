@@ -1534,36 +1534,73 @@ select.input {
     flex-basis: 100%;
   }
 }
-.editor-row {
+/* project overview: status strip, then sessions and ports beside a narrow column */
+.overview {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 16px;
+}
+.overview-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .overview-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 32px;
+  align-items: start;
+}
+.status-helpers {
+  gap: 6px;
+}
+.status-helper {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.repo-name {
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+a.repo-name:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+.connect-open {
+  display: flex;
   gap: 8px;
 }
-.editor-row select {
-  width: auto;
+.connect-open .btn {
+  flex: 1 1 0;
+  justify-content: center;
 }
-/* phones: button and editor side by side */
-@media (max-width: 720px) {
-  .editor-row {
-    flex-wrap: nowrap;
-  }
-  .editor-row .btn {
-    flex: 1 1 auto;
-  }
-  .editor-row select {
-    flex: 0 1 140px;
-    min-width: 0;
-  }
-}
-.editor-config summary {
+.connect-more summary {
   cursor: pointer;
 }
-.editor-config > .stack {
-  margin-top: 8px;
+.connect-more > .stack {
+  margin-top: 10px;
 }
-.editor-config code {
-  white-space: pre;
+.connect-more code {
+  white-space: pre-wrap;
 }
+.editor-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .vnc {
   width: 100%;
   height: min(70vh, 720px);

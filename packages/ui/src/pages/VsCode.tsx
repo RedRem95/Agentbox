@@ -2,8 +2,8 @@ import type { BoxStatus, Project } from "@agentbox/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api.ts";
-import { Switch, useToast } from "../components.tsx";
-import { boxHost, Copyable } from "./Box.tsx";
+import { Icon, Switch, useToast } from "../components.tsx";
+import { boxHost } from "./Box.tsx";
 
 /** Editors that open a Remote-SSH link: [URL scheme, name]. */
 const EDITORS = [
@@ -13,7 +13,7 @@ const EDITORS = [
   ["windsurf", "Windsurf"],
   ["vscodium", "VSCodium"],
 ] as const;
-type Editor = (typeof EDITORS)[number][0];
+export type Editor = (typeof EDITORS)[number][0];
 const EDITOR_KEY = "agentbox.editor";
 
 function savedEditor(): Editor {
@@ -43,44 +43,59 @@ export function sshConfig(alias: string, host: string, port: number): string {
   return `Host ${alias}\n  HostName ${host}\n  Port ${port}\n  User dev`;
 }
 
-/** Project › Overview › Connect: open the box in VS Code (or a fork) over SSH. */
-export function OpenInEditor({ p, box, port }: { p: Project; box: BoxStatus; port: number }) {
+/** The editor this browser opens Remote-SSH links in, remembered across pages. */
+export function useEditor(): [Editor, (v: Editor) => void] {
   const [editor, setEditor] = useState<Editor>(savedEditor);
-  const host = boxHost(box);
+  return [
+    editor,
+    (v) => {
+      setEditor(v);
+      try {
+        localStorage.setItem(EDITOR_KEY, v);
+      } catch {
+        // remembered for this page only
+      }
+    },
+  ];
+}
+
+/** Project › Overview › Connect: open the box in VS Code (or a fork) over SSH. */
+export function OpenInEditor({
+  editor,
+  box,
+  port,
+}: {
+  editor: Editor;
+  box: BoxStatus;
+  port: number;
+}) {
   const name = EDITORS.find(([s]) => s === editor)?.[1] ?? "VS Code";
   return (
-    <div className="stack" style={{ gap: 8 }}>
-      <span className="muted small">Code on your computer (Remote-SSH)</span>
-      <div className="editor-row">
-        <a className="btn" href={remoteSshUrl(editor, host, port)}>
-          Open in {name}
-        </a>
-        <select
-          className="input"
-          aria-label="Editor"
-          value={editor}
-          onChange={(e) => {
-            const v = e.target.value as Editor;
-            setEditor(v);
-            try {
-              localStorage.setItem(EDITOR_KEY, v);
-            } catch {
-              // remembered for this page only
-            }
-          }}
-        >
-          {EDITORS.map(([s, label]) => (
-            <option key={s} value={s}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <details className="small editor-config">
-        <summary className="muted">Or add the box to ~/.ssh/config</summary>
-        <Copyable label="SSH config" value={sshConfig(`agentbox-${p.id}`, host, port)} />
-      </details>
-    </div>
+    <a className="btn" href={remoteSshUrl(editor, boxHost(box), port)}>
+      <Icon name="code" size={16} /> {name}
+    </a>
+  );
+}
+
+/** Which editor "Open in VS Code" uses. */
+export function EditorPicker({
+  editor,
+  onChange,
+}: {
+  editor: Editor;
+  onChange: (v: Editor) => void;
+}) {
+  return (
+    <label className="editor-pick">
+      <span className="muted small">Remote-SSH editor</span>
+      <select className="input" value={editor} onChange={(e) => onChange(e.target.value as Editor)}>
+        {EDITORS.map(([s, label]) => (
+          <option key={s} value={s}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
