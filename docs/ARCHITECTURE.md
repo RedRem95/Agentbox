@@ -122,6 +122,11 @@ The built-in runner runs in the server process and talks to Docker over its sock
   (AES-256-GCM) with the key in `<data>/server.key` or `AGENTBOX_SECRET_KEY`.
 - **Box image:** toolchains are installed on first start into the tools volume, so the image
   stays small; the health check turns healthy once repositories are cloned and set up.
+- **Setup steps:** the entrypoint plans its steps from the spec and writes them to
+  `/run/agentbox/progress.json`; the health check prints that file, and the server reads it from
+  the container's health log (every 3 s while the box is starting, also through remote runners).
+  agentboxd reports its own steps (agents, browser, plugins) as `setup` messages on its link.
+  `BoxStatus.setup` is both lists, empty once everything is done.
 
 ## Agents in a box (milestone 3)
 

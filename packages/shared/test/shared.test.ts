@@ -4,6 +4,7 @@ import {
   isRepoUrl,
   parseAgentboxFile,
   parseMemoryGb,
+  parseSetupSteps,
   pendingSections,
   repoKey,
   repoNameFromUrl,
@@ -68,5 +69,26 @@ describe(".agentbox.yaml", () => {
     expect(() =>
       parseAgentboxFile("version: 1\nagents: { claude: { start: everywhere } }\n"),
     ).toThrow("agents.claude.start");
+  });
+});
+
+describe("setup steps", () => {
+  test("read from a box's health check output", () => {
+    const line = JSON.stringify({
+      steps: [
+        { label: "Install Node 22", state: "done" },
+        { label: "Clone app", state: "running" },
+      ],
+    });
+    expect(parseSetupSteps(`${line}\n`)).toEqual([
+      { label: "Install Node 22", state: "done", detail: null },
+      { label: "Clone app", state: "running", detail: null },
+    ]);
+    // the check also prints errors before it; older box images print nothing
+    expect(parseSetupSteps(`cat: no such file\n${line}`)).toHaveLength(2);
+    expect(parseSetupSteps("")).toEqual([]);
+    expect(parseSetupSteps(null)).toEqual([]);
+    expect(parseSetupSteps('{"steps": [{"label": "x", "state": "unknown"}]}')).toEqual([]);
+    expect(parseSetupSteps("{not json")).toEqual([]);
   });
 });

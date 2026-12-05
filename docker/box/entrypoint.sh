@@ -14,7 +14,7 @@ SPEC=/etc/agentbox/spec.json
 DONE=$TOOLS/.installed
 
 mkdir -p /etc/agentbox /run/agentbox "$DONE"
-rm -f /run/agentbox/ready
+rm -f /run/agentbox/ready /run/agentbox/progress.json
 printf '%s\n' "${AGENTBOX_SPEC:-}" > "$SPEC"
 jq -e 'type == "object"' "$SPEC" >/dev/null 2>&1 || { warn "AGENTBOX_SPEC is missing or not JSON"; echo '{}' > "$SPEC"; }
 chmod 644 "$SPEC"
@@ -22,6 +22,71 @@ spec() { jq -r "$@" "$SPEC"; }
 as_dev() { runuser -u "$DEV" -- env HOME="$DEV_HOME" USER="$DEV" LOGNAME="$DEV" PATH="$PATH" "$@"; }
 
 log "project $(spec '.project.name // "?"') ($(spec '.project.id // "?"'))"
+
+# ---------------------------------------------------------------- setup steps
+# What this start will do, step by step, in /run/agentbox/progress.json. The health check prints
+# it and the server shows it in the web UI. Only steps with something to do are listed.
+PROGRESS=/run/agentbox/progress.json
+STEP_LABELS=()
+STEP_STATES=()
+declare -A STEP_INDEX=()
+
+step_add() {  # <key> <label>
+  STEP_INDEX[$1]=${#STEP_LABELS[@]}
+  STEP_LABELS+=("$2")
+  STEP_STATES+=(pending)
+}
+
+step_write() {
+  local args=() i
+  for i in "${!STEP_LABELS[@]}"; do args+=("${STEP_LABELS[$i]}" "${STEP_STATES[$i]}"); done
+  jq -cn '{steps: [$ARGS.positional | range(0; length; 2) as $i | {label: .[$i], state: .[$i + 1]}]}' \
+    --args "${args[@]}" > "$PROGRESS.tmp" && mv "$PROGRESS.tmp" "$PROGRESS"
+  chmod 644 "$PROGRESS"
+}
+
+step_set() {  # <key> <running|done|failed>: nothing for a step that wasn't planned
+  local i=${STEP_INDEX[$1]:-}
+  [[ -n "$i" ]] || return 0
+  STEP_STATES[i]=$2
+  step_write
+}
+step_start()  { step_set "$1" running; }
+step_done()   { step_set "$1" "done"; }
+step_failed() { step_set "$1" failed; }
+
+toolchain_label() {  # <name[@version]>: like toolchainLabel() in packages/shared
+  local name=${1%%@*} ver=""
+  [[ "$1" == *@* ]] && ver=" ${1#*@}"
+  case "$name" in
+    python) name=Python ;; node) name=Node ;; yarn) name=Yarn ;; bun) name=Bun ;; dotnet) name=.NET ;;
+    jdk) name=JDK ;; android-sdk) name="Android SDK" ;; go) name=Go ;; rust) name=Rust ;;
+    gradle) name=Gradle ;;
+  esac
+  echo "$name$ver"
+}
+
+mapfile -t PACKAGES < <(spec '.packages // [] | .[]')
+if spec '[.helpers // [] | .[] | select(.adb)] | length > 0' | grep -q true; then PACKAGES+=(adb); fi
+for p in "${PACKAGES[@]}"; do
+  if ! dpkg -s "$p" >/dev/null 2>&1; then step_add packages "Install system packages"; break; fi
+done
+while IFS= read -r t; do
+  [[ -n "$t" && ! -f "$DONE/$t" ]] && step_add "toolchain:$t" "Install $(toolchain_label "$t")"
+done < <(spec '.toolchains // [] | .[]')
+while IFS=$'\t' read -r name has_setup; do
+  [[ -d "/src/$name/.git" ]] || step_add "clone:$name" "Clone $name"
+  if [[ "$has_setup" == true && ! -f "/src/$name/.git/agentbox-setup-done" ]]; then
+    step_add "setup:$name" "Set up $name"
+  fi
+done < <(spec -r '.repos // [] | .[] | [.name, ((.setup // "") != "" | tostring)] | @tsv')
+if [[ "$(spec '.desktop.enabled // false')" == true ]]; then
+  if ! dpkg -s xvfb >/dev/null 2>&1 \
+    || { [[ "$(spec '.desktop.rustdesk // false')" == true ]] && ! command -v rustdesk >/dev/null; }; then
+    step_add desktop "Install the desktop"
+  fi
+fi
+step_write
 
 # ---------------------------------------------------------------- user and volumes
 mkdir -p /persist/logins
@@ -88,9 +153,13 @@ apt_install() {
   apt-get install -y -qq --no-install-recommends "${missing[@]}"
 }
 
-mapfile -t PACKAGES < <(spec '.packages // [] | .[]')
-if spec '[.helpers // [] | .[] | select(.adb)] | length > 0' | grep -q true; then PACKAGES+=(adb); fi
-if ((${#PACKAGES[@]})); then apt_install "${PACKAGES[@]}" || warn "installing ${PACKAGES[*]} failed"; fi
+if ((${#PACKAGES[@]})); then
+  step_start packages
+  if apt_install "${PACKAGES[@]}"; then step_done packages; else
+    step_failed packages
+    warn "installing ${PACKAGES[*]} failed"
+  fi
+fi
 
 # ---------------------------------------------------------------- toolchains
 arch() { case "$(dpkg --print-architecture)" in amd64) echo "${1:-x64}" ;; arm64) echo "${2:-arm64}" ;; esac; }
@@ -187,7 +256,14 @@ install_toolchain() {  # <name[@version]>
 while IFS= read -r t; do
   [[ -z "$t" ]] && continue
   [[ -f "$DONE/$t" ]] && continue
-  if install_toolchain "$t"; then as_dev touch "$DONE/$t"; else warn "installing $t failed"; fi
+  step_start "toolchain:$t"
+  if install_toolchain "$t"; then
+    as_dev touch "$DONE/$t"
+    step_done "toolchain:$t"
+  else
+    step_failed "toolchain:$t"
+    warn "installing $t failed"
+  fi
 done < <(spec '.toolchains // [] | .[]')
 
 # ---------------------------------------------------------------- repositories
@@ -212,17 +288,27 @@ while IFS= read -r r; do
     fi
   else
     log "clone $url -> $dir"
+    step_start "clone:$name"
     as_dev git clone --quiet --branch "$base" "$url" "$dir" 2>/dev/null \
       || as_dev git clone --quiet "$url" "$dir" \
-      || { warn "cloning $url failed (private repositories need GitHub access in Settings › Git, a gh login or the box's SSH key)"; continue; }
+      || {
+        step_failed "clone:$name"
+        step_failed "setup:$name"
+        warn "cloning $url failed (private repositories need GitHub access in Settings › Git, a gh login or the box's SSH key)"
+        continue
+      }
+    step_done "clone:$name"
   fi
   setup=$(jq -r '.setup // empty' <<<"$r")
   # The setup command runs until it succeeded once (marker in .git, ignored by git).
   if [[ -n "$setup" && ! -f "$dir/.git/agentbox-setup-done" ]]; then
     log "setup $name: $setup"
+    step_start "setup:$name"
     if (cd "$dir" && as_dev bash -lc "$setup"); then
       as_dev touch "$dir/.git/agentbox-setup-done"
+      step_done "setup:$name"
     else
+      step_failed "setup:$name"
       warn "setup of $name failed; it runs again on the next start"
     fi
   fi
@@ -296,11 +382,16 @@ configure_rustdesk() {
 
 if [[ "$(spec '.desktop.enabled // false')" == true ]]; then
   RD_ON=0
+  DESKTOP_OK=1
   [[ "$(spec '.desktop.rustdesk // false')" == true ]] && RD_ON=1
+  step_start desktop
   apt_install xvfb x11-utils x11-xserver-utils openbox tint2 xterm dbus-x11 x11vnc \
               fonts-dejavu-core libfontconfig1 libice6 libsm6 xdg-utils \
-    || warn "installing the desktop failed"
-  if ((RD_ON)); then { install_rustdesk && configure_rustdesk; } || RD_ON=0; fi
+    || { warn "installing the desktop failed"; DESKTOP_OK=0; }
+  if ((RD_ON)); then
+    if install_rustdesk; then configure_rustdesk || RD_ON=0; else RD_ON=0; DESKTOP_OK=0; fi
+  fi
+  if ((DESKTOP_OK)); then step_done desktop; else step_failed desktop; fi
   mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
   log "desktop on DISPLAY=:0 (RustDesk: $RD_ON)"
   runuser -u "$DEV" -- env HOME="$DEV_HOME" USER="$DEV" PATH="$PATH" \

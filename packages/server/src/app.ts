@@ -315,6 +315,12 @@ export function createApp(opts: AppOptions) {
     });
     webhooks.emit("question.asked", q.project, { question: q });
   };
+  boxes.setupOf = (p) => links.setup(p);
+  // open pages refresh the project list and the box (the sidebar shows each box's state)
+  boxes.onStateChange = () => {
+    hub.emit("all", { type: "changed", what: "projects" });
+    hub.emit("all", { type: "changed", what: "box" });
+  };
   boxes.onFailed = (p, detail) => {
     const name = projectName(p);
     void push.send({

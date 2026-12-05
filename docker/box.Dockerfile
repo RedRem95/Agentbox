@@ -91,5 +91,7 @@ RUN chmod +x /usr/local/bin/agentbox-entrypoint /usr/local/bin/agentbox-box /usr
 
 EXPOSE 22
 # Ready once toolchains are installed and repositories cloned (can take a while the first time).
-HEALTHCHECK --interval=5s --timeout=3s --start-period=1h --retries=3 CMD test -f /run/agentbox/ready
+# The check prints the setup steps; the server reads them from the health log for the web UI.
+HEALTHCHECK --interval=5s --timeout=3s --start-period=1h --retries=3 \
+  CMD cat /run/agentbox/progress.json 2>/dev/null; test -f /run/agentbox/ready
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/agentbox-entrypoint"]

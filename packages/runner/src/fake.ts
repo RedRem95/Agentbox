@@ -53,6 +53,8 @@ const LOGS: Record<string, string[]> = {
  */
 export class FakeDocker implements DockerApi {
   containers = new Map<string, FakeContainer>();
+  /** The health a started container reports (the demo: a box still setting up). */
+  health?: (spec: ContainerSpec) => { status: string; output: string } | null;
   networks = new Map<string, Record<string, string>>();
   volumes = new Map<string, Record<string, string>>();
   images = new Set<string>();
@@ -134,6 +136,7 @@ export class FakeDocker implements DockerApi {
         labels: { ...spec.labels },
         status: "created",
         health: null,
+        healthOutput: null,
         startedAt: null,
         restarts: 0,
         oomKilled: false,
@@ -155,6 +158,9 @@ export class FakeDocker implements DockerApi {
     c.state.status = "running";
     c.state.startedAt = this.now();
     c.state.exitCode = null;
+    const h = this.health?.(c.spec) ?? null;
+    c.state.health = h?.status ?? null;
+    c.state.healthOutput = h?.output ?? null;
   }
 
   async stop(name: string): Promise<void> {

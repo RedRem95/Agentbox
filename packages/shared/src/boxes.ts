@@ -146,6 +146,38 @@ export const containerInfoSchema = z
 export type ContainerInfo = z.infer<typeof containerInfoSchema>;
 
 export const boxStateSchema = z.enum(["stopped", "starting", "running", "stopping", "error"]);
+
+export const setupStepStateSchema = z.enum(["pending", "running", "done", "failed"]);
+export type SetupStepState = z.infer<typeof setupStepStateSchema>;
+
+/** One step of setting up a box: installing a toolchain, cloning a repository, an agent, … */
+export const setupStepSchema = z
+  .object({
+    label: z.string(),
+    state: setupStepStateSchema,
+    /** Why it failed, when known (the box's own steps: see its log). */
+    detail: z.string().nullable().default(null),
+  })
+  .meta({ id: "SetupStep" });
+export type SetupStep = z.infer<typeof setupStepSchema>;
+
+/**
+ * Reads the steps the box's entrypoint prints in its health check (one JSON line
+ * `{"steps":[{"label":…,"state":…}]}`); anything else (older box images) gives none.
+ */
+export function parseSetupSteps(output: string | null | undefined): SetupStep[] {
+  if (!output) return [];
+  for (const line of output.split("\n")) {
+    if (!line.trimStart().startsWith("{")) continue;
+    try {
+      const steps = z.object({ steps: z.array(setupStepSchema) }).safeParse(JSON.parse(line));
+      if (steps.success) return steps.data.steps;
+    } catch {
+      // not JSON
+    }
+  }
+  return [];
+}
 export type BoxState = z.infer<typeof boxStateSchema>;
 
 export const boxStatusSchema = z
@@ -165,6 +197,12 @@ export const boxStatusSchema = z
      * machine (the web UI uses the address it was opened with).
      */
     host: z.string().nullable(),
+    /**
+     * Setting the box up, in order: the box's own steps (toolchains, repositories, desktop), then
+     * agentboxd's (agents, browser, plugins). Empty when everything is done; failed steps stay
+     * until the box starts again.
+     */
+    setup: z.array(setupStepSchema),
     containers: z.array(containerInfoSchema),
   })
   .meta({ id: "BoxStatus" });

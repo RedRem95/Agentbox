@@ -99,11 +99,29 @@ export function Wordmark({ size, cursor = true }: { size?: number; cursor?: bool
 
 const STATUS: Record<ProjectStatus, { label: string; cls: string; dot: string }> = {
   stopped: { label: "Stopped", cls: "pill-stopped", dot: "" },
-  starting: { label: "Starting", cls: "pill-accent", dot: "" },
+  starting: { label: "Starting", cls: "pill-accent", dot: "dot-accent dot-pulse" },
   running: { label: "Running", cls: "pill-running", dot: "dot-ok" },
-  stopping: { label: "Stopping", cls: "pill-warn", dot: "" },
-  error: { label: "Error", cls: "pill-warn", dot: "" },
+  stopping: { label: "Stopping", cls: "pill-warn", dot: "dot-warn dot-pulse" },
+  error: { label: "Error", cls: "pill-warn", dot: "dot-bad" },
 };
+
+/**
+ * A project's state as a dot: stopped (grey), starting and stopping (pulsing), running (green),
+ * an error (red), and an agent waiting for an answer (hot) above all but an error.
+ */
+export function ProjectDot({ status, waiting }: { status: ProjectStatus; waiting?: boolean }) {
+  const ask = waiting && status !== "error";
+  const s = STATUS[status];
+  const label = ask ? "Waiting for you" : s.label;
+  return (
+    <span
+      className={`dot ${ask ? "dot-hot" : s.dot}`}
+      role="img"
+      aria-label={label}
+      title={label}
+    />
+  );
+}
 
 export function StatusPill({ status }: { status: ProjectStatus }) {
   const s = STATUS[status];

@@ -55,6 +55,7 @@ for _ in $(seq 1 90); do
   status=$(api GET /api/v1/projects/e2e/box)
   state=$(jq -r .state <<<"$status")
   [[ "$state" == running || "$state" == error ]] && break
+  jq -r '"  " + (.detail // "")' <<<"$status"
   sleep 5
 done
 echo "box: $state"
@@ -77,6 +78,11 @@ docker exec -u dev abe2e-e2e bash -lc '
   agentbox-box lease db 5 e2e | grep -q "is yours"
   agentbox-box release db | grep -q released
 '
+# setup steps: planned from the spec, printed by the health check, read by the server
+docker exec abe2e-e2e jq -e '[.steps[] | select(.state == "done") | .label]
+  | (index("Clone is-plain-obj") != null) and (index("Set up is-plain-obj") != null)' \
+  /run/agentbox/progress.json >/dev/null
+docker inspect abe2e-e2e --format '{{json .State.Health.Log}}' | jq -e 'last.Output | contains("Clone is-plain-obj")' >/dev/null
 echo "box checks passed"
 
 # ---- agents: the box's daemon links up, a session runs over ACP, a permission becomes a question

@@ -661,7 +661,9 @@ export type BoxToServer =
   | { t: "logins"; logins: AgentId[]; installed: AgentId[] }
   | { t: "tunnel.close"; ch: number }
   | { t: "res"; id: number; ok: boolean; data?: unknown; error?: string }
-  | { t: "plugins"; status: import("./agent-plugins.ts").PluginStatus[] };
+  | { t: "plugins"; status: import("./agent-plugins.ts").PluginStatus[] }
+  /** agentboxd's setup steps (agents, browser, plugins), sent on every change and reconnect. */
+  | { t: "setup"; steps: import("./boxes.ts").SetupStep[] };
 
 /** Binary frames on the link: 4-byte channel number, then the payload. */
 export function tunnelFrame(ch: number, data: Uint8Array): Uint8Array {

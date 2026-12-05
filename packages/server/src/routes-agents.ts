@@ -522,7 +522,8 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       method: "get",
       path: "/api/v1/stream",
       tags: ["Sessions"],
-      summary: "Server-sent events whenever sessions or questions change (to refresh lists)",
+      summary:
+        "Server-sent events whenever sessions, questions or a box's state change (to refresh lists)",
       responses: eventStream,
     }),
     (c) =>

@@ -216,24 +216,47 @@ async function run(cmd: string[], log: Log, env: Record<string, string> = {}): P
   return true;
 }
 
-/** npm packages of the enabled agents, into the tools volume; once per package list. */
-export async function installAgents(
-  paths: SetupPaths,
-  config: BoxConfig,
-  log: Log,
-): Promise<boolean> {
-  let changed = false;
-  for (const a of config.agents.filter((x) => x.enabled)) {
-    const marker = join(paths.tools, ".installed", `agent-${a.id}`);
-    const want = a.packages.join(" ");
-    if (read(marker).trim() === want && installedAgents().includes(a.id)) continue;
-    log(`installing ${AGENTS[a.id].name}: ${want}`);
-    if (await run(["npm", "install", "-g", "--no-fund", "--no-audit", ...a.packages], log)) {
-      write(marker, `${want}\n`);
-      changed = true;
-    }
+type BoxAgent = BoxConfig["agents"][number];
+
+const agentMarker = (paths: SetupPaths, a: BoxAgent) =>
+  join(paths.tools, ".installed", `agent-${a.id}`);
+
+/** Enabled agents whose npm packages are not installed (in this version). */
+export function agentsToInstall(paths: SetupPaths, config: BoxConfig): BoxAgent[] {
+  const installed = installedAgents();
+  return config.agents.filter(
+    (a) =>
+      a.enabled &&
+      !(read(agentMarker(paths, a)).trim() === a.packages.join(" ") && installed.includes(a.id)),
+  );
+}
+
+/** An agent's npm packages, into the tools volume; once per package list. */
+export async function installAgent(paths: SetupPaths, a: BoxAgent, log: Log): Promise<boolean> {
+  const want = a.packages.join(" ");
+  log(`installing ${AGENTS[a.id].name}: ${want}`);
+  if (!(await run(["npm", "install", "-g", "--no-fund", "--no-audit", ...a.packages], log))) {
+    return false;
   }
-  return changed;
+  write(agentMarker(paths, a), `${want}\n`);
+  return true;
+}
+
+function browserPlan(paths: SetupPaths, config: BoxConfig) {
+  const b = config.mcp.browser;
+  const pkg = config.browser ? b?.args?.find((a) => a.startsWith("@playwright/mcp@")) : undefined;
+  if (!pkg) return null;
+  return {
+    pkg,
+    deps: join(paths.run, ".playwright-deps"),
+    marker: join(paths.tools, "ms-playwright", `.agentbox-${pkg.replace(/[^a-z0-9.@-]/gi, "_")}`),
+  };
+}
+
+/** Whether the `browser` MCP server still needs Chromium or its system libraries. */
+export function browserToInstall(paths: SetupPaths, config: BoxConfig): boolean {
+  const p = browserPlan(paths, config);
+  return p !== null && !(existsSync(p.deps) && existsSync(p.marker));
 }
 
 /** Chromium for the `browser` MCP server: into the tools volume, system libraries per container. */
@@ -241,31 +264,26 @@ export async function installBrowser(
   paths: SetupPaths,
   config: BoxConfig,
   log: Log,
-): Promise<void> {
-  const b = config.mcp.browser;
-  if (!config.browser || !b?.args) return;
-  const pkg = b.args.find((a) => a.startsWith("@playwright/mcp@"));
-  if (!pkg) return;
+): Promise<boolean> {
+  const p = browserPlan(paths, config);
+  if (!p) return true;
   const env = { PLAYWRIGHT_BROWSERS_PATH: join(paths.tools, "ms-playwright") };
-  const cli = ["npx", "-y", "-p", pkg, "playwright"];
-  const deps = join(paths.run, ".playwright-deps");
-  if (!existsSync(deps)) {
+  const cli = ["npx", "-y", "-p", p.pkg, "playwright"];
+  let deps = true;
+  if (!existsSync(p.deps)) {
     log("installing the browser's system libraries");
-    const ok = await run(
+    deps = await run(
       ["sudo", "-n", "env", `PATH=${process.env.PATH ?? ""}`, ...cli, "install-deps", "chromium"],
       log,
       env,
     );
-    if (ok) write(deps, "");
+    if (deps) write(p.deps, "");
   }
-  const marker = join(
-    paths.tools,
-    "ms-playwright",
-    `.agentbox-${pkg.replace(/[^a-z0-9.@-]/gi, "_")}`,
-  );
-  if (existsSync(marker)) return;
+  if (existsSync(p.marker)) return deps;
   log("installing Chromium for the browser MCP server");
-  if (await run([...cli, "install", "chromium"], log, env)) write(marker, "");
+  if (!(await run([...cli, "install", "chromium"], log, env))) return false;
+  write(p.marker, "");
+  return deps;
 }
 
 // ---------------------------------------------------------------- desktop
