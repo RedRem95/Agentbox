@@ -6,6 +6,8 @@
  *
  *   bun run screenshots                 # all, into docs/screenshots
  *   bun run screenshots --out /tmp/x    # somewhere else (CI uses this as a UI smoke test)
+ *   SHOTS_ONLY='^project-' SHOTS_FULL=1 bun run screenshots --out /tmp/x
+ *                                       # only matching names, whole pages (for trying layouts)
  */
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -35,6 +37,8 @@ const OUT = outArg > -1 ? resolve(process.argv[outArg + 1] ?? "") : join(ROOT, "
 const PASSWORD = "demo-password-123";
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
+const ONLY = process.env.SHOTS_ONLY ? new RegExp(process.env.SHOTS_ONLY) : null;
+const FULL = process.env.SHOTS_FULL === "1";
 
 async function waitFor(url: string) {
   for (let i = 0; i < 100; i++) {
@@ -180,11 +184,15 @@ async function main() {
       page.on("console", (m) => {
         if (m.type() === "error") errors.push(`${name}: ${m.text()}`);
       });
+      if (ONLY && !ONLY.test(name)) {
+        await ctx.close();
+        return;
+      }
       await go(page);
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(150);
       const file = `${name}-${theme}-${opts.app ? "app" : opts.phone ? "phone" : "desktop"}.png`;
-      await page.screenshot({ path: join(OUT, file) });
+      await page.screenshot({ path: join(OUT, file), fullPage: FULL });
       console.log(`  ${file}`);
       await ctx.close();
     };
@@ -243,10 +251,10 @@ async function main() {
     await shoot("projects-list", { phone: true }, open("/projects", "Jourfold"));
     await shoot("project-overview", {}, open("/projects/mosaicast", "Origin"));
     await shoot("project-overview", { phone: true }, open("/projects/mosaicast", "Origin"));
-    // Connect with VS Code over Remote-SSH, the SSH config opened
+    // Connect with VS Code over Remote-SSH, the other ways opened
     const connect = async (page: Page) => {
       await open("/projects/mosaicast", "Origin")(page);
-      const more = page.getByText("Or add the box to ~/.ssh/config").filter({ visible: true });
+      const more = page.getByText("More ways to connect").filter({ visible: true });
       await more.click();
       await page.getByRole("heading", { name: "Connect" }).evaluate((el) => {
         window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70);

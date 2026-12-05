@@ -321,9 +321,10 @@ agentbox doesn't set up hbbs, hbbr or the API server: it works with whatever run
 
 **Open in VS Code** (Project › General) puts a button in the project's Connect card that opens the
 box's `/src` in VS Code on your computer, over the box's SSH port with the Remote-SSH extension. The
-link carries host, port and user, so no `~/.ssh/config` entry is needed; one is shown for editors
-that only connect to named hosts. Cursor, Windsurf, VSCodium (with open-remote-ssh) and VS Code
-Insiders work the same way; the choice is remembered in the browser. It uses your SSH key from
+link carries host, port and user, so no `~/.ssh/config` entry is needed; one is under "More ways
+to connect" for editors that only connect to named hosts. Cursor, Windsurf, VSCodium (with
+open-remote-ssh) and VS Code Insiders work the same way; pick one under "More ways to connect",
+the choice is remembered in the browser. It uses your SSH key from
 Settings, and VS Code installs its server in the box's home on the first connection, so it stays
 for the next one. `.agentbox.yaml`: `vscode: { remote: true }`.
 
