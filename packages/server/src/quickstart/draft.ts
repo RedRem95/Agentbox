@@ -8,6 +8,7 @@ import {
   DEFAULT_BASE_BRANCH,
   DEFAULT_BOX,
   DEFAULT_DESKTOP,
+  DEFAULT_VSCODE,
   type Decision,
   type Draft,
   type FileEntry,
@@ -310,6 +311,7 @@ function agentPart(
     if (/^\d{3,4}x\d{3,4}$/.test(d.resolution)) out.desktop = d;
     else notes.push(`Desktop resolution "${d.resolution}" is not a size like 1600x900; left out.`);
   }
+  if (file.vscode?.remote) out.vscode = { ...DEFAULT_VSCODE, ...file.vscode, remote: true };
   return out;
 }
 

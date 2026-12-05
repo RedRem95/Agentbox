@@ -285,6 +285,16 @@ export const desktopSchema = z
 export type Desktop = z.infer<typeof desktopSchema>;
 export const DEFAULT_DESKTOP: Desktop = { enabled: false, rustdesk: false, resolution: "1600x900" };
 
+/** VS Code with the box: remote development over the box's SSH port. */
+export const vscodeSchema = z
+  .object({
+    /** "Open in VS Code" (Remote-SSH) in the project. */
+    remote: z.boolean(),
+  })
+  .meta({ id: "VsCode" });
+export type VsCode = z.infer<typeof vscodeSchema>;
+export const DEFAULT_VSCODE: VsCode = { remote: false };
+
 const hostPort = z
   .string()
   .max(253)

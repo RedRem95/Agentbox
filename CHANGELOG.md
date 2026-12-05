@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Highlights
 
+- **Open in VS Code:** a button opens the box in VS Code (or Cursor, VSCodium, …) on your computer,
+  over SSH with Remote-SSH, without setting anything up.
+
+### Added
+
+- Project › General › VS Code: "Open in VS Code" adds a Remote-SSH link to the Connect card that
+  opens the box's `/src` in VS Code, VS Code Insiders, Cursor, Windsurf or VSCodium, plus an
+  `~/.ssh/config` entry for editors that need one. `.agentbox.yaml`: `vscode: { remote: true }`;
+  API: `vscode` on projects.
+
+### Highlights
+
 - **Updates:** agentbox looks for a new version once a day and says so at the top of the page,
   with its release notes. Settings › About turns it off or looks right away.
 - **What's new:** after an update, the first sign-in shows the highlights of every version since
