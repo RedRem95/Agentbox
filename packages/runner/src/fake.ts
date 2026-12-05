@@ -97,7 +97,13 @@ export class FakeDocker implements DockerApi {
   }
 
   async facts(): Promise<HostFacts> {
-    return { version: "29.0.4", cpus: 16, memoryBytes: 64 * 1024 ** 3, runtimes: ["runc"] };
+    return {
+      name: "docker-host",
+      version: "29.0.4",
+      cpus: 16,
+      memoryBytes: 64 * 1024 ** 3,
+      runtimes: ["runc"],
+    };
   }
 
   async diskUsage(): Promise<DiskUsage> {

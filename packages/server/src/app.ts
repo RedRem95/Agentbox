@@ -126,10 +126,10 @@ function kvmGid(): number | null {
   }
 }
 
-function hostInfo() {
+function hostInfo(name?: string) {
   const kvm = hasKvm();
   return {
-    name: process.env.AGENTBOX_HOST_NAME || hostname(),
+    name: name || process.env.AGENTBOX_HOST_NAME || hostname(),
     cpus: cpus().length,
     memoryGb: Math.round((totalmem() / 1024 ** 3) * 10) / 10,
     platform: process.platform,
@@ -631,7 +631,7 @@ export function createApp(opts: AppOptions) {
           version: VERSION,
           codename: codename(VERSION),
           role: "server" as const,
-          host: hostInfo(),
+          host: hostInfo(opts.runner?.hostName),
           publicUrl: process.env.AGENTBOX_PUBLIC_URL?.replace(/\/+$/, "") || null,
         },
         200,

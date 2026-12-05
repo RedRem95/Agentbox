@@ -26,6 +26,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   `PUT /api/v1/settings/updates`, `GET /api/v1/releases`, `GET /api/v1/whats-new`,
   `POST /api/v1/whats-new/seen`.
 
+### Fixed
+
+- The built-in runner is named after the Docker host instead of the server container's ID, and
+  a runner on another machine without `AGENTBOX_HOST_NAME` shows that machine's name for SSH,
+  RustDesk and app ports instead of its runner name. `AGENTBOX_HOST_NAME` still wins.
+
 ## [1.0.0-rc.2] - 2026-12-04 – “Zealous Zebra”
 
 The second release candidate: 1.0.0-rc.1 with a fixed release workflow, which didn't publish the
