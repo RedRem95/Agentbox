@@ -21,6 +21,7 @@ import {
   repoNameFromUrl,
   type SuggestionSection,
   type Suggestions,
+  type VsCode,
 } from "@agentbox/shared";
 import { eq } from "drizzle-orm";
 import { record } from "./audit.ts";
@@ -603,9 +604,9 @@ export class Follows {
       if (d) {
         changes.push({
           section: "agents",
-          label: "Open in VS Code (Remote-SSH)",
-          current: p.vscode.remote ? "on" : "off",
-          next: nv.remote ? "on" : "off",
+          label: "VS Code",
+          current: vscodeLabel(p.vscode),
+          next: vscodeLabel(nv),
           conflict: d.conflict,
           apply: () => this.projects.update(p.id, { vscode: nv }, actor),
         });
@@ -714,4 +715,15 @@ export class Follows {
     this.save(id, s);
     return { notes };
   }
+}
+
+/** "browser (OpenVSCode Server), Remote-SSH", or "off". */
+function vscodeLabel(v: VsCode): string {
+  const parts = [
+    ...(v.browser
+      ? [`browser (${v.engine === "microsoft" ? "Microsoft VS Code" : "OpenVSCode Server"})`]
+      : []),
+    ...(v.remote ? ["Remote-SSH"] : []),
+  ];
+  return parts.length ? parts.join(", ") : "off";
 }

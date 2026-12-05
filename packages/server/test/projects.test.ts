@@ -46,17 +46,21 @@ describe("projects", () => {
       box: { cpus: 6, memoryGb: 12 },
     });
     expect(patched.data).toMatchObject({ description: "Tiles", box: { cpus: 6, memoryGb: 12 } });
-    // VS Code over Remote-SSH: off by default, on with a patch, kept by a clone
-    expect(created.data.vscode).toEqual({ remote: false });
+    // VS Code: off by default, on with a patch (only the fields given), kept by a clone
+    expect(created.data.vscode).toEqual({ browser: false, engine: "openvscode", remote: false });
     const vscode = await s.call("PATCH", "/api/v1/projects/mosaicast", {
       vscode: { remote: true },
     });
-    expect(vscode.data.vscode).toEqual({ remote: true });
+    expect(vscode.data.vscode).toEqual({ browser: false, engine: "openvscode", remote: true });
+    const web = await s.call("PATCH", "/api/v1/projects/mosaicast", {
+      vscode: { browser: true },
+    });
+    expect(web.data.vscode).toEqual({ browser: true, engine: "openvscode", remote: true });
 
     const clone = await s.call("POST", "/api/v1/projects/mosaicast/clone", { name: "Mosaicast B" });
     expect(clone.status).toBe(201);
     expect(clone.data.id).toBe("mosaicast-b");
-    expect(clone.data.vscode).toEqual({ remote: true });
+    expect(clone.data.vscode).toEqual({ browser: true, engine: "openvscode", remote: true });
     expect(clone.data.repos.map((r: { name: string }) => r.name)).toEqual([
       "mosaicast-core",
       "mosaicast-web",
@@ -70,6 +74,7 @@ describe("projects", () => {
       "project.delete",
       "project.clone",
       "project.create",
+      "project.update",
       "project.update",
       "project.update",
       "project.create",

@@ -262,6 +262,14 @@ async function main() {
     };
     await shoot("project-connect", {}, connect);
     await shoot("project-connect", { phone: true }, connect);
+    // Project › General › VS Code: in the browser (with its engine) and over Remote-SSH
+    const vscodeCard = async (page: Page) => {
+      await open("/projects/mosaicast?tab=general", "Copy or remove")(page);
+      await page.getByRole("heading", { name: "VS Code" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70);
+      });
+    };
+    await shoot("project-vscode", {}, vscodeCard);
     await shoot("project-repos", {}, open("/projects/mosaicast?tab=repos", "Base branch"));
     await shoot(
       "project-repos",

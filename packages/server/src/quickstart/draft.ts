@@ -311,7 +311,8 @@ function agentPart(
     if (/^\d{3,4}x\d{3,4}$/.test(d.resolution)) out.desktop = d;
     else notes.push(`Desktop resolution "${d.resolution}" is not a size like 1600x900; left out.`);
   }
-  if (file.vscode?.remote) out.vscode = { ...DEFAULT_VSCODE, ...file.vscode, remote: true };
+  if (file.vscode?.remote || file.vscode?.browser)
+    out.vscode = { ...DEFAULT_VSCODE, ...file.vscode };
   return out;
 }
 

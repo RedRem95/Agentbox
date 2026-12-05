@@ -175,7 +175,7 @@ export class Projects {
           files: input.files ?? [],
           secretDecls: (input.secrets ?? []).map(({ value: _v, ...d }) => d),
           desktop: input.desktop ?? null,
-          vscode: input.vscode ?? null,
+          vscode: input.vscode ? { ...DEFAULT_VSCODE, ...input.vscode } : null,
         })
         .run();
       const declared = new Set<string>();
@@ -240,7 +240,9 @@ export class Projects {
         ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
         ...(patch.files !== undefined ? { files: patch.files } : {}),
         ...(patch.desktop !== undefined ? { desktop: patch.desktop } : {}),
-        ...(patch.vscode !== undefined ? { vscode: patch.vscode } : {}),
+        ...(patch.vscode !== undefined
+          ? { vscode: { ...this.get(id).vscode, ...patch.vscode } }
+          : {}),
         updatedAt: nowIso(),
       })
       .where(eq(projects.id, id))

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import type { ListeningPort, PortOrigin } from "@agentbox/shared";
+import { type ListeningPort, type PortOrigin, VSCODE_BOX_PORT } from "@agentbox/shared";
 
 /**
  * What listens in the box, and screenshots of it. Ports are found in /proc/net/tcp{,6}; the
@@ -146,7 +146,8 @@ export function scanPorts(opts: PortScanOptions = {}): Omit<ListeningPort, "http
   const own = [...OWN_COMMANDS, ...(opts.mcpCommands ?? []).filter(Boolean).map(literal)];
   const seen = new Map<number, Omit<ListeningPort, "http" | "label">>();
   for (const s of sockets) {
-    if (seen.has(s.port)) continue;
+    // the browser VS Code: agentbox's own, whoever started it
+    if (seen.has(s.port) || s.port === VSCODE_BOX_PORT) continue;
     const pid = owners.get(s.inode);
     if (pid === undefined) {
       if (OWN_PORTS.has(s.port)) continue;

@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - **Open in VS Code:** a button opens the box in VS Code (or Cursor, VSCodium, …) on your computer,
   over SSH with Remote-SSH, without setting anything up.
+- **VS Code in the browser:** a project can run VS Code in its box and open it in a browser tab,
+  on its own port next to the web UI.
 
 ### Added
 
@@ -17,6 +19,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   opens the box's `/src` in VS Code, VS Code Insiders, Cursor, Windsurf or VSCodium, plus an
   `~/.ssh/config` entry for editors that need one. `.agentbox.yaml`: `vscode: { remote: true }`;
   API: `vscode` on projects.
+- Project › General › VS Code: "VS Code in the browser" installs OpenVSCode Server (or Microsoft's
+  `code serve-web`, selectable) into the box when it starts and puts a VS Code button in the
+  Connect card that opens it in its own tab. The server serves it on a separate port,
+  `AGENTBOX_CODE_PORT` (default 8421; `off` turns it off), with `AGENTBOX_CODE_URL` for reverse
+  proxies; the button signs in with a one-time ticket. `.agentbox.yaml`:
+  `vscode: { browser: true, engine: openvscode }`; API: `vscode.browser`, `vscode.engine` on
+  projects, `vscode` on box status, `GET /api/v1/projects/{id}/code/open`.
+- Docker: the compose file and the image publish port 8421 for VS Code in the browser.
 
 ### Changed
 

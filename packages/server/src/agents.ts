@@ -69,7 +69,7 @@ export class Agents {
     private vault: Vault,
     private projects: Projects,
     private helpers: Helpers,
-    private opts: { names: Names; kvmGid: number | null },
+    private opts: { names: Names; kvmGid: number | null; vscodeWeb?: boolean },
   ) {}
 
   // ---- defaults
@@ -428,6 +428,7 @@ export class Agents {
       mcp,
       browser,
       desktop: p.desktop,
+      vscode: this.opts.vscodeWeb && p.vscode.browser ? { engine: p.vscode.engine } : null,
     };
   }
 }

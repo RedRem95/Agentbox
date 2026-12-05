@@ -151,6 +151,8 @@ export const api = {
   cloneProject: (id: string, name: string) =>
     request<Project>("POST", `/api/v1/projects/${enc(id)}/clone`, { name }),
   exportUrl: (id: string) => `/api/v1/projects/${enc(id)}/export`,
+  /** Opens the project's browser VS Code on the code port (a one-time ticket, then a redirect). */
+  codeUrl: (id: string) => `/api/v1/projects/${enc(id)}/code/open`,
   addRepo: (id: string, r: RepoInput & { detect?: boolean }) =>
     request<{ project: Project; notes: string[] }>("POST", `/api/v1/projects/${enc(id)}/repos`, r),
   patchRepo: (id: string, repoId: number, r: RepoPatch) =>

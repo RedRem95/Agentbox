@@ -146,7 +146,8 @@ export const projectCreateSchema = z.object({
     .max(50)
     .optional(),
   desktop: desktopSchema.optional(),
-  vscode: vscodeSchema.optional(),
+  /** Only the fields given change. */
+  vscode: vscodeSchema.partial().optional(),
   /** Helper plugins to install first (from the repository's .agentbox/plugins/). Existing ones stay. */
   plugins: z
     .array(z.object({ yaml: z.string().min(1).max(100_000) }))
@@ -190,7 +191,8 @@ export const projectPatchSchema = z.object({
   instructions: z.string().max(50_000).optional(),
   files: z.array(fileEntrySchema).max(50).optional(),
   desktop: desktopSchema.optional(),
-  vscode: vscodeSchema.optional(),
+  /** Only the fields given change. */
+  vscode: vscodeSchema.partial().optional(),
 });
 export type ProjectPatch = z.infer<typeof projectPatchSchema>;
 
@@ -300,6 +302,8 @@ export const metaSchema = z.object({
   host: hostInfoSchema,
   /** AGENTBOX_PUBLIC_URL: how browsers and external agents reach the server, if set. */
   publicUrl: z.string().nullable(),
+  /** Whether this server serves VS Code in the browser (AGENTBOX_CODE_PORT is not off). */
+  vscodeWeb: z.boolean(),
 });
 export type Meta = z.infer<typeof metaSchema>;
 

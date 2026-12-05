@@ -38,7 +38,7 @@ ENV AGENTBOX_UI_DIR=/app/ui \
     AGENTBOX_DATA_DIR=/data \
     AGENTBOX_PORT=8420
 VOLUME /data
-EXPOSE 8420
+EXPOSE 8420 8421
 USER bun
 HEALTHCHECK --interval=30s --timeout=5s CMD ["bun", "-e", "fetch('http://127.0.0.1:'+(process.env.AGENTBOX_PORT||8420)+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 ENTRYPOINT ["agentbox"]

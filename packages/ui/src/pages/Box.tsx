@@ -15,7 +15,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Icon, Sheet, Spinner, useToast } from "../components.tsx";
-import { EditorPicker, OpenInEditor, sshConfig, useEditor } from "./VsCode.tsx";
+import { EditorPicker, OpenInBrowser, OpenInEditor, sshConfig, useEditor } from "./VsCode.tsx";
 
 export function useBox(id: string) {
   return useQuery({
@@ -315,6 +315,7 @@ export function Copyable({ label, value }: { label: string; value: string }) {
 
 export function ConnectCard({ p, box }: { p: Project; box: BoxStatus | undefined }) {
   const keys = useQuery({ queryKey: ["ssh-keys"], queryFn: api.sshKeys });
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: 5 * 60_000 });
   const [editor, setEditor] = useEditor();
   const host = boxHost(box);
   const port = box?.sshPort;
@@ -331,6 +332,7 @@ export function ConnectCard({ p, box }: { p: Project; box: BoxStatus | undefined
         >
           <Icon name="terminal" size={16} /> Terminal
         </Link>
+        {p.vscode.browser && meta.data?.vscodeWeb && <OpenInBrowser p={p} box={box} />}
         {code && <OpenInEditor editor={editor} box={box} port={port} />}
       </div>
       {port ? (

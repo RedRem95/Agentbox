@@ -10,6 +10,7 @@ import {
   type ServerToBox,
   type SetupStep,
   tunnelFrame,
+  type VsCodeState,
 } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import { AgentProcess } from "./agent.ts";
@@ -40,6 +41,7 @@ import {
   writeInstructions,
 } from "./setup.ts";
 import { runSteps, type StepRun } from "./setup-steps.ts";
+import { VsCodeServer } from "./vscode.ts";
 
 export interface DaemonOptions {
   serverUrl: string;
@@ -87,6 +89,9 @@ export class Daemon {
   private loginTimer: ReturnType<typeof setInterval> | null = null;
   private ghTimer: ReturnType<typeof setInterval> | null = null;
   private setupRunning: Promise<void> = Promise.resolve();
+  private vscode: VsCodeServer;
+  /** The browser VS Code's state as last reported (the demo sets it without running anything). */
+  private vscodeState: VsCodeState | null = null;
   private log: (msg: string) => void;
   /** Resolves once connected the first time (tests). */
   readonly connected: Promise<void>;
@@ -95,6 +100,7 @@ export class Daemon {
   constructor(private opts: DaemonOptions) {
     this.terminals = new Terminals(opts.paths.run);
     this.log = opts.log ?? ((m) => console.error(`[agentboxd] ${m}`));
+    this.vscode = new VsCodeServer(opts.paths, (state) => this.reportVsCode(state), this.log);
     this.connected = new Promise((r) => {
       this.onConnected = r;
     });
@@ -118,7 +124,13 @@ export class Daemon {
     for (const a of this.agents.values()) a.close();
     this.agents.clear();
     for (const t of this.tunnels.values()) t.end();
+    this.vscode.stop();
     this.ws?.close();
+  }
+
+  private reportVsCode(state: VsCodeState | null): void {
+    this.vscodeState = state;
+    this.send({ t: "vscode", state });
   }
 
   private connect(): void {
@@ -143,7 +155,10 @@ export class Daemon {
         }
       } else {
         const { ch, data } = parseTunnelFrame(new Uint8Array(e.data as ArrayBuffer));
-        this.tunnels.get(ch)?.write(data);
+        const t = this.tunnels.get(ch);
+        // still connecting: kept until the socket is there (HTTP clients talk first)
+        if (t) t.write(data);
+        else this.connecting.get(ch)?.push(data.slice());
       }
     };
     ws.onclose = () => {
@@ -154,6 +169,7 @@ export class Daemon {
       this.agents.clear();
       for (const t of this.tunnels.values()) t.end();
       this.tunnels.clear();
+      this.connecting.clear();
       if (this.stopped) return;
       setTimeout(() => this.connect(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, 30_000);
@@ -181,6 +197,7 @@ export class Daemon {
     });
     // a reconnect in the middle of the setup: the server starts with an empty list
     if (this.setup.length) this.send({ t: "setup", steps: this.setup });
+    if (this.vscodeState) this.send({ t: "vscode", state: this.vscodeState });
   }
 
   /** What the setup does now (agents, browser, plugins), as the web UI shows it. */
@@ -211,6 +228,10 @@ export class Daemon {
     if (config.plugins.length) {
       steps.push({ label: "Install agent plugins", run: (log) => this.syncPlugins(config, log) });
     }
+    const code = config.vscode;
+    if (code && this.vscode.needsInstall(code.engine)) {
+      steps.push({ label: "Install VS Code", run: (log) => this.vscode.install(code.engine, log) });
+    }
     await runSteps(
       steps,
       (list) => {
@@ -219,6 +240,7 @@ export class Daemon {
       },
       this.log,
     );
+    this.vscode.apply(code ? { engine: code.engine, project: config.project.id } : null);
   }
 
   private refreshLogins(): void {
@@ -234,8 +256,9 @@ export class Daemon {
   private applyConfig(config: BoxConfig): void {
     this.config = config;
     if (this.opts.dryRun) {
-      // the demo shows every plugin as installed
+      // the demo shows every plugin as installed and VS Code running
       if (this.opts.demo) {
+        this.reportVsCode(config.vscode ? "ready" : null);
         const at = new Date().toISOString();
         this.send({
           t: "plugins",
@@ -359,6 +382,7 @@ export class Daemon {
         void this.openTunnel(msg.ch, msg.port);
         return;
       case "tunnel.close":
+        this.connecting.delete(msg.ch);
         this.tunnels.get(msg.ch)?.end();
         this.tunnels.delete(msg.ch);
         return;
@@ -504,14 +528,38 @@ export class Daemon {
     }
   }
 
+  /** Tunnels whose socket is still connecting, with what arrived for them meanwhile. */
+  private connecting = new Map<number, Uint8Array[]>();
+
   private async openTunnel(ch: number, port: number): Promise<void> {
+    this.connecting.set(ch, []);
     try {
+      const pending: Uint8Array[] = [];
+      const write = (sock: { write(d: Uint8Array): number }, d: Uint8Array) => {
+        if (pending.length) {
+          pending.push(d);
+          return;
+        }
+        const n = sock.write(d);
+        if (n < d.length) pending.push(d.subarray(Math.max(n, 0)));
+      };
       const sock = await Bun.connect({
         hostname: "127.0.0.1",
         port,
         socket: {
           data: (_s, d) => {
             this.ws?.send(tunnelFrame(ch, new Uint8Array(d)));
+          },
+          drain: (s) => {
+            while (pending.length) {
+              const d = pending[0] as Uint8Array;
+              const n = s.write(d);
+              if (n < d.length) {
+                pending[0] = d.subarray(Math.max(n, 0));
+                return;
+              }
+              pending.shift();
+            }
           },
           close: () => {
             if (this.tunnels.delete(ch)) this.send({ t: "tunnel.close", ch });
@@ -521,8 +569,24 @@ export class Daemon {
           },
         },
       });
-      this.tunnels.set(ch, sock);
+      const early = this.connecting.get(ch);
+      this.connecting.delete(ch);
+      if (!early) {
+        // closed by the server while connecting
+        sock.end();
+        return;
+      }
+      const t = {
+        write: (d: Uint8Array) => {
+          write(sock, d);
+          return d.length;
+        },
+        end: () => sock.end(),
+      };
+      this.tunnels.set(ch, t);
+      for (const d of early) t.write(d);
     } catch {
+      this.connecting.delete(ch);
       this.send({ t: "tunnel.close", ch });
     }
   }

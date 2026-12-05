@@ -1580,10 +1580,11 @@ a.repo-name:hover {
 }
 .connect-open {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .connect-open .btn {
-  flex: 1 1 0;
+  flex: 1 1 130px;
   justify-content: center;
 }
 .connect-more summary {
