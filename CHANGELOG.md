@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-05 – “Zealous Zebra”
+
+The third release candidate: agentbox tells about new versions and what changed, shows a box's setup
+step by step, and the desktop gets a clipboard.
+
 ### Highlights
 
 - **Updates:** agentbox looks for a new version once a day and says so at the top of the page,
@@ -15,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - **Setup progress:** a box's first start shows each step (toolchains, clones, agents, …) and
   which one it is on, and failed steps say so.
 - **Project dots:** the sidebar shows at a glance which boxes run, start, fail or wait for you.
+- **Desktop clipboard:** copy text out of the box's desktop and paste text into it.
 
 ### Added – updates and what's new
 
@@ -447,7 +453,8 @@ attach to over SSH, and optionally Android emulators and a desktop for GUI testi
 - The image is published for `linux/amd64` only.
 - The CLI talks German for now.
 
-[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.3...HEAD
+[1.0.0-rc.3]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.1...v1.0.0-rc.1
 [0.3.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.0...v0.3.1
