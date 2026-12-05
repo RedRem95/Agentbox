@@ -43,6 +43,9 @@ by `seedAccess`. A made-up GitHub (`demoGithub`, `AGENTBOX_DEMO_GITHUB`) has the
 repositories with and without `.agentbox.yaml`, and a user for co-authors (`seedGit`). Agent plugins come from a demo marketplace (`mosaicast/agent-plugins`) and npm; Jourfold has a desktop with RustDesk, and an in-memory RustDesk API server holds the address book (`seedPlugins`). The demo has a second runner, Laptop (8 cores, 32 GB, a GPU), with made-up containers; it joins and connects like a real one. Two devices get notifications (`seedDevices`): a
 phone with some events and a Mac without text; their endpoints are on `.invalid`, so nothing is
 sent anywhere.
+"What's new" shows as after an update from 0.3.1 (`AGENTBOX_DEMO_SEEN`) and is marked seen right
+after its screenshot; a newer release (1.0.0, `AGENTBOX_DEMO_LATEST_RELEASE`) appears only for the
+last screenshots.
 
 ## When to update
 

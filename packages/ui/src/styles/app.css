@@ -1749,6 +1749,18 @@ select.input {
   text-align: left;
 }
 
+/* Release notes: "What's new" and Settings › About */
+.highlights {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.highlights li::marker {
+  color: var(--accent-text);
+}
+
 /* The page the service worker shows when the server can't be reached (src/offline.tsx). */
 .offline {
   min-height: 100dvh;

@@ -42,6 +42,7 @@ import type {
   PushDevice,
   PushDevicePatch,
   Question,
+  ReleaseNote,
   RepoInput,
   RepoPatch,
   Runner,
@@ -63,9 +64,11 @@ import type {
   Token,
   TokenCreate,
   TokenCreated,
+  UpdateStatus,
   Webhook,
   WebhookDelivery,
   WebhookInput,
+  WhatsNew,
 } from "@agentbox/shared";
 
 export class ApiError extends Error {
@@ -129,6 +132,15 @@ export const api = {
   logout: () => request<void>("POST", "/api/v1/auth/logout"),
   meta: () => request<Meta>("GET", "/api/v1/meta"),
   about: () => request<About>("GET", "/api/v1/about"),
+  releases: () => request<ReleaseNote[]>("GET", "/api/v1/releases"),
+  whatsNew: () => request<WhatsNew>("GET", "/api/v1/whats-new"),
+  whatsNewSeen: () => request<{ ok: boolean }>("POST", "/api/v1/whats-new/seen"),
+  updates: () => request<UpdateStatus>("GET", "/api/v1/updates"),
+  checkUpdates: () => request<UpdateStatus>("POST", "/api/v1/updates/check"),
+  skipUpdate: (version: string) =>
+    request<UpdateStatus>("POST", "/api/v1/updates/skip", { version }),
+  setUpdates: (enabled: boolean) =>
+    request<UpdateStatus>("PUT", "/api/v1/settings/updates", { enabled }),
   aboutText: (id: string) => request<{ text: string }>("GET", `/api/v1/about/texts/${enc(id)}`),
   projects: () => request<Project[]>("GET", "/api/v1/projects"),
   project: (id: string) => request<Project>("GET", `/api/v1/projects/${enc(id)}`),

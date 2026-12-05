@@ -18,6 +18,7 @@ import { createApp, mountUi } from "./app.ts";
 import { Auth } from "./auth.ts";
 import { type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
 import { openDb } from "./db/index.ts";
+import { DEFAULT_UPDATE_REPO, githubReleases, type UpdateSource } from "./updates.ts";
 import { Vault } from "./vault.ts";
 
 const USAGE = `agentbox ${VERSION}
@@ -40,6 +41,9 @@ Environment:
   AGENTBOX_PUBLIC_URL       how browsers and external agents reach the server (for passkeys and the
                             URLs shown in Settings › API & MCP; default: from each request)
   AGENTBOX_SECRET_KEY       64 hex characters; default: generated into <data>/server.key
+  AGENTBOX_UPDATE_CHECK     off: never look for new versions (default: once a day, Settings › About)
+  AGENTBOX_UPDATE_REPO      GitHub repository whose releases are new versions (default
+                            ${DEFAULT_UPDATE_REPO}; for forks)
 
 Runner (boxes and helpers on this machine):
   AGENTBOX_RUNNER           local (default), off, or demo (made-up containers, for screenshots)
@@ -119,6 +123,28 @@ function ranges() {
   };
 }
 
+/** Where new versions come from: GitHub releases (a fork's with AGENTBOX_UPDATE_REPO); the demo reads a file. */
+function updateOptions(): { source?: UpdateSource; lockedOff?: boolean } {
+  const env = process.env;
+  const lockedOff = ["off", "false", "0", "no"].includes(
+    (env.AGENTBOX_UPDATE_CHECK ?? "").toLowerCase(),
+  );
+  const demo = env.AGENTBOX_DEMO_LATEST_RELEASE;
+  if (demo) {
+    return {
+      lockedOff,
+      source: {
+        name: "GitHub releases of RedRem95/Agentbox",
+        latest: async () => (existsSync(demo) ? JSON.parse(readFileSync(demo, "utf8")) : null),
+      },
+    };
+  }
+  return {
+    lockedOff,
+    source: githubReleases(env.AGENTBOX_UPDATE_REPO || DEFAULT_UPDATE_REPO, VERSION),
+  };
+}
+
 function runnerOptions(port: number): Partial<BoxOptions> {
   const env = process.env;
   const mode = env.AGENTBOX_RUNNER ?? "local";
@@ -171,9 +197,13 @@ async function server(args: string[]) {
     boxEnv: Object.fromEntries(parsePairs(process.env.AGENTBOX_BOX_ENV)),
     // The demo pretends to have KVM, so screenshots look the same on every machine.
     ...(process.env.AGENTBOX_RUNNER === "demo" ? { host: { kvm: true, gpu: false } } : {}),
+    updates: updateOptions(),
+    // The demo shows "What's new" as after an update from this version.
+    ...(process.env.AGENTBOX_DEMO_SEEN ? { whatsNewSince: process.env.AGENTBOX_DEMO_SEEN } : {}),
   });
   app.services.boxes.start();
   app.services.follows.start();
+  app.services.updates.start();
   const s = Bun.serve({
     port,
     hostname: process.env.AGENTBOX_HOST ?? "0.0.0.0",

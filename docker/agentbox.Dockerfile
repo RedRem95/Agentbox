@@ -16,6 +16,8 @@ COPY packages/ui/package.json packages/ui/
 COPY packages/cli/package.json packages/cli/
 RUN bun install --frozen-lockfile
 COPY packages packages
+# "What's new" in the web UI comes from the changelog's highlights
+COPY CHANGELOG.md ./
 RUN bun run --cwd packages/ui build \
  && bun build --target bun --minify packages/server/src/main.ts --outfile /out/server.js \
  && bun build --target bun --minify packages/cli/src/main.ts --outfile /out/cli.js \

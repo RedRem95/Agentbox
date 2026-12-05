@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Highlights
+
+- **Updates:** agentbox looks for a new version once a day and says so at the top of the page,
+  with its release notes. Settings › About turns it off or looks right away.
+- **What's new:** after an update, the first sign-in shows the highlights of every version since
+  the last one you used, including any you skipped.
+
+### Added – updates and what's new
+
+- The server looks for a newer release once a day (GitHub releases; pre-releases only while running
+  one) and the web UI shows it until it is installed or skipped. Settings › About: on or off,
+  "Check now", and how to update. `AGENTBOX_UPDATE_CHECK=off` turns it off for good,
+  `AGENTBOX_UPDATE_REPO` points a fork at its own releases. Only agentbox's version is sent.
+- "What's new" once per version and user, from the `### Highlights` of each release in this file;
+  skipped versions are included, a new installation shows nothing. Settings › About lists every
+  release's highlights.
+- API: `GET /api/v1/updates`, `POST /api/v1/updates/check`, `POST /api/v1/updates/skip`,
+  `PUT /api/v1/settings/updates`, `GET /api/v1/releases`, `GET /api/v1/whats-new`,
+  `POST /api/v1/whats-new/seen`.
+
 ## [1.0.0-rc.2] - 2026-12-04 – “Zealous Zebra”
 
 The second release candidate: 1.0.0-rc.1 with a fixed release workflow, which didn't publish the
@@ -26,6 +46,18 @@ and helpers, agents and sessions, tasks, GitHub access, agent plugins, runners o
 with snapshots, and an installable app with notifications. It takes over nothing from 0.x (the
 Python MVP): set projects up again in the web UI; a repository's `.agentbox.yaml` does most of it.
 This is a release candidate: try it before 1.0.0.
+
+### Highlights
+
+- **Boxes for coding agents:** each project gets a container with its repositories side by side,
+  the toolchains they need and helpers such as databases, browsers and Android emulators.
+- **Agents in the browser:** Claude Code, Codex, Gemini CLI, opencode, Cline and Qwen Code work in
+  sessions you follow as a chat or a terminal; their questions wait for you on every device.
+- **Tasks that end in a pull request:** an agent works in worktrees of its own, agentbox checks the
+  result, and the task is done when the pull request is merged.
+- **More machines:** runners on other computers take boxes, and projects move between them with
+  their data.
+- **On your phone:** install agentbox as an app and answer agents right from a notification.
 
 ### Added – about
 

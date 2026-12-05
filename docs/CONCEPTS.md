@@ -372,6 +372,20 @@ Agents ask in two ways, both shown as question cards with options and a free-tex
 **needs a human**. Every answer records who gave it – the user in the web UI or an external agent
 with its token name.
 
+## Updates and what's new
+
+Once a day the server asks GitHub whether a newer agentbox is out (only agentbox's version is
+sent; pre-releases only while running one). A newer version shows at the top of every page with its
+release notes until it is installed or skipped ("Not now"). Settings › About turns looking off,
+looks right away and says how to update (`docker compose pull && docker compose up -d`).
+`AGENTBOX_UPDATE_CHECK=off` keeps it off; `AGENTBOX_UPDATE_REPO` points a fork at its own
+releases. A container registry as a second source is planned.
+
+After an update, the first sign-in shows **What's new**: the highlights of every release since the
+version that user saw last, skipped versions included, once. A new installation shows nothing.
+The highlights are the `### Highlights` of each release in CHANGELOG.md, bundled with the server;
+Settings › About lists them for every release.
+
 ## The app and notifications
 
 agentbox installs as an app on phones and desktops (Settings › General › App): its own window

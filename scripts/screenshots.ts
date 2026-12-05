@@ -83,6 +83,9 @@ async function main() {
         AGENTBOX_PUBLIC_URL: "https://agentbox.example.com",
         AGENTBOX_DEMO_PREVIEWS: previews,
         AGENTBOX_DEMO_GITHUB: join(previews, "github.json"),
+        // A newer release appears later (seedUpdate); "What's new" as after an update from 0.3.1.
+        AGENTBOX_DEMO_LATEST_RELEASE: join(previews, "latest-release.json"),
+        AGENTBOX_DEMO_SEEN: "0.3.1",
       },
       stdout: "inherit",
       stderr: "inherit",
@@ -196,6 +199,10 @@ async function main() {
     console.log(`screenshots → ${OUT}`);
     await shoot("signin", { signedIn: false }, open("/", "Sign in"));
     await shoot("signin", { signedIn: false, phone: true }, open("/", "Sign in"));
+    // The first sign-in after an update; then it is seen and stays away.
+    await shoot("whats-new", {}, open("/projects", "Got it"));
+    await shoot("whats-new", { phone: true }, open("/projects", "Got it"));
+    await api("POST", "/api/v1/whats-new/seen");
     await shoot("projects-new-quickstart", {}, quickstart);
     await shoot("projects-new-quickstart", { phone: true }, quickstart);
     const decisions = async (page: Page) => {
@@ -437,6 +444,26 @@ async function main() {
     await shoot("settings-about", { phone: true }, open("/settings?tab=about", "Thank you"));
     await shoot("monitor-audit", {}, open("/monitor?tab=audit", "token.create"));
     await shoot("monitor-audit", { phone: true }, open("/monitor?tab=audit", "token.create"));
+
+    // A newer release is out: the notice on every page and Settings › About › Updates.
+    writeFileSync(
+      join(previews, "latest-release.json"),
+      JSON.stringify({
+        version: "1.0.0",
+        url: "https://github.com/RedRem95/Agentbox/releases/tag/v1.0.0",
+        publishedAt: "2026-12-20T10:00:00Z",
+      }),
+    );
+    await api("POST", "/api/v1/updates/check");
+    await shoot("update-notice", {}, open("/projects", "is out"));
+    await shoot("update-notice", { phone: true }, open("/projects", "is out"));
+    await shoot("settings-about-updates", {}, open("/settings?tab=about", "Check now"));
+    await shoot("settings-about-updates", { phone: true }, async (page: Page) => {
+      await open("/settings?tab=about", "Check now")(page);
+      await page.getByRole("heading", { name: "Updates" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70);
+      });
+    });
   } finally {
     await browser?.close();
     server.kill();

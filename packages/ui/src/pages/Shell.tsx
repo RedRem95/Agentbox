@@ -7,6 +7,7 @@ import { useAppBadge, useStandalone } from "../app.ts";
 import { Icon, type IconName, Logo, Wordmark } from "../components.tsx";
 import { ACCENTS, applyAppearance, currentAccent, currentTheme } from "../theme.ts";
 import { useLiveUpdates } from "./Sessions.tsx";
+import { UpdateNotice, useUpdates, WhatsNewSheet } from "./Updates.tsx";
 
 const NAV: {
   to: "/projects" | "/sessions" | "/tasks" | "/monitor" | "/settings";
@@ -43,6 +44,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: 5 * 60_000 });
   const look = useAppearance();
+  const updates = useUpdates();
   useLiveUpdates();
   const open = useQuery({
     queryKey: ["questions", "open"],
@@ -170,6 +172,16 @@ export function Shell({ children }: { children: ReactNode }) {
                 “{meta.data.codename}”
               </span>
             )}
+            {updates.data?.available && updates.data.latest && (
+              <Link
+                to="/settings"
+                search={{ tab: "about" }}
+                className="mono"
+                style={{ fontSize: 11 }}
+              >
+                {updates.data.latest.version} is out
+              </Link>
+            )}
           </div>
         </div>
       </nav>
@@ -189,7 +201,11 @@ export function Shell({ children }: { children: ReactNode }) {
         ))}
       </nav>
 
-      <main className="main">{children}</main>
+      <main className="main">
+        <UpdateNotice />
+        {children}
+      </main>
+      <WhatsNewSheet />
     </div>
   );
 }
