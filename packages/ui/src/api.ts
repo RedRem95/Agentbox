@@ -68,6 +68,8 @@ import type {
   TaskGroup,
   TaskGroupCreate,
   TaskSettings,
+  Template,
+  TemplatePatch,
   Token,
   TokenCreate,
   TokenCreated,
@@ -167,6 +169,15 @@ export const api = {
   deleteRepo: (id: string, repoId: number) =>
     request<Project>("DELETE", `/api/v1/projects/${enc(id)}/repos/${repoId}`),
   draft: (r: DraftRequest) => request<Draft>("POST", "/api/v1/drafts", r),
+  templates: () => request<Template[]>("GET", "/api/v1/templates"),
+  createTemplate: (
+    t: { name: string; description?: string } & ({ project: string } | { yaml: string }),
+  ) => request<Template>("POST", "/api/v1/templates", t),
+  updateTemplate: (id: string, patch: TemplatePatch) =>
+    request<Template>("PATCH", `/api/v1/templates/${enc(id)}`, patch),
+  deleteTemplate: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/api/v1/templates/${enc(id)}`),
+  templateExportUrl: (id: string) => `/api/v1/templates/${enc(id)}/export`,
   audit: (
     f: { limit?: number; before?: number; target?: string; actor?: string; action?: string } = {},
   ) => {

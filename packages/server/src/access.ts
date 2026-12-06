@@ -58,7 +58,7 @@ export function need(method: string, path: string): Need {
 
 /** Global endpoints a token limited to some projects may still call (lists are filtered). */
 const GLOBAL_FOR_LIMITED = [
-  /^\/api\/v1\/(projects|sessions|questions|tasks|task-groups|agents|meta|stream|mcp)$/,
+  /^\/api\/v1\/(projects|sessions|questions|tasks|task-groups|agents|meta|stream|mcp|templates)$/,
   /^\/api\/v1\/auth\/state$/,
 ];
 

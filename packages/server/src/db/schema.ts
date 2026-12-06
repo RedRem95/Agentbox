@@ -447,3 +447,15 @@ export const taskGroups = sqliteTable("task_groups", {
   createdBy: text("created_by", { mode: "json" }).notNull(),
   createdAt: text("created_at").notNull().default(now),
 });
+
+/** Project templates the users saved or imported (built-in starters live in the code). */
+export const templates = sqliteTable("templates", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  /** The template as project YAML (the .agentbox.yaml format, without repositories). */
+  yaml: text("yaml").notNull(),
+  createdBy: text("created_by", { mode: "json" }).notNull(),
+  createdAt: text("created_at").notNull().default(now),
+  updatedAt: text("updated_at").notNull().default(now),
+});

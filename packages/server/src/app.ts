@@ -66,7 +66,12 @@ import { Ports } from "./ports.ts";
 import { Projects, projectSecretScope } from "./projects.ts";
 import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
-import { draftFromRepo, draftFromRepos, draftFromYaml } from "./quickstart/draft.ts";
+import {
+  draftFromRepo,
+  draftFromRepos,
+  draftFromTemplate,
+  draftFromYaml,
+} from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
 import { aboutRoutes } from "./routes-about.ts";
 import { accessRoutes } from "./routes-access.ts";
@@ -79,12 +84,14 @@ import { portRoutes } from "./routes-ports.ts";
 import { runnerRoutes } from "./routes-runners.ts";
 import { rustdeskAbRoutes } from "./routes-rustdesk-ab.ts";
 import { taskRoutes, taskTools } from "./routes-tasks.ts";
+import { templateRoutes, templateTools } from "./routes-templates.ts";
 import { Runners } from "./runners.ts";
 import { type AbEntry, RustDeskAddressBookSync } from "./rustdesk-ab.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
 import { resticRest, Snapshots } from "./snapshots.ts";
 import { Spaces } from "./spaces.ts";
 import { Tasks } from "./tasks.ts";
+import { Templates } from "./templates.ts";
 import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
 import { DEFAULT_UPDATE_REPO, githubReleases, type UpdateSource, Updates } from "./updates.ts";
 import { Settings, Vault } from "./vault.ts";
@@ -900,6 +907,10 @@ export function createApp(opts: AppOptions) {
     },
   );
 
+  // ---- templates
+  const templates = new Templates(db, settings);
+  templateRoutes(app, templates, (id) => ({ p: projects.get(id), helpers: helpers.list(id) }));
+
   // ---- quickstart
   app.openapi(
     createRoute({
@@ -921,8 +932,10 @@ export function createApp(opts: AppOptions) {
           ? await draftFromRepo(input.repoUrl, git, plugins)
           : "repoUrls" in input
             ? await draftFromRepos(input.repoUrls, input.name, input.file, git, plugins)
-            : draftFromYaml(input.yaml, plugins);
-      draft.project.id = projects.suggestId(draft.project.name);
+            : "template" in input
+              ? draftFromTemplate(templates.yamlFor(input.template), plugins)
+              : draftFromYaml(input.yaml, plugins);
+      if (draft.project.name) draft.project.id = projects.suggestId(draft.project.name);
       return c.json(draft, 200);
     },
   );
@@ -1261,7 +1274,7 @@ export function createApp(opts: AppOptions) {
   });
 
   // MCP for external agents: each tool calls the REST API above with the caller's credentials.
-  const mcpTools: ToolSet[] = [taskTools, changesTools];
+  const mcpTools: ToolSet[] = [taskTools, changesTools, templateTools];
   app.all(MCP_PATH, async (c) => {
     const auth = c.req.header("authorization");
     const cookie = c.req.header("cookie");
@@ -1329,6 +1342,7 @@ export function createApp(opts: AppOptions) {
       spaces,
       tasks: taskService,
       changes,
+      templates,
       github: githubService,
       identity,
       agentPlugins,
