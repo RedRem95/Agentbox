@@ -29,6 +29,7 @@ import {
   MOSAICAST_URL,
   MOSQUITTO,
 } from "./lib/demo.ts";
+import { writeDemoSrc } from "./lib/demo-src.ts";
 import { serveRepos } from "./lib/git-http.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -69,6 +70,9 @@ async function main() {
     .privateKey.export({ type: "pkcs1", format: "pem" })
     .toString();
   writeFileSync(join(previews, "github.json"), JSON.stringify(demoGithub(pem)));
+  // the repositories Project › Changes reads (Mosaicast's checkouts and task worktrees)
+  const demoSrc = join(data, "src");
+  writeDemoSrc(demoSrc, ["t000001", "t000002", "t000003"]);
   const port = 18000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const server = Bun.spawn(
@@ -86,6 +90,7 @@ async function main() {
         AGENTBOX_RUNNER: "demo",
         AGENTBOX_PUBLIC_URL: "https://agentbox.example.com",
         AGENTBOX_DEMO_PREVIEWS: previews,
+        AGENTBOX_DEMO_SRC: demoSrc,
         AGENTBOX_DEMO_GITHUB: join(previews, "github.json"),
         // A newer release appears later (seedUpdate); "What's new" as after an update from 0.3.1.
         AGENTBOX_DEMO_LATEST_RELEASE: join(previews, "latest-release.json"),
@@ -315,6 +320,30 @@ async function main() {
       await page.getByText("Checked:").waitFor();
     });
     await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
+    // Project › Changes: the checkouts with a diff open and a review comment
+    const changes = async (page: Page) => {
+      await open("/projects/mosaicast?tab=changes", "mosaicast-core")(page);
+      await page
+        .getByRole("button", { name: /TileCache\.java/ })
+        .first()
+        .click();
+      await page.getByRole("button", { name: "Comment on line 22", exact: true }).first().click();
+      await page
+        .getByPlaceholder("Your comment for the agent")
+        .fill("Log a warning when a preview is skipped, so we notice in production.");
+      await page.getByRole("button", { name: "Add comment" }).click();
+      await page.getByText("1 comment ready to send").waitFor();
+      await page
+        .getByText("Log a warning when")
+        .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    };
+    await shoot("project-changes", {}, changes);
+    await shoot("project-changes", { phone: true }, changes);
+    await shoot("project-changes-task", {}, async (page: Page) => {
+      await open("/projects/mosaicast?tab=changes&task=t000002", "mosaicast-plugin-sample")(page);
+      await page.getByRole("button", { name: /settings\.ts/ }).click();
+      await page.getByText("windUnit: WindUnit;").waitFor();
+    });
     const scrollTo =
       (path: string, heading: string, offset = 24) =>
       async (page: Page) => {

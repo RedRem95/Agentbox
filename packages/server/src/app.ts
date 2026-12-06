@@ -41,6 +41,7 @@ import { Agents } from "./agents.ts";
 import { record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
 import { Boxes, type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
+import { Changes } from "./changes.ts";
 import {
   BoxBridge,
   CodeGate,
@@ -72,6 +73,7 @@ import { accessRoutes } from "./routes-access.ts";
 import { agentPluginRoutes } from "./routes-agent-plugins.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
+import { changesRoutes, changesTools } from "./routes-changes.ts";
 import { gitRoutes } from "./routes-git.ts";
 import { portRoutes } from "./routes-ports.ts";
 import { runnerRoutes } from "./routes-runners.ts";
@@ -974,6 +976,8 @@ export function createApp(opts: AppOptions) {
   const tickTimer = setInterval(() => void taskService.tick(), 10_000);
   tickTimer.unref?.();
   taskRoutes(app, taskService);
+  const changes = new Changes({ db, projects, tasks: taskService, links, sessions });
+  changesRoutes(app, changes);
   const updates = new Updates(db, settings, {
     current: VERSION,
     source: opts.updates?.source ?? githubReleases(DEFAULT_UPDATE_REPO, VERSION),
@@ -1256,7 +1260,7 @@ export function createApp(opts: AppOptions) {
   });
 
   // MCP for external agents: each tool calls the REST API above with the caller's credentials.
-  const mcpTools: ToolSet[] = [taskTools];
+  const mcpTools: ToolSet[] = [taskTools, changesTools];
   app.all(MCP_PATH, async (c) => {
     const auth = c.req.header("authorization");
     const cookie = c.req.header("cookie");
@@ -1323,6 +1327,7 @@ export function createApp(opts: AppOptions) {
       ports,
       spaces,
       tasks: taskService,
+      changes,
       github: githubService,
       identity,
       agentPlugins,

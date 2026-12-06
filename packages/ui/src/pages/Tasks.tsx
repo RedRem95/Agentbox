@@ -286,6 +286,16 @@ function TaskSheet({ t, onClose }: { t: Task; onClose: () => void }) {
               Remove worktrees
             </button>
           )}
+          {t.worktrees === "kept" && (
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: t.project }}
+              search={{ tab: "changes", task: t.id }}
+              className="btn"
+            >
+              Review changes
+            </Link>
+          )}
           {t.session && (
             <Link to="/sessions/$sessionId" params={{ sessionId: t.session }} className="btn btn-p">
               Open session

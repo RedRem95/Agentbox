@@ -36,6 +36,7 @@ import {
   TerminalTab,
   useBox,
 } from "./Box.tsx";
+import { ChangesTab } from "./Changes.tsx";
 import { DesktopCard, DesktopTab } from "./Desktop.tsx";
 import { FollowCard, SuggestionsCard } from "./Follow.tsx";
 import { ProjectGitCard } from "./Git.tsx";
@@ -53,6 +54,7 @@ export type ProjectTab =
   | "agents"
   | "instructions"
   | "tasks"
+  | "changes"
   | "terminal"
   | "desktop"
   | "general";
@@ -63,6 +65,7 @@ export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "instructions", label: "Instructions & files" },
   { id: "tasks", label: "Tasks" },
+  { id: "changes", label: "Changes" },
   { id: "terminal", label: "Terminal" },
   { id: "desktop", label: "Desktop" },
   { id: "general", label: "General" },
@@ -83,7 +86,7 @@ function useProjectMutation(id: string) {
 
 export function ProjectPage() {
   const { projectId } = useParams({ from: "/projects/$projectId" });
-  const { tab = "overview" } = useSearch({ from: "/projects/$projectId" });
+  const { tab = "overview", task } = useSearch({ from: "/projects/$projectId" });
   const project = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => api.project(projectId),
@@ -152,6 +155,7 @@ export function ProjectPage() {
       {tab === "agents" && <ProjectAgentsTab p={p} />}
       {tab === "instructions" && <ProjectInstructionsTab p={p} />}
       {tab === "tasks" && <TasksTab p={p} />}
+      {tab === "changes" && <ChangesTab p={p} box={box.data} task={task ?? null} />}
       {tab === "terminal" && <TerminalTab p={p} box={box.data} />}
       {tab === "desktop" && <DesktopTab p={p} running={box.data?.state === "running"} />}
       {tab === "general" && <General p={p} />}

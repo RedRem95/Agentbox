@@ -14,6 +14,7 @@ import {
 } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import { AgentProcess } from "./agent.ts";
+import * as changes from "./changes.ts";
 import { applyGit, refreshGh } from "./git.ts";
 import { Terminals } from "./herdr.ts";
 import { syncPlugins } from "./plugins.ts";
@@ -56,6 +57,8 @@ export interface DaemonOptions {
   dryRun?: boolean;
   /** Fake agents: configure everything, but install no agents or browser. */
   skipInstalls?: boolean;
+  /** Where the box's /src is (the demo and tests point it at a folder of their own). */
+  src?: string;
   /** Demo: what `ports` and `screenshot` answer instead of looking at this machine. */
   demo?: {
     ports: Omit<ListeningPort, "label">[];
@@ -408,7 +411,26 @@ export class Daemon {
         return this.exec(r);
       case "clipboard":
         return this.clipboard(r.text);
+      case "git.changes": {
+        const src = this.src();
+        return Promise.all(r.repos.map((ref) => changes.repoChanges(src, ref, r.against)));
+      }
+      case "git.diff":
+        return changes.fileDiff(this.src(), r.repo, r.against, r.path, r.oldPath);
+      case "git.commit":
+        return changes.commit(this.src(), r.repo, r.message, r.paths);
+      case "git.discard":
+        return changes.discard(this.src(), r.repo, r.paths);
+      case "git.push":
+        return changes.push(this.src(), r.repo);
     }
+  }
+
+  /** The box's /src: the real one, or the demo's and tests' stand-in (none: nothing to read). */
+  private src(): string {
+    if (this.opts.src) return this.opts.src;
+    if (this.opts.dryRun) throw new Error("No repositories here");
+    return "/src";
   }
 
   /** The demo's clipboard (no X server there). */
