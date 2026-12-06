@@ -577,6 +577,10 @@ function demoDaemons(app: ReturnType<typeof createApp>, port: number) {
           paths: { home: dir, tools: dir, logins: dir, run: join(dir, p.id) },
           agentCommand: fakeAgentCommand,
           dryRun: true,
+          // the demo's repositories with changes (scripts/screenshots.ts), if there are any
+          ...(process.env.AGENTBOX_DEMO_SRC
+            ? { src: join(process.env.AGENTBOX_DEMO_SRC, p.id) }
+            : {}),
           demo: demoPreviews(p.id),
           log: () => {},
         });

@@ -8,9 +8,13 @@ import type {
   AuditEvent,
   AuthState,
   BoxStatus,
+  ChangesAgainst,
+  ChangesComments,
+  ChangesResult,
   DesktopInfo,
   Draft,
   DraftRequest,
+  FileDiff,
   Follow,
   GithubRepo,
   GithubStatus,
@@ -31,6 +35,7 @@ import type {
   Project,
   ProjectAgents,
   ProjectAgentsSet,
+  ProjectChanges,
   ProjectCreate,
   ProjectGit,
   ProjectGitInfo,
@@ -393,6 +398,37 @@ export const api = {
     request<Task>("DELETE", `/api/v1/tasks/${enc(id)}/worktrees`),
   taskSettings: () => request<TaskSettings>("GET", "/api/v1/settings/tasks"),
   setTaskSettings: (s: TaskSettings) => request<TaskSettings>("PUT", "/api/v1/settings/tasks", s),
+
+  // ---- changes
+  changes: (id: string, q: { task?: string | null; against?: ChangesAgainst }) => {
+    const s = new URLSearchParams();
+    if (q.task) s.set("task", q.task);
+    if (q.against) s.set("against", q.against);
+    return request<ProjectChanges>("GET", `/api/v1/projects/${enc(id)}/changes?${s}`);
+  },
+  changesDiff: (
+    id: string,
+    q: {
+      task?: string | null;
+      against: ChangesAgainst;
+      repo: string;
+      path: string;
+      oldPath?: string | null;
+    },
+  ) => {
+    const s = new URLSearchParams({ against: q.against, repo: q.repo, path: q.path });
+    if (q.task) s.set("task", q.task);
+    if (q.oldPath) s.set("oldPath", q.oldPath);
+    return request<FileDiff>("GET", `/api/v1/projects/${enc(id)}/changes/diff?${s}`);
+  },
+  sendReview: (id: string, body: ChangesComments) =>
+    request<{ session: string }>("POST", `/api/v1/projects/${enc(id)}/changes/comments`, body),
+  commitChanges: (id: string, body: { repo: string; message: string; push?: boolean }) =>
+    request<ChangesResult>("POST", `/api/v1/projects/${enc(id)}/changes/commit`, body),
+  discardChanges: (id: string, body: { repo: string; paths: string[] }) =>
+    request<ChangesResult>("POST", `/api/v1/projects/${enc(id)}/changes/discard`, body),
+  pushChanges: (id: string, repo: string) =>
+    request<ChangesResult>("POST", `/api/v1/projects/${enc(id)}/changes/push`, { repo }),
 
   // ---- app ports and previews
   ports: (id: string) => request<ProjectPorts>("GET", `/api/v1/projects/${enc(id)}/ports`),

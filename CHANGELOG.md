@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   over SSH with Remote-SSH, without setting anything up.
 - **VS Code in the browser:** a project can run VS Code in its box and open it in a browser tab,
   on its own port next to the web UI.
+- **Changes and review:** Project › Changes shows the diffs in the box's checkouts and in a task's
+  worktrees. Comment on lines and send the comments to the agent; commit and push from the browser.
 
 ### Added
 
@@ -27,6 +29,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   `vscode: { browser: true, engine: openvscode }`; API: `vscode.browser`, `vscode.engine` on
   projects, `vscode` on box status, `GET /api/v1/projects/{id}/code/open`.
 - Docker: the compose file and the image publish port 8421 for VS Code in the browser.
+- Project › Changes: the changes in the box's checkouts or in a task's worktrees (Tasks › Review
+  changes), uncommitted or since the base branch, with diffs per file. Line comments go to the agent
+  as one chat message (a task's agent, or a session you pick). The checkouts can be committed (and
+  pushed), pushed, and single files discarded. API: `GET /api/v1/projects/{id}/changes`,
+  `…/changes/diff`, `POST …/changes/comments`, `…/commit`, `…/discard`, `…/push`; MCP:
+  `get_changes`.
 
 ### Changed
 

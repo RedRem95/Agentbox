@@ -486,6 +486,27 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
 - The box is stopped afterwards only if the task started it and nobody else was active in it.
 - Later, per project: tasks in a throwaway box instead of a worktree.
 
+## Changes and review
+
+Project › Changes shows what changed in the box's repositories, read from the running box: the
+checkouts in `/src`, or a task's worktrees (Tasks › a task › Review changes).
+
+- Per repository: the branch, commits ahead of and behind the base branch (`origin/<base>`), commits
+  not pushed yet, and the changed files with lines added and removed. **Uncommitted** compares with
+  HEAD; **Since base branch** shows everything the branch changed, uncommitted work included (the
+  default for tasks). Diffs open per file; binary files and diffs over 1 MB are not shown in full.
+- **Review comments:** click a line number to comment on that line. Comments are kept in the
+  browser until they are sent, then go to the agent as one chat message (`repo/path:line`, the
+  quoted line, the comment), so every agent understands them: a task's comments to its agent (a
+  stalled task gets going again), the checkouts' to a session you pick.
+- **The checkouts** can be committed (all uncommitted files, with the box's committer and
+  co-authors, optionally pushed), pushed, and single files discarded (new files are deleted;
+  agentbox asks first). Tasks commit and push on their own branch themselves.
+- API: `GET /api/v1/projects/{id}/changes`, `…/changes/diff`, `POST …/changes/comments`,
+  `…/commit`, `…/discard`, `…/push`; MCP: `get_changes` (read-only). Sending comments needs the
+  token right "sessions", committing, discarding and pushing "manage". All of it is in the audit
+  log.
+
 ## External agents and tokens
 
 Other agents (a personal assistant, CI, a dashboard) use the REST API or the MCP server

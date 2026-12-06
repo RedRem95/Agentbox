@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { actorSchema } from "./actor.ts";
+import type { ChangesAgainst } from "./changes.ts";
 
 /**
  * Agents, sessions and questions (milestone 3).
@@ -650,7 +651,26 @@ export type BoxRequest =
       cwd?: string;
       env?: Record<string, string>;
       timeoutMs?: number;
-    };
+    }
+  /** Git in the box's repositories (Project › Changes); `dir` is always under /src. */
+  | { op: "git.changes"; repos: GitRepoRef[]; against: ChangesAgainst }
+  | {
+      op: "git.diff";
+      repo: GitRepoRef;
+      against: ChangesAgainst;
+      path: string;
+      oldPath?: string | null;
+    }
+  | { op: "git.commit"; repo: GitRepoRef; message: string; paths?: string[] }
+  | { op: "git.discard"; repo: GitRepoRef; paths: string[] }
+  | { op: "git.push"; repo: GitRepoRef };
+
+/** A repository in the box: its name, folder and base branch. */
+export interface GitRepoRef {
+  repo: string;
+  dir: string;
+  base: string;
+}
 
 export type BoxToServer =
   | {

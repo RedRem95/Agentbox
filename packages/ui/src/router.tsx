@@ -56,8 +56,12 @@ const TABS: ProjectTab[] = PROJECT_TABS.map((t) => t.id);
 export const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects/$projectId",
-  validateSearch: (s: Record<string, unknown>): { tab?: ProjectTab } =>
-    TABS.includes(s.tab as ProjectTab) ? { tab: s.tab as ProjectTab } : {},
+  validateSearch: (s: Record<string, unknown>): { tab?: ProjectTab; task?: string } => ({
+    ...(TABS.includes(s.tab as ProjectTab) ? { tab: s.tab as ProjectTab } : {}),
+    ...(s.tab === "changes" && typeof s.task === "string" && /^t[0-9a-f]+$/.test(s.task)
+      ? { task: s.task }
+      : {}),
+  }),
   component: () => <ProjectPage />,
 });
 
