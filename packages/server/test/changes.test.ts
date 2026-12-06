@@ -36,6 +36,9 @@ async function setup() {
   const web = join(src, "web");
   mkdirSync(web);
   git(web, "init", "-q", "-b", "main");
+  // git in the box has its identity from the box; CI runners have none
+  git(web, "config", "user.name", "t");
+  git(web, "config", "user.email", "t@example.com");
   writeFileSync(join(web, "app.ts"), "const a = 1;\n");
   git(web, "add", "-A");
   git(web, "commit", "-q", "-m", "init");
