@@ -9,6 +9,7 @@ import {
   type ServerToBox,
   type SetupStep,
   tunnelFrame,
+  type VsCodeState,
 } from "@agentbox/shared";
 import type { Agents } from "./agents.ts";
 import { record, SYSTEM } from "./audit.ts";
@@ -35,6 +36,8 @@ interface Link {
   version: string;
   /** agentboxd's setup steps (agents, browser, plugins). */
   setup: SetupStep[];
+  /** The browser VS Code, as last reported. */
+  vscode: VsCodeState | null;
   tunnels: Map<number, Tunnel>;
   requests: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>;
 }
@@ -82,6 +85,14 @@ export class Links {
     return this.links.get(project)?.setup ?? [];
   }
 
+  /** What the browser VS Code in a box is doing, as last reported. */
+  vscode(project: string): VsCodeState | null {
+    return this.links.get(project)?.vscode ?? null;
+  }
+
+  /** Called when a box reports a new state of its browser VS Code. */
+  onVsCode: (project: string) => void = () => {};
+
   connected(project: string): boolean {
     return this.links.has(project);
   }
@@ -107,6 +118,7 @@ export class Links {
       desktop: false,
       version: "",
       setup: [],
+      vscode: null,
       tunnels: new Map(),
       requests: new Map(),
     });
@@ -370,6 +382,10 @@ export class Links {
         return;
       case "setup":
         l.setup = msg.steps;
+        return;
+      case "vscode":
+        l.vscode = msg.state;
+        this.onVsCode(project);
         return;
       case "res": {
         const r = l.requests.get(msg.id);

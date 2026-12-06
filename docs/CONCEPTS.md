@@ -319,14 +319,35 @@ agentbox doesn't set up hbbs, hbbr or the API server: it works with whatever run
 
 ### VS Code
 
-**Open in VS Code** (Project › General) puts a button in the project's Connect card that opens the
-box's `/src` in VS Code on your computer, over the box's SSH port with the Remote-SSH extension. The
-link carries host, port and user, so no `~/.ssh/config` entry is needed; one is under "More ways
-to connect" for editors that only connect to named hosts. Cursor, Windsurf, VSCodium (with
-open-remote-ssh) and VS Code Insiders work the same way; pick one under "More ways to connect",
-the choice is remembered in the browser. It uses your SSH key from
-Settings, and VS Code installs its server in the box's home on the first connection, so it stays
-for the next one. `.agentbox.yaml`: `vscode: { remote: true }`.
+Two ways, each switched on in Project › General › VS Code; both apply to a running box right away.
+
+**VS Code in the browser** puts a VS Code button in the project's Connect card. It opens the box's
+`/src` in its own browser tab. agentboxd installs the editor into the box's tools volume when the
+box starts (a setup step, about 250 MB, kept across recreates) and runs it on `127.0.0.1` in the
+box; nothing is published, the server passes it through the box's link.
+
+- **Engine:** OpenVSCode Server (default; open source, extensions from Open VSX) or Microsoft's
+  `code serve-web` (Microsoft's marketplace; its license allows one person per server and no
+  hosting as a service).
+- **Its own origin:** what VS Code shows comes from the box, so the server serves it on a separate
+  port, `AGENTBOX_CODE_PORT` (default: the web UI's port + 1, so 8421), never on the web UI's
+  origin. The button gets a one-time ticket from the web UI, the code port turns it into a cookie
+  for that project only, and signing out of agentbox ends it. Behind a reverse proxy, give the
+  code port its own host name and set `AGENTBOX_CODE_URL` (e.g. `https://code.example.com`);
+  `AGENTBOX_CODE_PORT=off` turns the browser variant off.
+- VS Code tabs of different projects share that origin; keep in mind that one project's VS Code
+  could reach another's while both are open in the same browser.
+
+**Open in VS Code** puts a button in the Connect card that opens the box's `/src` in VS Code on
+your computer, over the box's SSH port with the Remote-SSH extension. The link carries host, port
+and user, so no `~/.ssh/config` entry is needed; one is under "More ways to connect" for editors
+that only connect to named hosts. Cursor, Windsurf, VSCodium (with open-remote-ssh) and VS Code
+Insiders work the same way; pick one under "More ways to connect", the choice is remembered in the
+browser. It uses your SSH key from Settings. Your editor installs its own server in the box's home
+on the first connection (separate from the browser one, with its own extensions and settings), so
+it stays for the next one.
+
+`.agentbox.yaml`: `vscode: { browser: true, engine: openvscode, remote: true }`.
 
 ### Trying what agents build (app ports)
 

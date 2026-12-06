@@ -196,7 +196,11 @@ export function installedAgents(): AgentId[] {
     .map((a) => a.id);
 }
 
-async function run(cmd: string[], log: Log, env: Record<string, string> = {}): Promise<boolean> {
+export async function run(
+  cmd: string[],
+  log: Log,
+  env: Record<string, string> = {},
+): Promise<boolean> {
   const p = Bun.spawn(cmd, {
     env: { ...process.env, ...env },
     stdout: "pipe",

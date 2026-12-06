@@ -26,6 +26,7 @@ import {
   rustdeskDirect,
   setupSchema,
   stringifyAgentboxFile,
+  vscodeBasePath,
 } from "@agentbox/shared";
 import { codename } from "@agentbox/shared/codename";
 import { VERSION } from "@agentbox/shared/version";
@@ -40,6 +41,14 @@ import { Agents } from "./agents.ts";
 import { record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
 import { Boxes, type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
+import {
+  BoxBridge,
+  CodeGate,
+  type CodeOptions,
+  codeApp,
+  codeOrigin,
+  TICKET_PARAM,
+} from "./code-proxy.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import { Follows } from "./follow.ts";
@@ -100,6 +109,8 @@ export interface AppOptions {
   updates?: { source?: UpdateSource; lockedOff?: boolean };
   /** Where "What's new" starts for users from before (the demo); default: the last release without it. */
   whatsNewSince?: string;
+  /** VS Code in the browser on its own port; null or left out: off. */
+  code?: CodeOptions | null;
 }
 
 const PUBLIC_PATHS = new Set([
@@ -213,6 +224,7 @@ export function createApp(opts: AppOptions) {
   const agents = new Agents(db, settings, vault, projects, helpers, {
     names,
     kvmGid: kvmGid(),
+    vscodeWeb: !!opts.code,
   });
   const sessions = new Sessions(db, hub);
   const questions = new Questions(db, hub, sessions);
@@ -316,6 +328,22 @@ export function createApp(opts: AppOptions) {
     webhooks.emit("question.asked", q.project, { question: q });
   };
   boxes.setupOf = (p) => links.setup(p);
+  boxes.vscodeOf = (p) => (opts.code ? links.vscode(p) : null);
+  links.onVsCode = () => hub.emit("all", { type: "changed", what: "box" });
+  const codeGate = new CodeGate((t) => auth.resolve(t) !== null);
+  const code = opts.code
+    ? codeApp({
+        gate: codeGate,
+        bridge: new BoxBridge((p, port, t) => links.openTunnel(p, port, t)),
+        enabled: (p) => {
+          try {
+            return projects.get(p).vscode.browser;
+          } catch {
+            return false;
+          }
+        },
+      })
+    : null;
   // open pages refresh the project list and the box (the sidebar shows each box's state)
   boxes.onStateChange = () => {
     hub.emit("all", { type: "changed", what: "projects" });
@@ -639,6 +667,7 @@ export function createApp(opts: AppOptions) {
           role: "server" as const,
           host: hostInfo(opts.runner?.hostName),
           publicUrl: process.env.AGENTBOX_PUBLIC_URL?.replace(/\/+$/, "") || null,
+          vscodeWeb: !!opts.code,
         },
         200,
       ),
@@ -1132,6 +1161,30 @@ export function createApp(opts: AppOptions) {
     }),
   );
 
+  // VS Code in the browser: a one-time ticket for the code port (see code-proxy.ts).
+  app.get("/api/v1/projects/:id/code/open", (c) => {
+    const id = c.req.param("id");
+    const p = projects.get(id);
+    if (!opts.code) {
+      return c.json(
+        errorBody("vscode_off", "This server does not serve VS Code in the browser"),
+        409,
+      );
+    }
+    if (!p.vscode.browser) {
+      return c.json(errorBody("vscode_off", "VS Code in the browser is off for this project"), 409);
+    }
+    const session = getCookie(c, SESSION_COOKIE);
+    if (!session || !c.get("signedIn") || c.req.header("authorization")) {
+      return c.json(errorBody("forbidden", "Open VS Code from the web UI"), 403);
+    }
+    record(db, c.get("actor"), "vscode.open", id);
+    const ticket = codeGate.issue(id, session);
+    const target = `${codeOrigin(opts.code, c.req)}${vscodeBasePath(id)}/?folder=/src&${TICKET_PARAM}=${ticket}`;
+    c.header("cache-control", "no-store");
+    return c.redirect(target, 302);
+  });
+
   accessRoutes(app, { db, auth, tokens, passkeys, webhooks, projects });
   portRoutes(app, { ports, boxes });
   gitRoutes(app, { github: githubService, identity, projects });
@@ -1244,6 +1297,8 @@ export function createApp(opts: AppOptions) {
 
   if (opts.uiDir) mountUi(app, opts.uiDir);
   return Object.assign(app, {
+    /** The code port's app (VS Code in the browser), when it is on. */
+    code,
     services: {
       updates,
       whatsNew,

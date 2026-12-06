@@ -17,6 +17,7 @@ import { upgradeWebSocket, websocket } from "hono/bun";
 import { createApp, mountUi } from "./app.ts";
 import { Auth } from "./auth.ts";
 import { type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
+import type { CodeOptions } from "./code-proxy.ts";
 import { openDb } from "./db/index.ts";
 import { hostName } from "./host-name.ts";
 import { DEFAULT_UPDATE_REPO, githubReleases, type UpdateSource } from "./updates.ts";
@@ -41,6 +42,10 @@ Environment:
   AGENTBOX_GIT_INSTEAD_OF   git URL rewrites, "from=to" separated by spaces (e.g. for a mirror)
   AGENTBOX_PUBLIC_URL       how browsers and external agents reach the server (for passkeys and the
                             URLs shown in Settings › API & MCP; default: from each request)
+  AGENTBOX_CODE_PORT        port for VS Code in the browser, a separate origin from the web UI
+                            (default: AGENTBOX_PORT + 1); off: no VS Code in the browser
+  AGENTBOX_CODE_URL         how browsers reach that port, e.g. https://code.example.com behind a
+                            reverse proxy (default: the web UI's host on AGENTBOX_CODE_PORT)
   AGENTBOX_SECRET_KEY       64 hex characters; default: generated into <data>/server.key
   AGENTBOX_UPDATE_CHECK     off: never look for new versions (default: once a day, Settings › About)
   AGENTBOX_UPDATE_REPO      GitHub repository whose releases are new versions (default
@@ -175,6 +180,18 @@ async function runnerOptions(port: number): Promise<Partial<BoxOptions>> {
   };
 }
 
+/** AGENTBOX_CODE_PORT and AGENTBOX_CODE_URL; null when VS Code in the browser is off. */
+function codeOptions(port: number): CodeOptions | null {
+  const raw = process.env.AGENTBOX_CODE_PORT?.trim();
+  if (raw === "off") return null;
+  const codePort = raw ? Number(raw) : port + 1;
+  if (!Number.isInteger(codePort) || codePort < 1 || codePort > 65535 || codePort === port) {
+    console.error(`agentbox: AGENTBOX_CODE_PORT must be a free port other than ${port}, or off`);
+    process.exit(2);
+  }
+  return { port: codePort, url: process.env.AGENTBOX_CODE_URL?.trim() || null };
+}
+
 async function server(args: string[]) {
   const port = Number(flag(args, "--port") ?? process.env.AGENTBOX_PORT ?? DEFAULT_PORT);
   const dataDir = flag(args, "--data") ?? process.env.AGENTBOX_DATA_DIR ?? "./data";
@@ -203,6 +220,7 @@ async function server(args: string[]) {
     updates: updateOptions(),
     // The demo shows "What's new" as after an update from this version.
     ...(process.env.AGENTBOX_DEMO_SEEN ? { whatsNewSince: process.env.AGENTBOX_DEMO_SEEN } : {}),
+    code: codeOptions(port),
   });
   app.services.boxes.start();
   app.services.follows.start();
@@ -218,6 +236,16 @@ async function server(args: string[]) {
   console.log(
     `agentbox ${VERSION} “${codename(VERSION)}” server on http://${s.hostname}:${s.port}`,
   );
+  if (app.code) {
+    const c = Bun.serve({
+      port: codeOptions(port)?.port,
+      hostname: process.env.AGENTBOX_HOST ?? "0.0.0.0",
+      fetch: app.code.fetch,
+      websocket,
+      idleTimeout: 120,
+    });
+    console.log(`agentbox: VS Code in the browser on http://${c.hostname}:${c.port}`);
+  }
   if (process.env.AGENTBOX_RUNNER === "demo") {
     await demoRunner(app, s.port ?? port);
     demoDaemons(app, s.port ?? port);

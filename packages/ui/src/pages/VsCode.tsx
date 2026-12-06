@@ -1,8 +1,8 @@
-import type { BoxStatus, Project } from "@agentbox/shared";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { BoxStatus, Project, VsCode, VsCodeEngine } from "@agentbox/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api.ts";
-import { Icon, Switch, useToast } from "../components.tsx";
+import { Field, Icon, Switch, useToast } from "../components.tsx";
 import { boxHost } from "./Box.tsx";
 
 /** Editors that open a Remote-SSH link: [URL scheme, name]. */
@@ -72,7 +72,7 @@ export function OpenInEditor({
   const name = EDITORS.find(([s]) => s === editor)?.[1] ?? "VS Code";
   return (
     <a className="btn" href={remoteSshUrl(editor, boxHost(box), port)}>
-      <Icon name="code" size={16} /> {name}
+      <Icon name="code" size={16} /> {name} via SSH
     </a>
   );
 }
@@ -99,18 +99,94 @@ export function EditorPicker({
   );
 }
 
-/** Project › General: whether the project offers VS Code over Remote-SSH. Applies right away. */
+/** Project › Overview › Connect: the browser VS Code, once it runs in the box. */
+export function OpenInBrowser({ p, box }: { p: Project; box: BoxStatus | undefined }) {
+  const state = box?.state === "running" ? box.vscode : null;
+  if (state === "ready") {
+    return (
+      <a className="btn" href={api.codeUrl(p.id)} target="_blank" rel="noopener noreferrer">
+        <Icon name="code" size={16} /> VS Code
+      </a>
+    );
+  }
+  const label =
+    state === "installing"
+      ? "Installing VS Code"
+      : state === "starting"
+        ? "Starting VS Code"
+        : state === "failed"
+          ? "VS Code failed"
+          : "VS Code";
+  return (
+    <button
+      type="button"
+      className="btn"
+      disabled
+      title={
+        state === "failed"
+          ? "VS Code did not start. The box log says why."
+          : state
+            ? "Ready in a moment"
+            : "Start the box first"
+      }
+    >
+      <Icon name="code" size={16} /> {label}
+    </button>
+  );
+}
+
+const ENGINE_HINT: Record<VsCodeEngine, string> = {
+  openvscode: "Open source; extensions come from Open VSX.",
+  microsoft:
+    "Extensions from Microsoft's marketplace. Its license allows one person per server and no hosting as a service.",
+};
+
+/** Project › General: VS Code in the browser and over Remote-SSH. Applies right away. */
 export function VsCodeCard({ p }: { p: Project }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: 5 * 60_000 });
   const save = useMutation({
-    mutationFn: (remote: boolean) => api.patchProject(p.id, { vscode: { ...p.vscode, remote } }),
+    mutationFn: (vscode: Partial<VsCode>) => api.patchProject(p.id, { vscode }),
     onSuccess: (x) => qc.setQueryData(["project", p.id], x),
     onError: (e) => toast(e.message, true),
   });
+  const web = meta.data?.vscodeWeb !== false;
   return (
     <section className="card">
       <h2 className="h2">VS Code</h2>
+      <div className="check-row">
+        <span className="stack">
+          <strong>VS Code in the browser</strong>
+          <span className="small muted">
+            {web
+              ? "Opens in its own tab. Installed into the box when it starts (about 250 MB, kept across recreates)."
+              : "This server has no port for it (AGENTBOX_CODE_PORT is off)."}
+          </span>
+        </span>
+        {web && (
+          <Switch
+            label="VS Code in the browser"
+            checked={p.vscode.browser}
+            onChange={(v) => save.mutate({ browser: v })}
+          />
+        )}
+      </div>
+      {web && p.vscode.browser && (
+        <Field label="Engine" hint={ENGINE_HINT[p.vscode.engine]}>
+          {(id) => (
+            <select
+              id={id}
+              className="input"
+              value={p.vscode.engine}
+              onChange={(e) => save.mutate({ engine: e.target.value as VsCodeEngine })}
+            >
+              <option value="openvscode">OpenVSCode Server</option>
+              <option value="microsoft">Microsoft VS Code</option>
+            </select>
+          )}
+        </Field>
+      )}
       <div className="check-row">
         <span className="stack">
           <strong>Open in VS Code</strong>
@@ -122,7 +198,7 @@ export function VsCodeCard({ p }: { p: Project }) {
         <Switch
           label="Open in VS Code"
           checked={p.vscode.remote}
-          onChange={(v) => save.mutate(v)}
+          onChange={(v) => save.mutate({ remote: v })}
         />
       </div>
     </section>
