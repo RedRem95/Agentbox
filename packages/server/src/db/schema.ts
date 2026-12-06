@@ -65,6 +65,8 @@ export const projects = sqliteTable("projects", {
     .notNull()
     .default(sql`'[]'`),
   desktop: text("desktop", { mode: "json" }),
+  /** JSON: VS Code with the box (Remote-SSH). */
+  vscode: text("vscode", { mode: "json" }),
   /** JSON: the project's committer and co-authors against the defaults. */
   git: text("git", { mode: "json" }),
   /** JSON: agent plugins this project adds or turns off. */

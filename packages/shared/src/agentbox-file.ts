@@ -89,6 +89,7 @@ export const agentboxFileSchema = z.looseObject({
       resolution: z.string().optional(),
     })
     .optional(),
+  vscode: z.object({ remote: z.boolean().optional() }).optional(),
   tasks: z.record(z.string(), z.unknown()).optional(),
 });
 export type AgentboxFile = z.infer<typeof agentboxFileSchema>;
@@ -178,6 +179,7 @@ export function projectToFile(project: Project, helpers: Helper[] = []): Agentbo
         }
       : {}),
     ...(project.desktop.enabled ? { desktop: project.desktop } : {}),
+    ...(project.vscode.remote ? { vscode: project.vscode } : {}),
   };
 }
 

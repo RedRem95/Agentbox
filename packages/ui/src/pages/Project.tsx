@@ -44,6 +44,7 @@ import { toolchainsOf } from "./Projects.tsx";
 import { ProjectRunnerCard } from "./Runners.tsx";
 import { ProjectSessionsCard } from "./Sessions.tsx";
 import { TasksTab } from "./Tasks.tsx";
+import { VsCodeCard } from "./VsCode.tsx";
 
 export type ProjectTab =
   | "overview"
@@ -695,6 +696,7 @@ function General({ p }: { p: Project }) {
       <ProjectRunnerCard project={p.id} />
       <FollowCard p={p} />
       <DesktopCard p={p} />
+      <VsCodeCard p={p} />
       <ProjectGitCard project={p.id} />
       <ProjectPortsCard project={p.id} />
       <ProjectTokensCard project={p.id} />

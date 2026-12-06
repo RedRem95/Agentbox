@@ -15,6 +15,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Icon, Sheet, Spinner, useToast } from "../components.tsx";
+import { OpenInEditor } from "./VsCode.tsx";
 
 export function useBox(id: string) {
   return useQuery({
@@ -329,6 +330,7 @@ export function ConnectCard({ p, box }: { p: Project; box: BoxStatus | undefined
             label="herdr from your terminal"
             value={`herdr --remote ssh://dev@${host}:${port}`}
           />
+          {p.vscode.remote && box && <OpenInEditor p={p} box={box} port={port} />}
         </>
       ) : (
         <p className="small muted">SSH gets a port on the first start.</p>

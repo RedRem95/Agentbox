@@ -1534,6 +1534,36 @@ select.input {
     flex-basis: 100%;
   }
 }
+.editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.editor-row select {
+  width: auto;
+}
+/* phones: button and editor side by side */
+@media (max-width: 720px) {
+  .editor-row {
+    flex-wrap: nowrap;
+  }
+  .editor-row .btn {
+    flex: 1 1 auto;
+  }
+  .editor-row select {
+    flex: 0 1 140px;
+    min-width: 0;
+  }
+}
+.editor-config summary {
+  cursor: pointer;
+}
+.editor-config > .stack {
+  margin-top: 8px;
+}
+.editor-config code {
+  white-space: pre;
+}
 .vnc {
   width: 100%;
   height: min(70vh, 720px);

@@ -56,6 +56,7 @@ helpers:
 agents:
   claude: { enabled: true, start: both }
 browser: true
+vscode: { remote: true }
 files:
   - { path: /src/mosaicast-core/.env, from: .env.example }
 tasks: { isolation: worktree, per_task_database: true }
