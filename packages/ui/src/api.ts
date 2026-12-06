@@ -16,6 +16,8 @@ import type {
   DraftRequest,
   FileDiff,
   Follow,
+  Forge,
+  ForgeInput,
   GithubRepo,
   GithubStatus,
   GithubUser,
@@ -171,6 +173,10 @@ export const api = {
   deleteRepo: (id: string, repoId: number) =>
     request<Project>("DELETE", `/api/v1/projects/${enc(id)}/repos/${repoId}`),
   draft: (r: DraftRequest) => request<Draft>("POST", "/api/v1/drafts", r),
+  forges: () => request<Forge[]>("GET", "/api/v1/forges"),
+  addForge: (f: ForgeInput) => request<Forge>("POST", "/api/v1/forges", f),
+  checkForge: (id: string) => request<Forge>("POST", `/api/v1/forges/${enc(id)}/check`),
+  removeForge: (id: string) => request<{ ok: boolean }>("DELETE", `/api/v1/forges/${enc(id)}`),
   search: (q: string, kinds?: SearchKind[]) =>
     request<SearchResults>(
       "GET",

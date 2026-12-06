@@ -601,6 +601,8 @@ export interface BoxConfig {
     committer: { name: string; email: string } | null;
     coAuthors: { name: string; email: string }[];
     github: { host: string } | null;
+    /** Other forges whose git access agentbox hands out (host names). */
+    forges?: string[];
   };
 }
 

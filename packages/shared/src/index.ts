@@ -6,6 +6,7 @@ export * from "./agents.ts";
 export * from "./boxes.ts";
 export * from "./changes.ts";
 export * from "./defaults.ts";
+export * from "./forges.ts";
 export * from "./git.ts";
 export * from "./helper-plugin.ts";
 export * from "./releases.ts";
