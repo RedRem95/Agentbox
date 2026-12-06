@@ -416,6 +416,11 @@ async function main() {
     });
     await shoot("settings-git", {}, open("/settings?tab=git", "Installed on"));
     await shoot("settings-git", { phone: true }, open("/settings?tab=git", "Installed on"));
+    await shoot(
+      "settings-git-forges",
+      {},
+      scrollTo("/settings?tab=git", "GitLab, Gitea and Forgejo"),
+    );
     const fromGithub = async (page: Page) => {
       await page.goto(`${base}/projects/new`);
       await page.getByPlaceholder("Search your repositories").waitFor();
@@ -706,6 +711,12 @@ async function seedPlugins(api: Call) {
 
 /** GitHub connected through the demo app; commits as its bot, with a co-author. */
 async function seedGit(api: Call) {
+  // Greenhouse's self-hosted forge (a Gitea in the demo)
+  await api("POST", "/api/v1/forges", {
+    kind: "gitea",
+    url: "https://git.example.org",
+    token: "demo-gitea-token",
+  });
   const m = await api("POST", "/api/v1/github/app/manifest", { org: "mosaicast" });
   const state = new URL(m.url).searchParams.get("state");
   await api("GET", `/api/v1/github/app/callback?code=demo&state=${state}`).catch(() => {});

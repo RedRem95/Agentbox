@@ -324,6 +324,69 @@ describe("the task permission profile", () => {
   });
 });
 
+describe("tasks on other forges", () => {
+  test("agentbox opens the pull request on a Gitea and watches it until merged", async () => {
+    const forges = ctx.app.services.forges;
+    const replies: Record<string, unknown> = {
+      "GET https://git.example/api/v1/user": { login: "bot" },
+      "GET https://git.example/api/v1/repos/your-org/demo-web/pulls?state=all&limit=50": [],
+      "POST https://git.example/api/v1/repos/your-org/demo-web/pulls": {
+        html_url: "https://git.example/your-org/demo-web/pulls/4",
+      },
+      "GET https://git.example/api/v1/repos/your-org/demo-web/pulls/4": {
+        state: "closed",
+        merged: true,
+      },
+    };
+    const posted: string[] = [];
+    forges.fetch = (async (url: string, init?: RequestInit) => {
+      const key = `${init?.method ?? "GET"} ${url}`;
+      if (init?.method === "POST") posted.push(String(init.body));
+      return key in replies ? Response.json(replies[key]) : new Response("{}", { status: 404 });
+    }) as typeof forges.fetch;
+    const added = await ctx.s.call("POST", "/api/v1/forges", {
+      kind: "gitea",
+      url: "https://git.example",
+      token: "gitea-token-1",
+    });
+    expect(added.status).toBe(201);
+    const t = await task("Fix the other typo.");
+    const stalled = await reach(t.id, "stalled");
+    const first = (await events(stalled.session)).find((e) => e.startsWith("user:"));
+    expect(first).toContain("agentbox opens it when you call task_complete");
+    const links = ctx.app.services.links;
+    const real = links.request.bind(links);
+    links.request = (async (project: string, op: { op: string; cmd?: string[] }) =>
+      op.op === "exec" && op.cmd?.join(" ").includes("rev-list")
+        ? {
+            code: 0,
+            stdout:
+              "demo-web|ahead|1\ndemo-web|dirty|0\ndemo-web|head|abc\ndemo-web|remote|abc\ndemo-web|pr|ERR\n",
+            stderr: "",
+          }
+        : real(project, op as never)) as typeof links.request;
+    try {
+      const r = await ctx.app.services.tasks.complete("demo", t.id, { summary: "Fixed" });
+      expect(r.ok).toBe(true);
+    } finally {
+      links.request = real;
+    }
+    const review = await get(t.id);
+    expect(review.state).toBe("in_review");
+    expect(review.result.pullRequests).toEqual([
+      { repo: "demo-web", url: "https://git.example/your-org/demo-web/pulls/4", state: "OPEN" },
+    ]);
+    expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
+      head: `task/${t.id}`,
+      base: "main",
+      title: "Fix the other typo.",
+    });
+    await ctx.app.services.tasks.watchReviews();
+    expect((await get(t.id)).state).toBe("done");
+    await ctx.s.call("DELETE", `/api/v1/forges/${added.data.id}`);
+  });
+});
+
 describe("comparing agents", () => {
   test("one task for two agents, variants end with a branch, the picked one goes on", async () => {
     const { s } = ctx;

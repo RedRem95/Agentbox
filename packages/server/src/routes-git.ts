@@ -1,4 +1,7 @@
 import {
+  forgeInputSchema,
+  forgePatchSchema,
+  forgeSchema,
   githubRepoOf,
   githubRepoSchema,
   githubStatusSchema,
@@ -6,9 +9,11 @@ import {
   gitIdentitySchema,
   projectGitInfoSchema,
   projectGitSchema,
+  repoHostPath,
 } from "@agentbox/shared";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { HttpError } from "./errors.ts";
+import type { Forges } from "./forges.ts";
 import type { GitHub } from "./github.ts";
 import { body, type Env, errors, idParam, json } from "./http.ts";
 import type { Identity } from "./identity.ts";
@@ -17,9 +22,78 @@ import { siteOf } from "./routes-access.ts";
 
 export function gitRoutes(
   app: OpenAPIHono<Env>,
-  s: { github: GitHub; identity: Identity; projects: Projects },
+  s: { github: GitHub; forges: Forges; identity: Identity; projects: Projects },
 ) {
-  const { github, identity, projects } = s;
+  const { github, forges, identity, projects } = s;
+
+  // ---- other forges (Gitea, Forgejo, GitLab)
+  const forgeParam = z.object({
+    fid: z
+      .string()
+      .regex(/^f[0-9a-f]{8}$/)
+      .openapi({ param: { name: "fid", in: "path" } }),
+  });
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/forges",
+      tags: ["Git"],
+      summary: "Other forges agentbox has a token for (Gitea, Forgejo, GitLab)",
+      responses: { 200: json(z.array(forgeSchema), "Forges"), ...errors },
+    }),
+    (c) => c.json(forges.list(), 200),
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/forges",
+      tags: ["Git"],
+      summary: "Add a forge: its address and an access token (checked right away)",
+      request: body(forgeInputSchema),
+      responses: { 201: json(forgeSchema, "Forge"), ...errors },
+    }),
+    async (c) => c.json(await forges.add(c.req.valid("json"), c.get("actor")), 201),
+  );
+  app.openapi(
+    createRoute({
+      method: "patch",
+      path: "/api/v1/forges/{fid}",
+      tags: ["Git"],
+      summary: "Replace a forge's token",
+      request: { params: forgeParam, ...body(forgePatchSchema) },
+      responses: { 200: json(forgeSchema, "Forge"), ...errors },
+    }),
+    async (c) =>
+      c.json(
+        await forges.setToken(c.req.valid("param").fid, c.req.valid("json").token, c.get("actor")),
+        200,
+      ),
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/forges/{fid}/check",
+      tags: ["Git"],
+      summary: "Try a forge's token again",
+      request: { params: forgeParam },
+      responses: { 200: json(forgeSchema, "Forge"), ...errors },
+    }),
+    async (c) => c.json(await forges.check(c.req.valid("param").fid), 200),
+  );
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/api/v1/forges/{fid}",
+      tags: ["Git"],
+      summary: "Remove a forge and its token",
+      request: { params: forgeParam },
+      responses: { 200: json(z.object({ ok: z.boolean() }), "Removed"), ...errors },
+    }),
+    (c) => {
+      forges.remove(c.req.valid("param").fid, c.get("actor"));
+      return c.json({ ok: true }, 200);
+    },
+  );
 
   app.openapi(
     createRoute({
@@ -203,7 +277,7 @@ export function gitRoutes(
       path: "/api/v1/box/git/credential",
       tags: ["Box"],
       summary:
-        "A short-lived token for one of this project's GitHub repositories (only its own repositories)",
+        "git credentials for one of this project's repositories on GitHub (a short-lived token) or on another forge agentbox has a token for (only its own repositories)",
       request: {
         query: z.object({
           host: z.string().max(200),
@@ -225,6 +299,19 @@ export function gitRoutes(
     async (c) => {
       const project = projects.get(c.get("boxProject") as string);
       const { host, path } = c.req.valid("query");
+      const forge = host !== github.host() ? forges.forHost(host) : null;
+      if (forge) {
+        // only repositories of this project on that forge
+        const own = project.repos
+          .map((r) => repoHostPath(r.url))
+          .filter((r) => r !== null && r.host === forge.host);
+        const asked = path.replace(/\.git$/, "").toLowerCase();
+        if (!own.length) throw new HttpError(404, "not_found", "No repositories on this host");
+        if (asked && !own.some((r) => r?.path.toLowerCase() === asked)) {
+          throw new HttpError(403, "forbidden", `${path} is not a repository of this project`);
+        }
+        return c.json({ ...forges.credential(forge), expiresAt: null }, 200);
+      }
       if (host !== github.host()) throw new HttpError(404, "not_found", "No access for this host");
       const own = project.repos
         .map((r) => githubRepoOf(r.url, host))
