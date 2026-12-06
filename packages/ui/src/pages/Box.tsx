@@ -15,7 +15,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Icon, Sheet, Spinner, useToast } from "../components.tsx";
-import { OpenInEditor } from "./VsCode.tsx";
+import { EditorPicker, OpenInEditor, sshConfig, useEditor } from "./VsCode.tsx";
 
 export function useBox(id: string) {
   return useQuery({
@@ -242,42 +242,50 @@ export function StatusCard({ p, box }: { p: Project; box: BoxStatus | undefined 
   const live = c && c.status === "running";
   return (
     <section className="card">
-      <h2 className="h2">Status</h2>
-      {box?.runner && box.runner.id !== "local" && (
-        <span className="small muted">
-          On <strong>{box.runner.name}</strong>
-          {box.host ? <span className="mono"> · {box.host}</span> : null}
-        </span>
-      )}
-      <Meter
-        label="CPU"
-        text={
-          live && c.cpu !== null ? `${fmt(c.cpu)} of ${p.box.cpus} cores` : `${p.box.cpus} cores`
-        }
-        used={live ? (c.cpu ?? 0) : 0}
-        of={p.box.cpus}
-      />
-      <Meter
-        label="Memory"
-        text={
-          live && c.memoryGb !== null
-            ? `${fmt(c.memoryGb)} of ${formatMemoryLabel(p.box.memoryGb)}`
-            : formatMemoryLabel(p.box.memoryGb)
-        }
-        used={live ? (c.memoryGb ?? 0) : 0}
-        of={p.box.memoryGb}
-      />
-      {helpers.map((h) => (
-        <div key={h.name} className="line">
-          <span className="stack" style={{ gap: 2, minWidth: 0 }}>
-            <span>
-              {h.helper} <span className="muted small">· {h.plugin}</span>
-            </span>
-            {h.lease && <span className="small accent-text">Leased by {h.lease.holder}</span>}
+      <div className="head">
+        <h2 className="h2">Status</h2>
+        {box?.runner && box.runner.id !== "local" && (
+          <span className="small muted">
+            On <strong>{box.runner.name}</strong>
+            {box.host ? <span className="mono"> · {box.host}</span> : null}
           </span>
-          <ContainerPill c={h} />
-        </div>
-      ))}
+        )}
+      </div>
+      <div className="status-grid">
+        <Meter
+          label="CPU"
+          text={
+            live && c.cpu !== null ? `${fmt(c.cpu)} of ${p.box.cpus} cores` : `${p.box.cpus} cores`
+          }
+          used={live ? (c.cpu ?? 0) : 0}
+          of={p.box.cpus}
+        />
+        <Meter
+          label="Memory"
+          text={
+            live && c.memoryGb !== null
+              ? `${fmt(c.memoryGb)} of ${formatMemoryLabel(p.box.memoryGb)}`
+              : formatMemoryLabel(p.box.memoryGb)
+          }
+          used={live ? (c.memoryGb ?? 0) : 0}
+          of={p.box.memoryGb}
+        />
+        {helpers.length > 0 && (
+          <div className="stack status-helpers">
+            {helpers.map((h) => (
+              <div key={h.name} className="status-helper">
+                <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+                  <span>
+                    {h.helper} <span className="muted small">· {h.plugin}</span>
+                  </span>
+                  {h.lease && <span className="small accent-text">Leased by {h.lease.holder}</span>}
+                </span>
+                <ContainerPill c={h} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -307,30 +315,38 @@ export function Copyable({ label, value }: { label: string; value: string }) {
 
 export function ConnectCard({ p, box }: { p: Project; box: BoxStatus | undefined }) {
   const keys = useQuery({ queryKey: ["ssh-keys"], queryFn: api.sshKeys });
+  const [editor, setEditor] = useEditor();
   const host = boxHost(box);
   const port = box?.sshPort;
+  const code = p.vscode.remote && box && port;
   return (
     <section className="card">
       <h2 className="h2">Connect</h2>
-      <div className="stack" style={{ gap: 4 }}>
-        <span className="muted small">Terminal in the browser</span>
+      <div className="connect-open">
         <Link
           to="/projects/$projectId"
           params={{ projectId: p.id }}
           search={{ tab: "terminal" }}
-          className="link"
+          className="btn"
         >
-          Open terminal
+          <Icon name="terminal" size={16} /> Terminal
         </Link>
+        {code && <OpenInEditor editor={editor} box={box} port={port} />}
       </div>
       {port ? (
         <>
           <Copyable label="SSH" value={`ssh -p ${port} dev@${host}`} />
-          <Copyable
-            label="herdr from your terminal"
-            value={`herdr --remote ssh://dev@${host}:${port}`}
-          />
-          {p.vscode.remote && box && <OpenInEditor p={p} box={box} port={port} />}
+          <details className="small connect-more">
+            <summary className="muted">More ways to connect</summary>
+            <div className="stack">
+              <Copyable
+                label="herdr from your terminal"
+                value={`herdr --remote ssh://dev@${host}:${port}`}
+              />
+              <Copyable label="~/.ssh/config" value={sshConfig(`agentbox-${p.id}`, host, port)} />
+              {code && <EditorPicker editor={editor} onChange={setEditor} />}
+            </div>
+          </details>
         </>
       ) : (
         <p className="small muted">SSH gets a port on the first start.</p>

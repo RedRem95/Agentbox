@@ -27,6 +27,7 @@ const ICONS = {
   send: "M4 12l16-8-6 16-3-7z M11 13l9-9",
   stop: "M7 7h10v10H7z",
   terminal: "M4 5h16v14H4z M7 9l3 3-3 3 M12 15h5",
+  code: "M8 7l-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16",
   chat: "M4 5h16v11H9l-5 4z",
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0",
   desktop: "M3 4h18v12H3z M8 20h8 M12 16v4",
