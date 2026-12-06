@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   on its own port next to the web UI.
 - **Changes and review:** Project › Changes shows the diffs in the box's checkouts and in a task's
   worktrees. Comment on lines and send the comments to the agent; commit and push from the browser.
+- **Compare agents:** give one task to several agents at once, compare what each did side by side,
+  and keep the best; only that one gets a pull request.
 
 ### Added
 
@@ -35,6 +37,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   pushed), pushed, and single files discarded. API: `GET /api/v1/projects/{id}/changes`,
   `…/changes/diff`, `POST …/changes/comments`, `…/commit`, `…/discard`, `…/push`; MCP:
   `get_changes`.
+- Tasks › New task › Compare agents: the same task for 2 or more agents (up to Settings › Tasks ›
+  Agents per comparison, default 3), a variant each with its own worktrees, ending with a pushed
+  branch. The comparison shows state, time, summary and changed lines per agent; keeping one
+  cancels the others, removes their worktrees and (optionally) their pushed branches, and asks the
+  kept one's agent for its pull request. API: `POST /api/v1/projects/{id}/task-groups`,
+  `GET /api/v1/task-groups[/{id}]`, `POST /api/v1/task-groups/{id}/pick`, `group` on tasks; MCP:
+  `compare_agents`, `get_task_group`, `pick_task_variant`.
 
 ### Changed
 

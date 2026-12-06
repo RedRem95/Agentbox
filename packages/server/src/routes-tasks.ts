@@ -1,6 +1,9 @@
 import {
   taskCompleteSchema,
   taskCreateSchema,
+  taskGroupCreateSchema,
+  taskGroupPickSchema,
+  taskGroupSchema,
   taskSchema,
   taskSettingsSchema,
   taskStateSchema,
@@ -128,6 +131,70 @@ export function taskRoutes(app: OpenAPIHono<Env>, tasks: Tasks) {
     async (c) => c.json(await tasks.removeWorktrees(c.req.valid("param").tid, c.get("actor")), 200),
   );
 
+  // ---- comparing agents
+  const groupParam = z.object({
+    gid: z
+      .string()
+      .regex(/^g[0-9a-f]{1,20}$/)
+      .openapi({ param: { name: "gid", in: "path" } }),
+  });
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/projects/{id}/task-groups",
+      tags: ["Tasks"],
+      summary:
+        "Start one task for several agents at once (a variant each, ending with a pushed branch) to compare their results and keep one",
+      request: { params: idParam, ...body(taskGroupCreateSchema) },
+      responses: { 201: json(taskGroupSchema, "Comparison"), ...errors },
+    }),
+    (c) =>
+      c.json(tasks.createGroup(c.req.valid("param").id, c.req.valid("json"), c.get("actor")), 201),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/task-groups",
+      tags: ["Tasks"],
+      summary: "Comparisons, newest first, with their variants",
+      request: { query: z.object({ project: z.string().optional() }) },
+      responses: { 200: json(z.array(taskGroupSchema), "Comparisons"), ...errors },
+    }),
+    (c) =>
+      c.json(
+        tasks.groups(c.req.valid("query").project).filter((g) => sees(c, g.project)),
+        200,
+      ),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/task-groups/{gid}",
+      tags: ["Tasks"],
+      summary: "One comparison with its variants",
+      request: { params: groupParam },
+      responses: { 200: json(taskGroupSchema, "Comparison"), ...errors },
+    }),
+    (c) => c.json(tasks.group(c.req.valid("param").gid), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/task-groups/{gid}/pick",
+      tags: ["Tasks"],
+      summary:
+        "Keep one variant: the others are cancelled and cleaned up; the kept one goes on to its pull request",
+      request: { params: groupParam, ...body(taskGroupPickSchema) },
+      responses: { 200: json(taskGroupSchema, "Comparison"), ...errors },
+    }),
+    async (c) =>
+      c.json(await tasks.pick(c.req.valid("param").gid, c.req.valid("json"), c.get("actor")), 200),
+  );
+
   // ---- from the box: task_complete
   app.openapi(
     createRoute({
@@ -197,6 +264,64 @@ export const taskTools: ToolSet = (server, api: ApiCall, safe) => {
             ...(title ? { title } : {}),
           })) as Record<string, unknown>,
         ),
+      ),
+    ),
+  );
+  server.registerTool(
+    "compare_agents",
+    {
+      description:
+        "Give the same task to several agents of a project at once (2 or more agent IDs). Each works in worktrees of its own and ends with a pushed branch; compare the variants with get_task_group and keep one with pick_task_variant.",
+      inputSchema: {
+        project: z.string(),
+        prompt: z.string().min(1),
+        agents: z.array(z.string()).min(2),
+        title: z.string().optional(),
+      },
+    },
+    safe(async ({ project, prompt, agents, title }) =>
+      out(
+        await api("POST", `/api/v1/projects/${enc(project)}/task-groups`, {
+          prompt,
+          agents,
+          ...(title ? { title } : {}),
+        }),
+      ),
+    ),
+  );
+  server.registerTool(
+    "get_task_group",
+    {
+      description: "A comparison of agents: each variant's state, result and summary.",
+      inputSchema: { group: z.string() },
+    },
+    safe(async ({ group }) => {
+      const g = (await api("GET", `/api/v1/task-groups/${enc(group)}`)) as Record<
+        string,
+        unknown
+      > & {
+        tasks: Record<string, unknown>[];
+      };
+      return out({ ...g, tasks: g.tasks.map(brief) });
+    }),
+  );
+  server.registerTool(
+    "pick_task_variant",
+    {
+      description:
+        "Keep one variant of a comparison. The others are cancelled and their worktrees removed (delete_branches: also their pushed branches); the kept one goes on to a pull request.",
+      inputSchema: {
+        group: z.string(),
+        task: z.string(),
+        delete_branches: z.boolean().optional(),
+      },
+    },
+    safe(async ({ group, task, delete_branches }) =>
+      out(
+        await api("POST", `/api/v1/task-groups/${enc(group)}/pick`, {
+          task,
+          deleteBranches: Boolean(delete_branches),
+        }),
       ),
     ),
   );

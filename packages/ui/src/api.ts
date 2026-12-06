@@ -65,6 +65,8 @@ import type {
   Suggestions,
   Task,
   TaskCreate,
+  TaskGroup,
+  TaskGroupCreate,
   TaskSettings,
   Token,
   TokenCreate,
@@ -392,6 +394,15 @@ export const api = {
   createTask: (project: string, t: TaskCreate) =>
     request<Task>("POST", `/api/v1/projects/${enc(project)}/tasks`, t),
   cancelTask: (id: string) => request<Task>("POST", `/api/v1/tasks/${enc(id)}/cancel`),
+  createTaskGroup: (project: string, g: TaskGroupCreate) =>
+    request<TaskGroup>("POST", `/api/v1/projects/${enc(project)}/task-groups`, g),
+  taskGroups: (project?: string) =>
+    request<TaskGroup[]>("GET", `/api/v1/task-groups${project ? `?project=${enc(project)}` : ""}`),
+  pickVariant: (group: string, task: string, deleteBranches: boolean) =>
+    request<TaskGroup>("POST", `/api/v1/task-groups/${enc(group)}/pick`, {
+      task,
+      deleteBranches,
+    }),
   followUpTask: (id: string, text: string) =>
     request<Task>("POST", `/api/v1/tasks/${enc(id)}/follow-up`, { text }),
   removeTaskWorktrees: (id: string) =>

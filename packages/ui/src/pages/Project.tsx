@@ -154,7 +154,7 @@ export function ProjectPage() {
       {tab === "helpers" && <HelpersTab p={p} box={box.data} />}
       {tab === "agents" && <ProjectAgentsTab p={p} />}
       {tab === "instructions" && <ProjectInstructionsTab p={p} />}
-      {tab === "tasks" && <TasksTab p={p} />}
+      {tab === "tasks" && <TasksTab p={p} box={box.data} />}
       {tab === "changes" && <ChangesTab p={p} box={box.data} task={task ?? null} />}
       {tab === "terminal" && <TerminalTab p={p} box={box.data} />}
       {tab === "desktop" && <DesktopTab p={p} running={box.data?.state === "running"} />}

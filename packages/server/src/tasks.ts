@@ -11,6 +11,9 @@ import {
   type Task,
   type TaskComplete,
   type TaskCreate,
+  type TaskGroup,
+  type TaskGroupCreate,
+  type TaskGroupPick,
   type TaskResult,
   type TaskSettings,
   type TaskState,
@@ -21,7 +24,7 @@ import type { Agents } from "./agents.ts";
 import { record, SYSTEM } from "./audit.ts";
 import type { Boxes } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
-import { tasks } from "./db/schema.ts";
+import { taskGroups, tasks } from "./db/schema.ts";
 import { badRequest, conflict, notFound } from "./errors.ts";
 import type { GitHub } from "./github.ts";
 import type { Links } from "./link.ts";
@@ -34,6 +37,7 @@ import type { Settings, Vault } from "./vault.ts";
 import type { Webhooks } from "./webhooks.ts";
 
 type Row = typeof tasks.$inferSelect;
+type Verify = TaskSettings["verify"];
 
 const PORT_FIRST = 20_000;
 const PORTS_EACH = 10;
@@ -103,6 +107,11 @@ export class Tasks {
     return { ...DEFAULT_TASK_SETTINGS, ...this.s.settings.get<Partial<TaskSettings>>("tasks") };
   }
 
+  /** What counts as done for a task: its own rule (comparison variants), else the settings'. */
+  private verifyOf(r: Row): Verify {
+    return (r.verify as Verify | null) ?? this.settings().verify;
+  }
+
   setSettings(next: TaskSettings, actor: Actor): TaskSettings {
     this.s.settings.set("tasks", next);
     record(this.s.db, actor, "settings.tasks", null, next as unknown as Record<string, unknown>);
@@ -136,6 +145,7 @@ export class Tasks {
       startedAt: r.startedAt,
       finishedAt: r.finishedAt,
       deadline: r.deadline,
+      group: r.groupId ?? null,
     };
   }
 
@@ -251,7 +261,12 @@ export class Tasks {
 
   // ---- creating and steering
 
-  create(project: string, input: TaskCreate, actor: Actor): Task {
+  create(
+    project: string,
+    input: TaskCreate,
+    actor: Actor,
+    variant?: { group: string; verify: Verify | null },
+  ): Task {
     const p = this.s.projects.get(project);
     const eff = this.s.agents.effective(p);
     const agent =
@@ -272,9 +287,16 @@ export class Tasks {
         repos,
         createdBy: actor,
         runtimeMinutes: input.runtimeMinutes ?? null,
+        groupId: variant?.group ?? null,
+        verify: variant?.verify ?? null,
       })
       .run();
-    record(this.s.db, actor, "task.create", project, { task: id, agent, title });
+    record(this.s.db, actor, "task.create", project, {
+      task: id,
+      agent,
+      title,
+      ...(variant ? { group: variant.group } : {}),
+    });
     const t = this.get(id);
     this.s.webhooks.emit("task.created", project, { task: t });
     void this.tick();
@@ -294,6 +316,141 @@ export class Tasks {
     record(this.s.db, actor, "task.cancel", r.projectId, { task: id });
     this.to(id, "cancelled", null);
     return this.get(id);
+  }
+
+  // ---- comparing agents: one task, a variant per agent
+
+  /**
+   * Starts the same task for several agents. Each variant is a normal task (own worktrees,
+   * branch, ports, database) that ends with a pushed branch; the user picks one afterwards.
+   */
+  createGroup(project: string, input: TaskGroupCreate, actor: Actor): TaskGroup {
+    const agents = [...new Set(input.agents)];
+    if (agents.length < 2) throw badRequest("Pick at least two different agents to compare");
+    const max = this.settings().maxVariants;
+    if (agents.length > max) {
+      throw badRequest(`At most ${max} agents at once (Settings › Tasks)`);
+    }
+    const p = this.s.projects.get(project);
+    const eff = this.s.agents.effective(p);
+    const off = agents.filter((a) => !eff[a]?.enabled);
+    if (off.length)
+      throw badRequest(`${off.join(", ")} ${off.length === 1 ? "is" : "are"} off in this project`);
+    const id = `g${this.nextId().slice(1)}`;
+    const title = (input.title || input.prompt.split("\n")[0] || "Task").slice(0, 120);
+    this.s.db
+      .insert(taskGroups)
+      .values({ id, projectId: project, title, prompt: input.prompt, createdBy: actor })
+      .run();
+    record(this.s.db, actor, "task.compare", project, { group: id, agents });
+    // variants stop at a pushed branch; the picked one goes on to the pull request
+    const verify: Verify | null = this.settings().verify === "pull_request" ? "pushed" : null;
+    for (const agent of agents) {
+      this.create(
+        project,
+        { prompt: input.prompt, agent, title, runtimeMinutes: input.runtimeMinutes },
+        actor,
+        { group: id, verify },
+      );
+    }
+    return this.group(id);
+  }
+
+  group(id: string): TaskGroup {
+    const g = this.s.db.select().from(taskGroups).where(eq(taskGroups.id, id)).get();
+    if (!g) throw notFound("Comparison");
+    const variants = this.s.db
+      .select()
+      .from(tasks)
+      .where(eq(tasks.groupId, id))
+      .orderBy(tasks.createdAt, tasks.id)
+      .all()
+      .map((r) => this.view(r));
+    return {
+      id: g.id,
+      project: g.projectId,
+      title: g.title,
+      prompt: g.prompt,
+      picked: g.picked,
+      createdBy: g.createdBy as Actor,
+      createdAt: g.createdAt,
+      tasks: variants,
+    };
+  }
+
+  groups(project?: string): TaskGroup[] {
+    return this.s.db
+      .select({ id: taskGroups.id })
+      .from(taskGroups)
+      .where(project ? eq(taskGroups.projectId, project) : undefined)
+      .orderBy(desc(taskGroups.createdAt))
+      .all()
+      .map((g) => this.group(g.id));
+  }
+
+  /** The project a comparison belongs to (for access checks), or null. */
+  projectOfGroup(id: string): string | null {
+    return (
+      this.s.db
+        .select({ p: taskGroups.projectId })
+        .from(taskGroups)
+        .where(eq(taskGroups.id, id))
+        .get()?.p ?? null
+    );
+  }
+
+  /**
+   * Keeps one variant: the others are cancelled and their worktrees removed (and their pushed
+   * branches deleted, if asked). The kept one goes on to a pull request when Settings › Tasks wants
+   * one: its agent is asked to open it, in the same session.
+   */
+  async pick(id: string, input: TaskGroupPick, actor: Actor): Promise<TaskGroup> {
+    const g = this.group(id);
+    if (g.picked) throw conflict("A result was picked already");
+    const winner = g.tasks.find((t) => t.id === input.task);
+    if (!winner) throw notFound(`No variant ${input.task} in this comparison`);
+    if (winner.state === "cancelled" || winner.state === "failed") {
+      throw conflict("This variant didn't finish: pick another one");
+    }
+    if (!this.s.links.connected(g.project)) {
+      throw conflict("Start the box first: cleaning up the other variants happens in it");
+    }
+    this.s.db.update(taskGroups).set({ picked: winner.id }).where(eq(taskGroups.id, id)).run();
+    record(this.s.db, actor, "task.pick", g.project, {
+      group: id,
+      task: winner.id,
+      deleteBranches: Boolean(input.deleteBranches),
+    });
+    for (const t of g.tasks.filter((x) => x.id !== winner.id)) {
+      if (!TASK_FINAL.has(t.state)) this.cancel(t.id, actor);
+      if (input.deleteBranches) {
+        const lines = t.repos.map(
+          (repo) =>
+            `git -C ${sh(`/src/${repo}`)} push --no-verify --quiet origin --delete ${sh(t.branch)} 2>/dev/null || true`,
+        );
+        if (lines.length) await this.exec(g.project, lines.join("\n"), 120_000).catch(() => {});
+      }
+      if (this.row(t.id).worktrees === "kept") {
+        await this.removeWorktrees(t.id, actor).catch((e) =>
+          console.error(`agentbox: task ${t.id}: removing worktrees:`, e),
+        );
+      }
+    }
+    // the kept variant: on to the pull request, if the settings want one
+    const r = this.row(winner.id);
+    this.update(winner.id, { verify: null });
+    if (this.settings().verify === "pull_request" && r.sessionId && r.repos.length) {
+      const reopen = TASK_FINAL.has(r.state as TaskState);
+      if (reopen) {
+        this.update(winner.id, { state: "working", detail: null, finishedAt: null, followUps: 0 });
+      }
+      this.s.links.prompt(
+        r.sessionId,
+        `Your result was picked from ${g.tasks.length} variants. Open a pull request for task/${r.id} against the base branch now (gh pr create), then call task_complete again with the pull request URLs.`,
+        actor,
+      );
+    }
+    return this.group(id);
   }
 
   /** A message from the user to a task's agent; a stalled task works again. */
@@ -500,7 +657,7 @@ export class Tasks {
     });
     this.s.links.prompt(
       session.id,
-      this.firstPrompt(this.get(id), p, Boolean(spaces.env.DATABASE_URL)),
+      this.firstPrompt(this.get(id), p, Boolean(spaces.env.DATABASE_URL), this.verifyOf(r)),
       r.createdBy as Actor,
     );
   }
@@ -514,20 +671,27 @@ export class Tasks {
     for (let base = PORT_FIRST; ; base += PORTS_EACH) if (!used.has(base)) return base;
   }
 
-  private firstPrompt(t: Task, p: ReturnType<Projects["get"]>, database: boolean): string {
+  private firstPrompt(
+    t: Task,
+    p: ReturnType<Projects["get"]>,
+    database: boolean,
+    verify: Verify,
+  ): string {
     const repos = p.repos.filter((r) => t.repos.includes(r.name));
     const where = repos.length
       ? `Work only in ${t.folder}: it has worktrees of ${repos.map((r) => `${r.name} (from origin/${r.baseBranch})`).join(", ")} on the branch ${t.branch}. The repositories in /src are the user's own checkouts: don't touch them.`
       : `Work in ${t.folder}. This project has no repositories in tasks.`;
     const rules = [
       where,
-      repos.length
-        ? `Commit your changes, push ${t.branch} and open a pull request against the base branch (gh pr create).`
-        : null,
+      repos.length && t.group
+        ? `Other agents work on the same task in folders of their own; the user compares the results and keeps one. Commit your changes and push ${t.branch}, but don't open a pull request: if your result is picked, you'll be asked to.`
+        : repos.length
+          ? `Commit your changes, push ${t.branch} and open a pull request against the base branch (gh pr create).`
+          : null,
       `Ports $AGENTBOX_PORT_BASE to $AGENTBOX_PORT_BASE+9 (${t.portBase}–${(t.portBase ?? 0) + 9}) are yours for servers and tests.`,
       database ? "$DATABASE_URL is this task's own database; it is dropped after the task." : null,
       "When you are done, call `task_complete` (MCP server `agentbox`) with a short summary and the pull request URLs. If nothing had to change, call it with `no_changes: true`. If you are stuck, ask with `ask_user`.",
-      repos.length && this.settings().verify === "pull_request"
+      repos.length && verify === "pull_request"
         ? "The task ends when the pull request is merged; the user may come back to you here with review comments."
         : null,
       "Pushing other branches, force pushes and merging are refused. Installing packages and sudo ask the user.",
@@ -620,7 +784,7 @@ export class Tasks {
     const r = this.row(id);
     if (r.projectId !== project) throw notFound("Task");
     if (TASK_FINAL.has(r.state as TaskState)) return { ok: true, task: this.get(id) };
-    const set = this.settings();
+    const verify = this.verifyOf(r);
     const folder = `/src/.tasks/${r.id}`;
     const branch = `task/${r.id}`;
     const p = this.s.projects.get(project);
@@ -676,10 +840,10 @@ export class Tasks {
         );
         continue;
       }
-      if (dirty > 0 && set.verify !== "none") {
+      if (dirty > 0 && verify !== "none") {
         reasons.push(`${repo}: ${dirty} files are not committed`);
       }
-      if (set.verify === "none") {
+      if (verify === "none") {
         checks.push(`${repo}: ${ahead} commits`);
         continue;
       }
@@ -695,7 +859,7 @@ export class Tasks {
           `${repo}: ${lacking} commits miss the co-authors (${emails.join(", ")}); the commit-msg hook adds them, don't commit with --no-verify`,
         );
       }
-      if (set.verify === "pull_request") {
+      if (verify === "pull_request") {
         const pr = f.pr && f.pr !== "ERR" ? f.pr : "";
         const given = (input.pullRequests ?? []).find((u) => u.includes(`/${repo}/pull/`));
         if (pr) {
@@ -715,7 +879,7 @@ export class Tasks {
         }
       }
     }
-    if (!input.noChanges && changed === 0 && set.verify !== "none" && r.repos.length) {
+    if (!input.noChanges && changed === 0 && verify !== "none" && r.repos.length) {
       reasons.push(
         "Nothing changed in any repository. If that is right, call task_complete with no_changes: true.",
       );
@@ -731,7 +895,7 @@ export class Tasks {
       checks,
     };
     // With pull requests, the task is in review until they are merged.
-    if (set.verify === "pull_request" && prs.length) {
+    if (verify === "pull_request" && prs.length) {
       const review: ReviewRow = { lastCheck: null, via: null, error: null };
       this.to(id, "in_review", null, { result, review, followUps: 0 });
       // look soon, then every few minutes
@@ -809,6 +973,8 @@ export class Tasks {
   /** After a task: stop the box it started, if nobody else is busy in it. */
   private async afterFinal(t: Task): Promise<void> {
     if (!t.startedBox || !this.settings().stopBox) return;
+    // a comparison waits for a pick, which cleans up in the box
+    if (t.group && !this.group(t.group).picked) return;
     const others = this.list({ project: t.project }).filter(
       (x) => x.id !== t.id && !TASK_FINAL.has(x.state) && x.state !== "in_review",
     );
