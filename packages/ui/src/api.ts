@@ -56,6 +56,8 @@ import type {
   RustDeskAddressBookInfo,
   RustDeskSettings,
   RustDeskSettingsInfo,
+  SearchKind,
+  SearchResults,
   SecretDecl,
   Session,
   SessionEvent,
@@ -169,6 +171,11 @@ export const api = {
   deleteRepo: (id: string, repoId: number) =>
     request<Project>("DELETE", `/api/v1/projects/${enc(id)}/repos/${repoId}`),
   draft: (r: DraftRequest) => request<Draft>("POST", "/api/v1/drafts", r),
+  search: (q: string, kinds?: SearchKind[]) =>
+    request<SearchResults>(
+      "GET",
+      `/api/v1/search?q=${enc(q)}${kinds?.length ? `&kinds=${kinds.join(",")}` : ""}`,
+    ),
   templates: () => request<Template[]>("GET", "/api/v1/templates"),
   createTemplate: (
     t: { name: string; description?: string } & ({ project: string } | { yaml: string }),

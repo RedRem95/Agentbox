@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   and keep the best; only that one gets a pull request.
 - **Templates:** start a new project from a template (built-in starters, or your own saved from a
   project), then add its repositories.
+- **Search (Ctrl+K):** one box for projects, sessions, tasks, settings and actions, and a search
+  through every chat.
 
 ### Added
 
@@ -51,6 +53,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   template, Settings › Templates to import, export, delete and hide them. Repositories added to a
   draft from a template start with its toolchains. API: `/api/v1/templates`, `POST /api/v1/drafts`
   with `{template}`; MCP: `list_templates`.
+- Search and commands: Ctrl+K, Cmd+K or `/` anywhere (and a Search button in the sidebar and the
+  phone's top bar) opens a palette for projects, sessions, tasks, settings pages and actions (start
+  or stop a box, new task, terminal, changes, desktop, VS Code), with recent items, keyboard
+  navigation, and full-text search through the chat history (SQLite FTS5, any three characters).
+  API: `GET /api/v1/search?q=&kinds=`; MCP: `search`.
 
 ### Changed
 
