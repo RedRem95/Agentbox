@@ -450,6 +450,25 @@ async function main() {
       await page.getByText("your-org/shop").first().waitFor();
     });
     await shoot("settings-templates", {}, open("/settings?tab=templates", "Import a template"));
+    // search and commands: Ctrl+K on a project, then a search that finds chat messages
+    await shoot("palette", {}, async (page: Page) => {
+      await open("/projects/mosaicast", "Sessions")(page);
+      await page.keyboard.press("Control+k");
+      await page.getByText("New task in Mosaicast").waitFor();
+    });
+    const paletteSearch = async (page: Page) => {
+      await open("/projects", "Mosaicast")(page);
+      await page.keyboard.press("Control+k");
+      await page.getByRole("combobox").fill("thumbnails");
+      await page.getByText("In chats").waitFor();
+    };
+    await shoot("palette-search", {}, paletteSearch);
+    await shoot("palette-search", { phone: true }, async (page: Page) => {
+      await open("/projects", "Mosaicast")(page);
+      await page.getByRole("button", { name: "Search" }).click();
+      await page.getByRole("combobox").fill("thumbnails");
+      await page.getByText("In chats").waitFor();
+    });
     const portPreview = async (page: Page) => {
       await open("/projects/mosaicast", "Mosaicast, preview build")(page);
       await page.getByRole("button", { name: "Preview of port 8100" }).click();

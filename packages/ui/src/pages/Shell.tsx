@@ -1,11 +1,12 @@
 import { formatMemoryLabel } from "@agentbox/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { api } from "../api.ts";
 import { useAppBadge, useStandalone } from "../app.ts";
 import { Icon, type IconName, Logo, ProjectDot, Wordmark } from "../components.tsx";
 import { ACCENTS, applyAppearance, currentAccent, currentTheme } from "../theme.ts";
+import { Palette, usePaletteShortcut } from "./Palette.tsx";
 import { useLiveUpdates } from "./Sessions.tsx";
 import { UpdateNotice, useUpdates, WhatsNewSheet } from "./Updates.tsx";
 
@@ -62,6 +63,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const section = NAV.find((n) => path.startsWith(n.to)) ?? NAV[0];
   const accentLabel = ACCENTS.find((a) => a.id === look.accent)?.label ?? "";
   const host = meta.data?.host;
+  const [palette, setPalette] = useState(false);
+  const openPalette = useCallback(() => setPalette(true), []);
+  usePaletteShortcut(openPalette);
 
   return (
     <div className="app">
@@ -72,14 +76,19 @@ export function Shell({ children }: { children: ReactNode }) {
           <Wordmark size={17} cursor={false} />
           <span className="kicker ellipsis">{`// ${section?.label ?? ""}`}</span>
         </div>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={look.toggleTheme}
-          aria-label={look.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-        >
-          <Icon name={look.theme === "dark" ? "sun" : "moon"} />
-        </button>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" className="icon-btn" onClick={openPalette} aria-label="Search">
+            <Icon name="search" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={look.toggleTheme}
+            aria-label={look.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          >
+            <Icon name={look.theme === "dark" ? "sun" : "moon"} />
+          </button>
+        </div>
       </header>
 
       <nav aria-label="Main" className="side">
@@ -90,6 +99,11 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="kicker">{`control // ${host?.name ?? "server"}`}</span>
           </div>
         </div>
+        <button type="button" className="side-search" onClick={openPalette}>
+          <Icon name="search" size={16} />
+          <span className="grow">Search</span>
+          <kbd>Ctrl K</kbd>
+        </button>
         <div className="nav-list">
           {NAV.map((n) => (
             <Link
@@ -206,6 +220,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {children}
       </main>
       <WhatsNewSheet />
+      {palette && <Palette onClose={() => setPalette(false)} />}
     </div>
   );
 }

@@ -13,6 +13,7 @@ export * from "./repo-url.ts";
 export * from "./runners.ts";
 export * from "./rustdesk.ts";
 export * from "./schemas.ts";
+export * from "./search.ts";
 export * from "./tasks.ts";
 export * from "./templates.ts";
 export * from "./tokens.ts";
