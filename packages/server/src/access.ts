@@ -23,6 +23,8 @@ const USER_ONLY = [
   /^\/api\/v1\/auth\/passkeys(\/|$)/,
   /^\/api\/v1\/webhooks(\/|$)/,
   /^\/api\/v1\/github\/(app|token)(\/|$)/,
+  // tokens for other forges
+  /^\/api\/v1\/forges(\/|$)/,
   /^\/api\/v1\/settings\/rustdesk\/address-book$/,
   /^\/api\/v1\/push(\/|$)/,
   /^\/api\/v1\/whats-new(\/|$)/,

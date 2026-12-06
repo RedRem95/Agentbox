@@ -21,6 +21,9 @@ import type { Settings } from "./vault.ts";
 
 /** Who commits in the boxes and with which co-authors: defaults, and per project. */
 export class Identity {
+  /** Hosts of other forges the project has repositories on (set by the app). */
+  forgeHosts: (project: string) => string[] = () => [];
+
   constructor(
     private db: Db,
     private settings: Settings,
@@ -91,6 +94,7 @@ export class Identity {
       committer: e.committer,
       coAuthors: e.coAuthors.map(({ name, email }) => ({ name, email })),
       github: this.github.connected() ? { host: this.github.host() } : null,
+      forges: this.forgeHosts(project),
     };
   }
 }

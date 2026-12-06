@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   project), then add its repositories.
 - **Search (Ctrl+K):** one box for projects, sessions, tasks, settings and actions, and a search
   through every chat.
+- **GitLab, Gitea and Forgejo:** with a token in Settings › Git, boxes reach your repositories
+  there and tasks get their merge or pull requests opened and watched by agentbox.
 
 ### Added
 
@@ -58,6 +60,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   or stop a box, new task, terminal, changes, desktop, VS Code), with recent items, keyboard
   navigation, and full-text search through the chat history (SQLite FTS5, any three characters).
   API: `GET /api/v1/search?q=&kinds=`; MCP: `search`.
+- Other forges: Settings › Git › GitLab, Gitea and Forgejo (address and access token, checked on
+  save). Boxes get git credentials for the project's repositories there through agentbox's
+  credential helper (http allowed for local forges), the server reads private repositories there,
+  and tasks on those repositories get their pull or merge request opened by agentbox at
+  `task_complete` and watched until merged. API: `/api/v1/forges`.
 
 ### Changed
 

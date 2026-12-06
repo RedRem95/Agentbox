@@ -253,6 +253,7 @@ describe("commit identity", () => {
       committer: { name: "Agent", email: "agent@example.com" },
       coAuthors: [{ name: "Rita", email: rita.email }],
       github: null,
+      forges: [],
     });
     const added = await s.call("PUT", "/api/v1/projects/demo/git", {
       committer: null,
