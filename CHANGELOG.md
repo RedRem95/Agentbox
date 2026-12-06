@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
+
+The fourth release candidate: VS Code on your computer and in the browser, a review of the changes
+in a box, agents compared side by side, project templates, search, and GitLab, Gitea and Forgejo.
+
 ### Highlights
 
 - **Open in VS Code:** a button opens the box in VS Code (or Cursor, VSCodium, …) on your computer,
@@ -524,7 +529,8 @@ attach to over SSH, and optionally Android emulators and a desktop for GUI testi
 - The image is published for `linux/amd64` only.
 - The CLI talks German for now.
 
-[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.1...v1.0.0-rc.1
