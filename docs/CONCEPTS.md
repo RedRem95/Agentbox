@@ -419,6 +419,22 @@ by hand. Settings › Git has the defaults; a project keeps them, replaces them 
 repository's own hook); tasks refuse `git commit --no-verify` and `task_complete` checks the
 trailers on the task's commits.
 
+### Other forges (GitLab, Gitea, Forgejo)
+
+Settings › Git › GitLab, Gitea and Forgejo takes a forge's address and an access token (checked
+when it is added; the token stays in agentbox's vault). Gitea and Forgejo share one API.
+
+- **Boxes** get git access to the project's repositories on that host through the same credential
+  helper (only the project's own repositories; plain http is allowed for a forge on the local
+  network). The server reads private repositories there too (quickstart, following).
+- **Tasks:** the agent commits and pushes `task/<id>`; at `task_complete` agentbox finds or opens
+  the pull request (merge request on GitLab) with the task's title and summary, and watches it
+  until it is merged, also with the box off.
+- Repositories on hosts without a token work as before: cloned and pushed with your SSH key, and gh
+  in the box decides about pull requests; when gh can't reach the host, the pushed branch is the
+  task's result.
+- API: `/api/v1/forges` (add, replace the token, check, remove; signed-in users only).
+
 ## Instructions and files
 
 Agents read three layers, later ones winning: the generated agentbox block (layout, repos, helpers

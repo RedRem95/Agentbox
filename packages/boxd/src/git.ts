@@ -84,7 +84,7 @@ export function applyGit(home: string, cfg: GitConfig, log: (m: string) => void)
   }
   set("credential.useHttpPath", "true");
   log(
-    `git: ${cfg.committer ? `commits as ${cfg.committer.name}` : "committer unchanged"}, ${cfg.coAuthors.length} co-authors${cfg.github ? `, ${cfg.github.host} through agentbox` : ""}`,
+    `git: ${cfg.committer ? `commits as ${cfg.committer.name}` : "committer unchanged"}, ${cfg.coAuthors.length} co-authors${[cfg.github?.host, ...(cfg.forges ?? [])].filter(Boolean).length ? `, ${[cfg.github?.host, ...(cfg.forges ?? [])].filter(Boolean).join(", ")} through agentbox` : ""}`,
   );
 }
 
@@ -124,8 +124,12 @@ export async function credentialHelper(op: string, home: string): Promise<void> 
     if (i > 0) input[line.slice(0, i)] = line.slice(i + 1);
   }
   const cfg = readConfig(home);
-  if (input.protocol !== "https" || !input.host) return;
-  if (cfg && !cfg.github) return;
+  if (!input.host) return;
+  // only hosts agentbox has access to: GitHub, and other forges with a token (git sends the port)
+  const forge = cfg?.forges?.includes(input.host.split(":")[0] as string) ?? false;
+  // a forge on the local network may be plain http
+  if (input.protocol !== "https" && !(forge && input.protocol === "http")) return;
+  if (cfg && input.host !== cfg.github?.host && !forge) return;
   const cred = await ask(input.host, (input.path ?? "").replace(/\.git$/, ""));
   if (!cred) return;
   process.stdout.write(`username=${cred.username}\npassword=${cred.password}\n`);

@@ -4,7 +4,9 @@ import {
   AGENT_IDS,
   type AgentId,
   DEFAULT_TASK_SETTINGS,
+  githubRepoOf,
   type Question,
+  repoHostPath,
   type Session,
   type SessionState,
   TASK_FINAL,
@@ -26,11 +28,12 @@ import type { Boxes } from "./boxes.ts";
 import type { Db } from "./db/index.ts";
 import { taskGroups, tasks } from "./db/schema.ts";
 import { badRequest, conflict, notFound } from "./errors.ts";
+import type { Forges } from "./forges.ts";
 import type { GitHub } from "./github.ts";
 import type { Links } from "./link.ts";
 import type { Projects } from "./projects.ts";
 import type { Push } from "./push.ts";
-import { type GithubGet, type PrRef, parsePr, prState } from "./review.ts";
+import { type GithubGet, type PrRef, type PrState, parsePr, prState } from "./review.ts";
 import type { Questions, Sessions } from "./sessions.ts";
 import type { Spaces } from "./spaces.ts";
 import type { Settings, Vault } from "./vault.ts";
@@ -70,6 +73,7 @@ export interface TaskServices {
   push: Push;
   vault: Vault;
   github: GitHub;
+  forges: Forges;
 }
 
 interface ExecResult {
@@ -105,6 +109,15 @@ export class Tasks {
 
   settings(): TaskSettings {
     return { ...DEFAULT_TASK_SETTINGS, ...this.s.settings.get<Partial<TaskSettings>>("tasks") };
+  }
+
+  /**
+   * Who opens a repository's pull requests: the agent with gh (GitHub), agentbox through its
+   * token (another forge, Settings › Git), or nobody (a host agentbox has no access to).
+   */
+  private hosting(url: string): "github" | "forge" | "none" {
+    if (githubRepoOf(url, "github.com") || githubRepoOf(url, this.s.github.host())) return "github";
+    return this.s.forges.forUrl(url) ? "forge" : "none";
   }
 
   /** What counts as done for a task: its own rule (comparison variants), else the settings'. */
@@ -671,6 +684,32 @@ export class Tasks {
     for (let base = PORT_FIRST; ; base += PORTS_EACH) if (!used.has(base)) return base;
   }
 
+  /** What the agent does about pull requests, by where the repositories are. */
+  private prRules(t: Task, repos: ReturnType<Projects["get"]>["repos"], verify: Verify): string[] {
+    if (!repos.length) return [];
+    if (t.group) {
+      return [
+        `Other agents work on the same task in folders of their own; the user compares the results and keeps one. Commit your changes and push ${t.branch}, but don't open a pull request: if your result is picked, you'll be asked to.`,
+      ];
+    }
+    // hosts agentbox has no token for: gh in the box may still reach them
+    const by = { github: [] as string[], forge: [] as string[] };
+    for (const r of repos) by[this.hosting(r.url) === "forge" ? "forge" : "github"].push(r.name);
+    const out: string[] = [`Commit your changes and push ${t.branch}.`];
+    if (verify !== "pull_request") return out;
+    if (by.github.length) {
+      out.push(
+        `${by.forge.length ? `For ${by.github.join(", ")}: open` : "Open"} a pull request against the base branch (gh pr create).`,
+      );
+    }
+    if (by.forge.length) {
+      out.push(
+        `For ${by.forge.join(", ")}: don't open a pull request yourself; agentbox opens it when you call task_complete.`,
+      );
+    }
+    return out;
+  }
+
   private firstPrompt(
     t: Task,
     p: ReturnType<Projects["get"]>,
@@ -683,11 +722,7 @@ export class Tasks {
       : `Work in ${t.folder}. This project has no repositories in tasks.`;
     const rules = [
       where,
-      repos.length && t.group
-        ? `Other agents work on the same task in folders of their own; the user compares the results and keeps one. Commit your changes and push ${t.branch}, but don't open a pull request: if your result is picked, you'll be asked to.`
-        : repos.length
-          ? `Commit your changes, push ${t.branch} and open a pull request against the base branch (gh pr create).`
-          : null,
+      ...this.prRules(t, repos, verify),
       `Ports $AGENTBOX_PORT_BASE to $AGENTBOX_PORT_BASE+9 (${t.portBase}–${(t.portBase ?? 0) + 9}) are yours for servers and tests.`,
       database ? "$DATABASE_URL is this task's own database; it is dropped after the task." : null,
       "When you are done, call `task_complete` (MCP server `agentbox`) with a short summary and the pull request URLs. If nothing had to change, call it with `no_changes: true`. If you are stuck, ask with `ask_user`.",
@@ -859,6 +894,41 @@ export class Tasks {
           `${repo}: ${lacking} commits miss the co-authors (${emails.join(", ")}); the commit-msg hook adds them, don't commit with --no-verify`,
         );
       }
+      const repoRow = p.repos.find((x) => x.name === repo);
+      const hosting = repoRow ? this.hosting(repoRow.url) : "none";
+      if (verify === "pull_request" && hosting === "forge" && repoRow) {
+        const forge = this.s.forges.forUrl(repoRow.url);
+        const path = repoHostPath(repoRow.url)?.path;
+        if (!forge || !path) continue;
+        try {
+          let cr = await this.s.forges.findChangeRequest(forge, path, branch);
+          if (!cr && !reasons.length) {
+            cr = await this.s.forges.openChangeRequest(forge, path, {
+              branch,
+              base: repoRow.baseBranch,
+              title: r.title,
+              body: `${input.summary}\n\n(agentbox task ${r.id})`,
+            });
+            record(this.s.db, SYSTEM, "task.open-pr", project, { task: id, url: cr.url });
+          }
+          if (cr?.state === "CLOSED") {
+            reasons.push(`${repo}: the pull request ${cr.url} is closed`);
+          } else if (cr) {
+            prs.push({ repo, url: cr.url, state: cr.state });
+            checks.push(`${repo}: pull request ${cr.url} (${cr.state.toLowerCase()})`);
+          }
+        } catch (e) {
+          reasons.push(
+            `${repo}: agentbox couldn't open the pull request on ${forge.host}: ${(e as Error).message}`,
+          );
+        }
+        continue;
+      }
+      if (verify === "pull_request" && hosting === "none" && f.pr === "ERR") {
+        // gh can't look there and agentbox has no token for the host: the branch is the result
+        checks.push(`${repo}: no pull request (agentbox has no access to its host)`);
+        continue;
+      }
       if (verify === "pull_request") {
         const pr = f.pr && f.pr !== "ERR" ? f.pr : "";
         const given = (input.pullRequests ?? []).find((u) => u.includes(`/${repo}/pull/`));
@@ -940,12 +1010,16 @@ export class Tasks {
 
   private async watch(r: Row): Promise<void> {
     const review = r.review as ReviewRow;
-    const prs = ((r.result as TaskResult | null)?.pullRequests ?? [])
-      .map((p) => parsePr(p.url))
+    const urls = ((r.result as TaskResult | null)?.pullRequests ?? []).map((p) => p.url);
+    // pull requests on other forges: agentbox's token
+    const onForges = urls.map((u) => this.s.forges.stateOf(u));
+    const prs = urls
+      .filter((_, i) => !onForges[i])
+      .map((u) => parsePr(u))
       .filter((p): p is PrRef => p !== null);
-    if (!prs.length) return;
-    const gh = this.github(r.projectId);
-    if (!gh) {
+    if (!prs.length && !onForges.some(Boolean)) return;
+    const gh = prs.length ? this.github(r.projectId) : null;
+    if (prs.length && !gh) {
       this.update(r.id, {
         review: {
           ...review,
@@ -954,8 +1028,11 @@ export class Tasks {
       });
       return;
     }
-    const states = await Promise.all(prs.map((pr) => prState(gh.get, pr)));
-    const checked: ReviewRow = { lastCheck: nowIso(), via: gh.via, error: null };
+    const states = await Promise.all([
+      ...onForges.filter((x): x is Promise<PrState> => x !== null),
+      ...prs.map((pr) => prState((gh as NonNullable<typeof gh>).get, pr)),
+    ]);
+    const checked: ReviewRow = { lastCheck: nowIso(), via: gh?.via ?? "token", error: null };
     if (states.every((x) => x === "merged")) {
       this.to(r.id, "done", null, { review: checked });
       await this.removeWorktrees(r.id, SYSTEM).catch(() => {});

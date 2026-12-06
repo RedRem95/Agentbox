@@ -517,6 +517,11 @@ function demoRustdeskApi(app: ReturnType<typeof createApp>) {
 function demoGithub(app: ReturnType<typeof createApp>) {
   const file = process.env.AGENTBOX_DEMO_GITHUB;
   if (!file || !existsSync(file)) return;
+  // other forges in the demo: every token belongs to "agentbox-bot", nothing else exists
+  app.services.forges.fetch = async (url) =>
+    url.endsWith("/user")
+      ? Response.json({ login: "agentbox-bot", username: "agentbox-bot" })
+      : Response.json({ message: "Not Found" }, { status: 404 });
   const data = JSON.parse(readFileSync(file, "utf8")) as {
     routes: Record<string, unknown>;
     agentboxFiles: string[];

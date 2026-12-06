@@ -55,6 +55,7 @@ import {
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import { Follows } from "./follow.ts";
+import { Forges } from "./forges.ts";
 import { GitHub } from "./github.ts";
 import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
@@ -165,10 +166,27 @@ export function createApp(opts: AppOptions) {
   const { db, auth } = opts;
   // Server-side reads of repositories (quickstart, following) use agentbox's GitHub access.
   let github: GitHub | null = null;
-  const git = { ...opts.git, auth: (url: string) => github?.gitAuth(url) ?? Promise.resolve(null) };
+  let forges: Forges | null = null;
+  /** Basic auth for an https repository URL on another forge agentbox has a token for. */
+  const forgeAuth = (url: string): string | null => {
+    const f = forges?.forUrl(url);
+    if (!f || !/^https?:\/\//.test(url)) return null;
+    try {
+      const c = forges?.credential(f);
+      return c ? `Basic ${Buffer.from(`${c.username}:${c.password}`).toString("base64")}` : null;
+    } catch {
+      return null;
+    }
+  };
+  const git = {
+    ...opts.git,
+    auth: async (url: string) => forgeAuth(url) ?? (github ? await github.gitAuth(url) : null),
+  };
   const settings = new Settings(db);
   const vault = new Vault(db, opts.secretKey ?? randomBytes(32));
   github = new GitHub(db, vault);
+  forges = new Forges(db, settings, vault);
+  const forgeService = forges;
   const githubService = github;
   const projects = new Projects(db, vault);
   const names = opts.runner?.names ?? new Names(process.env.AGENTBOX_NAME_PREFIX || "agentbox");
@@ -244,6 +262,17 @@ export function createApp(opts: AppOptions) {
   const push = new Push(db, vault);
   const ports = new Ports(db, projects, boxes, links, settings);
   const identity = new Identity(db, settings, githubService);
+  identity.forgeHosts = (project) => {
+    try {
+      const hosts = projects
+        .get(project)
+        .repos.map((r) => forgeService.forUrl(r.url)?.host)
+        .filter((h): h is string => !!h);
+      return [...new Set(hosts)];
+    } catch {
+      return [];
+    }
+  };
   agents.gitOf = (id) => identity.boxConfig(id);
   const agentPlugins = new AgentPlugins(db, settings, git);
   agents.pluginsOf = (id, enabled) => agentPlugins.boxPlugins(id, enabled);
@@ -1000,6 +1029,7 @@ export function createApp(opts: AppOptions) {
       push,
       vault,
       github: githubService,
+      forges: forgeService,
     },
     { countedIds: Boolean(opts.runner?.demo) },
   );
@@ -1239,7 +1269,7 @@ export function createApp(opts: AppOptions) {
 
   accessRoutes(app, { db, auth, tokens, passkeys, webhooks, projects });
   portRoutes(app, { ports, boxes });
-  gitRoutes(app, { github: githubService, identity, projects });
+  gitRoutes(app, { github: githubService, forges: forgeService, identity, projects });
   agentPluginRoutes(app, agentPlugins);
   rustdeskAbRoutes(app, { ab: rustdeskAb, projects });
   runnerRoutes(app, { runners, snapshots, projects });
@@ -1378,6 +1408,7 @@ export function createApp(opts: AppOptions) {
       changes,
       templates,
       github: githubService,
+      forges: forgeService,
       identity,
       agentPlugins,
       rustdeskAb,
