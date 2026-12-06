@@ -305,6 +305,7 @@ export function createApp(opts: AppOptions) {
         return null;
       }
     },
+    taskGroup: (id) => taskService.projectOfGroup(id),
   };
   agents.onChange = (p) => links.pushConfig(p);
   follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });

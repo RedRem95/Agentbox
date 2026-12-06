@@ -192,11 +192,14 @@ export function Sheet({
   onClose,
   children,
   footer,
+  wide,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** For side-by-side content (comparisons). */
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -226,7 +229,13 @@ export function Sheet({
         tabIndex={-1}
         onClick={onClose}
       />
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="sheet">
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={wide ? "sheet sheet-wide" : "sheet"}
+      >
         <div className="sheet-head">
           <h2>{title}</h2>
           <button

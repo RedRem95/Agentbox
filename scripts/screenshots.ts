@@ -72,7 +72,7 @@ async function main() {
   writeFileSync(join(previews, "github.json"), JSON.stringify(demoGithub(pem)));
   // the repositories Project › Changes reads (Mosaicast's checkouts and task worktrees)
   const demoSrc = join(data, "src");
-  writeDemoSrc(demoSrc, ["t000001", "t000002", "t000003"]);
+  writeDemoSrc(demoSrc, ["t000001", "t000002", "t000003", "t000005", "t000006"]);
   const port = 18000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const server = Bun.spawn(
@@ -320,6 +320,27 @@ async function main() {
       await page.getByText("Checked:").waitFor();
     });
     await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
+    // comparing agents: one task, a column per agent
+    const compare = async (page: Page) => {
+      await open("/projects/mosaicast?tab=tasks", "New task")(page);
+      await page.getByRole("button", { name: /Add a short contributing guide/ }).click();
+      await page.getByText("Keep this one").first().waitFor();
+      await page
+        .getByText(/\d+ files? \+/)
+        .first()
+        .waitFor();
+    };
+    await shoot("project-compare", {}, compare);
+    await shoot("project-compare", { phone: true }, compare);
+    await shoot("project-tasks-compare", {}, async (page: Page) => {
+      await open("/projects/mosaicast?tab=tasks", "New task")(page);
+      await page
+        .getByPlaceholder("Add a dark mode toggle")
+        .fill("Make the tile previews load lazily and keep the page fast on phones.");
+      await page.getByRole("switch", { name: "Compare agents" }).click();
+      await page.getByRole("button", { name: "Claude Code", exact: true }).click();
+      await page.getByRole("button", { name: "Codex", exact: true }).click();
+    });
     // Project › Changes: the checkouts with a diff open and a review comment
     const changes = async (page: Page) => {
       await open("/projects/mosaicast?tab=changes", "mosaicast-core")(page);
@@ -657,10 +678,24 @@ async function seedTasks(api: Call) {
   ]) {
     await api("POST", "/api/v1/projects/mosaicast/tasks", { prompt, agent: "claude" });
   }
-  const want = ["done", "stalled", "needs_you"];
+  // a comparison: the same task for Claude Code and Codex (task IDs t000005 and t000006)
+  await api("POST", "/api/v1/projects/mosaicast/task-groups", {
+    prompt: "Add a short contributing guide to the plugin SDK's README and finish.",
+    agents: ["claude", "codex"],
+  });
+  const want = ["done", "stalled", "needs_you", "done", "done"];
   for (let i = 0; i < 200; i++) {
-    const list = (await api("GET", "/api/v1/tasks?project=mosaicast")) as { state: string }[];
-    const states = list.map((t) => t.state).reverse();
+    const list = (await api("GET", "/api/v1/tasks?project=mosaicast")) as {
+      state: string;
+      group: string | null;
+    }[];
+    const states = [
+      ...list
+        .filter((t) => !t.group)
+        .map((t) => t.state)
+        .reverse(),
+      ...list.filter((t) => t.group).map((t) => t.state),
+    ];
     if (JSON.stringify(states) === JSON.stringify(want)) return;
     await Bun.sleep(100);
   }

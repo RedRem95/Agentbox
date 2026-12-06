@@ -174,6 +174,24 @@ export function writeDemoSrc(root: string, tasks: string[]): void {
     "README.md": "# mosaicast-plugin-wiki\n\nPages are Markdown files in the episode's folder.\n",
   });
 
+  // the comparison (two variants): different takes on the same README change in the plugin SDK
+  const takes: [string | undefined, string][] = [
+    [
+      tasks[3],
+      "\n## Contributing\n\nOpen an issue first for bigger changes. Run `./gradlew check` before you push;\npull requests need a passing build and one review.\n",
+    ],
+    [
+      tasks[4],
+      "\n## Contributing\n\n1. Fork and branch from `master`.\n2. Keep changes small and add tests (`./gradlew test`).\n3. Describe the change and how you tested it in the pull request.\n4. Plugins that use new SDK APIs need a version bump in `gradle.properties`.\n\nQuestions: open a discussion.\n",
+    ],
+  ];
+  for (const [id, text] of takes) {
+    if (!id) continue;
+    const sdk = join(src, ".tasks", id, "mosaicast-plugin-sdk");
+    write(sdk, { "README.md": `# mosaicast-plugin-sdk\n${text}` });
+    git(sdk, ["commit", "-q", "-am", "Add a contributing guide"], "2026-11-30T12:00:00Z");
+  }
+
   // the second task (wind speed): committed on its branch in the sample plugin
   const t = tasks[1];
   if (t) {

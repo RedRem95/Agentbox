@@ -96,6 +96,8 @@ export const taskSchema = z
     startedAt: z.string().nullable(),
     finishedAt: z.string().nullable(),
     deadline: z.string().nullable(),
+    /** The comparison this task is a variant of (one task, several agents). */
+    group: z.string().nullable(),
   })
   .meta({ id: "Task" });
 export type Task = z.infer<typeof taskSchema>;
@@ -121,6 +123,8 @@ export const taskSettingsSchema = z
     verify: z.enum(["pull_request", "pushed", "none"]),
     /** Stop the box afterwards when the task started it and nobody else is active. */
     stopBox: z.boolean(),
+    /** The most agents one comparison may run at once. */
+    maxVariants: z.number().int().min(2).max(8).default(3),
   })
   .meta({ id: "TaskSettings" });
 export type TaskSettings = z.infer<typeof taskSettingsSchema>;
@@ -130,7 +134,50 @@ export const DEFAULT_TASK_SETTINGS: TaskSettings = {
   questionMinutes: 60,
   verify: "pull_request",
   stopBox: true,
+  maxVariants: 3,
 };
+
+/** One task for several agents at once, to compare their results and keep one. */
+export const taskGroupCreateSchema = z
+  .object({
+    prompt: z.string().trim().min(1).max(100_000),
+    /** Two or more agents (up to Settings › Tasks › max variants); each gets a task of its own. */
+    agents: z.array(agentIdSchema).min(2).max(8),
+    title: z.string().trim().max(120).optional(),
+    runtimeMinutes: z
+      .number()
+      .int()
+      .min(5)
+      .max(24 * 60)
+      .optional(),
+  })
+  .meta({ id: "TaskGroupCreate" });
+export type TaskGroupCreate = z.infer<typeof taskGroupCreateSchema>;
+
+export const taskGroupSchema = z
+  .object({
+    id: z.string(),
+    project: z.string(),
+    title: z.string(),
+    prompt: z.string(),
+    /** The variant that was kept; the others are cancelled and cleaned up. */
+    picked: z.string().nullable(),
+    createdBy: actorSchema,
+    createdAt: z.string(),
+    /** One task per agent. */
+    tasks: z.array(taskSchema),
+  })
+  .meta({ id: "TaskGroup" });
+export type TaskGroup = z.infer<typeof taskGroupSchema>;
+
+export const taskGroupPickSchema = z
+  .object({
+    task: z.string(),
+    /** Also delete the other variants' pushed branches on the remote. */
+    deleteBranches: z.boolean().optional(),
+  })
+  .meta({ id: "TaskGroupPick" });
+export type TaskGroupPick = z.infer<typeof taskGroupPickSchema>;
 
 /** task_complete from the agent (agentbox MCP server in the box). */
 export const taskCompleteSchema = z.object({
