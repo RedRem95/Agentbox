@@ -33,6 +33,7 @@ const ICONS = {
   desktop: "M3 4h18v12H3z M8 20h8 M12 16v4",
   agent: "M8 4h8v4H8z M5 8h14v11H5z M9 12h0 M15 12h0 M9 16h6",
   trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
+  search: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4.2-4.2",
 } as const;
 export type IconName = keyof typeof ICONS;
 

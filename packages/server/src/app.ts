@@ -24,6 +24,8 @@ import {
   runnerJoinSchema,
   rustdeskAlias,
   rustdeskDirect,
+  type SearchKind,
+  searchResultsSchema,
   setupSchema,
   stringifyAgentboxFile,
   vscodeBasePath,
@@ -87,6 +89,7 @@ import { taskRoutes, taskTools } from "./routes-tasks.ts";
 import { templateRoutes, templateTools } from "./routes-templates.ts";
 import { Runners } from "./runners.ts";
 import { type AbEntry, RustDeskAddressBookSync } from "./rustdesk-ab.ts";
+import { Search, searchTools } from "./search.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
 import { resticRest, Snapshots } from "./snapshots.ts";
 import { Spaces } from "./spaces.ts";
@@ -907,6 +910,37 @@ export function createApp(opts: AppOptions) {
     },
   );
 
+  // ---- search
+  const search = new Search(db);
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/search",
+      tags: ["Search"],
+      summary:
+        "Search projects, sessions, tasks and chat messages (three characters or more for messages)",
+      request: {
+        query: z.object({
+          q: z.string().max(200),
+          kinds: z
+            .string()
+            .optional()
+            .openapi({ description: "Comma-separated: project,session,task,message" }),
+          limit: z.coerce.number().int().min(1).max(100).optional(),
+        }),
+      },
+      responses: { 200: json(searchResultsSchema, "Results"), ...errors },
+    }),
+    (c) => {
+      const { q, kinds, limit } = c.req.valid("query");
+      const wanted = (kinds ?? "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k): k is SearchKind => ["project", "session", "task", "message"].includes(k));
+      return c.json(search.search(q, { kinds: wanted, limit, sees: (p) => sees(c, p) }), 200);
+    },
+  );
+
   // ---- templates
   const templates = new Templates(db, settings);
   templateRoutes(app, templates, (id) => ({ p: projects.get(id), helpers: helpers.list(id) }));
@@ -1274,7 +1308,7 @@ export function createApp(opts: AppOptions) {
   });
 
   // MCP for external agents: each tool calls the REST API above with the caller's credentials.
-  const mcpTools: ToolSet[] = [taskTools, changesTools, templateTools];
+  const mcpTools: ToolSet[] = [taskTools, changesTools, templateTools, searchTools];
   app.all(MCP_PATH, async (c) => {
     const auth = c.req.header("authorization");
     const cookie = c.req.header("cookie");

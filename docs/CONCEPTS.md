@@ -8,7 +8,7 @@ this; [ARCHITECTURE.md](ARCHITECTURE.md) says how it is built.
 Five areas, on desktop as a sidebar and on phones as a bottom tab bar:
 
 - **Projects:** the list (with `+` to create one) and, per project, the tabs Overview, Repositories,
-  Helpers, Agents, Instructions & files, Tasks and General. Everything about a project is edited in
+  Helpers, Agents, Instructions & files, Tasks, Changes, Terminal, Desktop and General. Everything about a project is edited in
   place. Changes to a running box are saved at once and applied with "Recreate"; the project shows
   what is pending.
 - **Sessions:** every agent session, grouped by project, sortable per group (recent / A–Z) and
@@ -24,6 +24,13 @@ Five areas, on desktop as a sidebar and on phones as a bottom tab bar:
   licenses, and what the images contain or boxes fetch).
 
 Editing happens in sheets that slide in from the right on desktop and up from the bottom on phones.
+
+**Search and commands:** Ctrl+K (Cmd+K on a Mac) or `/` anywhere, the Search button in the sidebar,
+or the search icon in the phone's top bar opens one box for everything: projects, sessions, tasks,
+settings pages, actions (start or stop a box, new task, terminal, changes, desktop, VS Code) and the
+chat history of every session (three characters or more, any part of a word, in any language). Empty,
+it shows the recent items and the current project's actions. API: `GET /api/v1/search`; MCP:
+`search`. Chat messages are indexed with SQLite FTS5 (the first 4000 characters of each).
 
 ## Projects and boxes
 
