@@ -33,6 +33,7 @@ import {
   type Project,
   parseSetupSteps,
   type SetupStep,
+  type VsCodeState,
 } from "@agentbox/shared";
 import { eq } from "drizzle-orm";
 import { record } from "./audit.ts";
@@ -220,6 +221,8 @@ export class Boxes {
   private lastStates = new Map<string, BoxState>();
   /** agentboxd's setup steps for a project's box (agents, browser, plugins). */
   setupOf: (project: string) => SetupStep[] = () => [];
+  /** The browser VS Code in a running box (from its link). */
+  vscodeOf: (project: string) => VsCodeState | null = () => null;
 
   constructor(
     private db: Db,
@@ -1275,6 +1278,7 @@ export class Boxes {
       runner: slot ? { id: slot.id, name: slot.name } : null,
       host: slot && !slot.local ? slot.o.hostName : null,
       setup: this.setup(projectId),
+      vscode: state === "running" ? this.vscodeOf(projectId) : null,
       containers,
     };
   }

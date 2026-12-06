@@ -427,6 +427,35 @@ export const tasks = sqliteTable(
     waitingSince: text("waiting_since"),
     /** JSON: watching the pull requests while in review (last check, how, error). */
     review: text("review", { mode: "json" }),
+    /** The comparison (task group) this task is a variant of. */
+    groupId: text("group_id"),
+    /** What counts as done for this task, if not Settings › Tasks (variants: a pushed branch). */
+    verify: text("verify"),
   },
-  (t) => [index("tasks_project").on(t.projectId, t.createdAt)],
+  (t) => [index("tasks_project").on(t.projectId, t.createdAt), index("tasks_group").on(t.groupId)],
 );
+
+/** One task for several agents (docs/CONCEPTS.md › Tasks › Comparing agents). */
+export const taskGroups = sqliteTable("task_groups", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  title: text("title").notNull(),
+  prompt: text("prompt").notNull(),
+  picked: text("picked"),
+  createdBy: text("created_by", { mode: "json" }).notNull(),
+  createdAt: text("created_at").notNull().default(now),
+});
+
+/** Project templates the users saved or imported (built-in starters live in the code). */
+export const templates = sqliteTable("templates", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  /** The template as project YAML (the .agentbox.yaml format, without repositories). */
+  yaml: text("yaml").notNull(),
+  createdBy: text("created_by", { mode: "json" }).notNull(),
+  createdAt: text("created_at").notNull().default(now),
+  updatedAt: text("updated_at").notNull().default(now),
+});

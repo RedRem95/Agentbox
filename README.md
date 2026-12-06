@@ -134,7 +134,7 @@ scripts/box-e2e.sh agentbox-box:dev                                # a real box 
 To run a server you built in a container, mount the socket and add its group:
 
 ```bash
-docker run -d --name agentbox -p 8420:8420 -v agentbox-data:/data \
+docker run -d --name agentbox -p 8420:8420 -p 8421:8421 -v agentbox-data:/data \
   -v /var/run/docker.sock:/var/run/docker.sock --group-add "$(stat -c %g /var/run/docker.sock)" \
   -e AGENTBOX_CONTAINER_NAME=agentbox -e AGENTBOX_BOX_IMAGE=agentbox-box:dev agentbox-control
 ```

@@ -6,10 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
+
+The fourth release candidate: VS Code on your computer and in the browser, a review of the changes
+in a box, agents compared side by side, project templates, search, and GitLab, Gitea and Forgejo.
+
 ### Highlights
 
 - **Open in VS Code:** a button opens the box in VS Code (or Cursor, VSCodium, …) on your computer,
   over SSH with Remote-SSH, without setting anything up.
+- **VS Code in the browser:** a project can run VS Code in its box and open it in a browser tab,
+  on its own port next to the web UI.
+- **Changes and review:** Project › Changes shows the diffs in the box's checkouts and in a task's
+  worktrees. Comment on lines and send the comments to the agent; commit and push from the browser.
+- **Compare agents:** give one task to several agents at once, compare what each did side by side,
+  and keep the best; only that one gets a pull request.
+- **Templates:** start a new project from a template (built-in starters, or your own saved from a
+  project), then add its repositories.
+- **Search (Ctrl+K):** one box for projects, sessions, tasks, settings and actions, and a search
+  through every chat.
+- **GitLab, Gitea and Forgejo:** with a token in Settings › Git, boxes reach your repositories
+  there and tasks get their merge or pull requests opened and watched by agentbox.
 
 ### Added
 
@@ -17,6 +34,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   opens the box's `/src` in VS Code, VS Code Insiders, Cursor, Windsurf or VSCodium, plus an
   `~/.ssh/config` entry for editors that need one. `.agentbox.yaml`: `vscode: { remote: true }`;
   API: `vscode` on projects.
+- Project › General › VS Code: "VS Code in the browser" installs OpenVSCode Server (or Microsoft's
+  `code serve-web`, selectable) into the box when it starts and puts a VS Code button in the
+  Connect card that opens it in its own tab. The server serves it on a separate port,
+  `AGENTBOX_CODE_PORT` (default 8421; `off` turns it off), with `AGENTBOX_CODE_URL` for reverse
+  proxies; the button signs in with a one-time ticket. `.agentbox.yaml`:
+  `vscode: { browser: true, engine: openvscode }`; API: `vscode.browser`, `vscode.engine` on
+  projects, `vscode` on box status, `GET /api/v1/projects/{id}/code/open`.
+- Docker: the compose file and the image publish port 8421 for VS Code in the browser.
+- Project › Changes: the changes in the box's checkouts or in a task's worktrees (Tasks › Review
+  changes), uncommitted or since the base branch, with diffs per file. Line comments go to the agent
+  as one chat message (a task's agent, or a session you pick). The checkouts can be committed (and
+  pushed), pushed, and single files discarded. API: `GET /api/v1/projects/{id}/changes`,
+  `…/changes/diff`, `POST …/changes/comments`, `…/commit`, `…/discard`, `…/push`; MCP:
+  `get_changes`.
+- Tasks › New task › Compare agents: the same task for 2 or more agents (up to Settings › Tasks ›
+  Agents per comparison, default 3), a variant each with its own worktrees, ending with a pushed
+  branch. The comparison shows state, time, summary and changed lines per agent; keeping one
+  cancels the others, removes their worktrees and (optionally) their pushed branches, and asks the
+  kept one's agent for its pull request. API: `POST /api/v1/projects/{id}/task-groups`,
+  `GET /api/v1/task-groups[/{id}]`, `POST /api/v1/task-groups/{id}/pick`, `group` on tasks; MCP:
+  `compare_agents`, `get_task_group`, `pick_task_variant`.
+- Project templates: New project › From template (built-in starters for Node.js with Postgres,
+  Python with uv, Android and browser testing, plus your own), Project › General › Save as
+  template, Settings › Templates to import, export, delete and hide them. Repositories added to a
+  draft from a template start with its toolchains. API: `/api/v1/templates`, `POST /api/v1/drafts`
+  with `{template}`; MCP: `list_templates`.
+- Search and commands: Ctrl+K, Cmd+K or `/` anywhere (and a Search button in the sidebar and the
+  phone's top bar) opens a palette for projects, sessions, tasks, settings pages and actions (start
+  or stop a box, new task, terminal, changes, desktop, VS Code), with recent items, keyboard
+  navigation, and full-text search through the chat history (SQLite FTS5, any three characters).
+  API: `GET /api/v1/search?q=&kinds=`; MCP: `search`.
+- Other forges: Settings › Git › GitLab, Gitea and Forgejo (address and access token, checked on
+  save). Boxes get git credentials for the project's repositories there through agentbox's
+  credential helper (http allowed for local forges), the server reads private repositories there,
+  and tasks on those repositories get their pull or merge request opened by agentbox at
+  `task_complete` and watched until merged. API: `/api/v1/forges`.
 
 ### Changed
 
@@ -24,6 +77,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   and Connect, repositories and origin sit in a narrow one beside them. Connect shows a Terminal
   and a VS Code button and the SSH command; herdr, the `~/.ssh/config` entry and the editor choice
   are under "More ways to connect". Repository names link to the repository.
+
+### Fixed
+
+- A new project made from a file or YAML now keeps its `vscode` settings.
 
 ## [1.0.0-rc.3] - 2026-12-05 – “Zealous Zebra”
 
@@ -472,7 +529,8 @@ attach to over SSH, and optionally Android emulators and a desktop for GUI testi
 - The image is published for `linux/amd64` only.
 - The CLI talks German for now.
 
-[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/RedRem95/Agentbox/compare/v0.3.1...v1.0.0-rc.1

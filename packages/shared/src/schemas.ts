@@ -146,7 +146,8 @@ export const projectCreateSchema = z.object({
     .max(50)
     .optional(),
   desktop: desktopSchema.optional(),
-  vscode: vscodeSchema.optional(),
+  /** Only the fields given change. */
+  vscode: vscodeSchema.partial().optional(),
   /** Helper plugins to install first (from the repository's .agentbox/plugins/). Existing ones stay. */
   plugins: z
     .array(z.object({ yaml: z.string().min(1).max(100_000) }))
@@ -190,7 +191,8 @@ export const projectPatchSchema = z.object({
   instructions: z.string().max(50_000).optional(),
   files: z.array(fileEntrySchema).max(50).optional(),
   desktop: desktopSchema.optional(),
-  vscode: vscodeSchema.optional(),
+  /** Only the fields given change. */
+  vscode: vscodeSchema.partial().optional(),
 });
 export type ProjectPatch = z.infer<typeof projectPatchSchema>;
 
@@ -219,6 +221,14 @@ export const draftSchema = z
     /** Sections of the file this version of agentbox keeps with the project but does not apply. */
     kept: z.array(z.object({ section: z.string(), items: z.array(z.string()) })),
     notes: z.array(z.string()),
+    /** From a template: what repositories added to the draft start with. */
+    repoDefaults: z
+      .object({
+        toolchains: z.array(toolchainSchema).optional(),
+        setup: z.string().optional(),
+        baseBranch: branchSchema.optional(),
+      })
+      .optional(),
   })
   .meta({ id: "Draft" });
 export type Draft = z.infer<typeof draftSchema>;
@@ -236,6 +246,8 @@ export const draftRequestSchema = z.union([
     file: repoUrlSchema.nullable().optional(),
   }),
   z.object({ yaml: z.string().min(1).max(MAX_FILE_CHARS) }),
+  /** A project template (built-in or saved); repositories are added in the draft. */
+  z.object({ template: z.string().min(1).max(80) }),
 ]);
 export type DraftRequest = z.infer<typeof draftRequestSchema>;
 
@@ -300,6 +312,8 @@ export const metaSchema = z.object({
   host: hostInfoSchema,
   /** AGENTBOX_PUBLIC_URL: how browsers and external agents reach the server, if set. */
   publicUrl: z.string().nullable(),
+  /** Whether this server serves VS Code in the browser (AGENTBOX_CODE_PORT is not off). */
+  vscodeWeb: z.boolean(),
 });
 export type Meta = z.infer<typeof metaSchema>;
 

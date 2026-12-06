@@ -4,6 +4,7 @@ import { useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Spinner, useToast } from "../components.tsx";
+import { ForgesCard } from "./Forges.tsx";
 
 /** Sends the browser to GitHub with the app's manifest (GitHub's manifest flow). */
 function postToGithub(url: string, manifest: Record<string, unknown>): void {
@@ -431,6 +432,7 @@ export function GitSettings() {
         <div className="grid2">
           <GithubCard status={status.data} />
           <IdentityCard status={status.data} />
+          <ForgesCard />
         </div>
       )}
     </div>

@@ -36,6 +36,7 @@ import {
   TerminalTab,
   useBox,
 } from "./Box.tsx";
+import { ChangesTab } from "./Changes.tsx";
 import { DesktopCard, DesktopTab } from "./Desktop.tsx";
 import { FollowCard, SuggestionsCard } from "./Follow.tsx";
 import { ProjectGitCard } from "./Git.tsx";
@@ -44,6 +45,7 @@ import { toolchainsOf } from "./Projects.tsx";
 import { ProjectRunnerCard } from "./Runners.tsx";
 import { ProjectSessionsCard } from "./Sessions.tsx";
 import { TasksTab } from "./Tasks.tsx";
+import { SaveTemplateCard } from "./Templates.tsx";
 import { VsCodeCard } from "./VsCode.tsx";
 
 export type ProjectTab =
@@ -53,6 +55,7 @@ export type ProjectTab =
   | "agents"
   | "instructions"
   | "tasks"
+  | "changes"
   | "terminal"
   | "desktop"
   | "general";
@@ -63,6 +66,7 @@ export const PROJECT_TABS: { id: ProjectTab; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "instructions", label: "Instructions & files" },
   { id: "tasks", label: "Tasks" },
+  { id: "changes", label: "Changes" },
   { id: "terminal", label: "Terminal" },
   { id: "desktop", label: "Desktop" },
   { id: "general", label: "General" },
@@ -83,7 +87,7 @@ function useProjectMutation(id: string) {
 
 export function ProjectPage() {
   const { projectId } = useParams({ from: "/projects/$projectId" });
-  const { tab = "overview" } = useSearch({ from: "/projects/$projectId" });
+  const { tab = "overview", task } = useSearch({ from: "/projects/$projectId" });
   const project = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => api.project(projectId),
@@ -151,7 +155,8 @@ export function ProjectPage() {
       {tab === "helpers" && <HelpersTab p={p} box={box.data} />}
       {tab === "agents" && <ProjectAgentsTab p={p} />}
       {tab === "instructions" && <ProjectInstructionsTab p={p} />}
-      {tab === "tasks" && <TasksTab p={p} />}
+      {tab === "tasks" && <TasksTab p={p} box={box.data} />}
+      {tab === "changes" && <ChangesTab p={p} box={box.data} task={task ?? null} />}
       {tab === "terminal" && <TerminalTab p={p} box={box.data} />}
       {tab === "desktop" && <DesktopTab p={p} running={box.data?.state === "running"} />}
       {tab === "general" && <General p={p} />}
@@ -711,6 +716,7 @@ function General({ p }: { p: Project }) {
       <ProjectGitCard project={p.id} />
       <ProjectPortsCard project={p.id} />
       <ProjectTokensCard project={p.id} />
+      <SaveTemplateCard p={p} />
 
       <section className="card" style={{ gap: 14 }}>
         <h2 className="h2">Copy or remove</h2>

@@ -28,6 +28,7 @@ import { AppPortsSettingsCard } from "./Ports.tsx";
 import { RunnersSettings } from "./Runners.tsx";
 import { RustDeskAddressBookCard } from "./RustDeskAb.tsx";
 import { TaskSettingsTab } from "./Tasks.tsx";
+import { TemplatesSettings } from "./Templates.tsx";
 
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(currentTheme());
@@ -82,6 +83,7 @@ export type SettingsTab =
   | "plugins"
   | "git"
   | "tasks"
+  | "templates"
   | "runners"
   | "tokens"
   | "webhooks"
@@ -94,6 +96,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
   "plugins",
   "git",
   "tasks",
+  "templates",
   "runners",
   "tokens",
   "webhooks",
@@ -409,6 +412,7 @@ export function SettingsPage() {
             ["plugins", "Plugins"],
             ["git", "Git"],
             ["tasks", "Tasks"],
+            ["templates", "Templates"],
             ["runners", "Runners"],
             ["tokens", "Tokens"],
             ["webhooks", "Webhooks"],
@@ -436,6 +440,7 @@ export function SettingsPage() {
       {tab === "plugins" && <PluginsSettings selected={plugin} />}
       {tab === "git" && <GitSettings />}
       {tab === "tasks" && <TaskSettingsTab />}
+      {tab === "templates" && <TemplatesSettings />}
       {tab === "runners" && <RunnersSettings />}
       {tab === "tokens" && <TokensSettings />}
       {tab === "webhooks" && <WebhooksSettings />}

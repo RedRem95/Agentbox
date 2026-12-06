@@ -69,7 +69,7 @@ export class Agents {
     private vault: Vault,
     private projects: Projects,
     private helpers: Helpers,
-    private opts: { names: Names; kvmGid: number | null },
+    private opts: { names: Names; kvmGid: number | null; vscodeWeb?: boolean },
   ) {}
 
   // ---- defaults
@@ -320,11 +320,16 @@ export class Agents {
       );
     }
     const git = this.gitOf(p.id);
-    if (git.github || git.committer || git.coAuthors.length) {
+    if (git.github || git.forges?.length || git.committer || git.coAuthors.length) {
       lines.push("", "## Git", "");
       if (git.github) {
         lines.push(
           `- git and gh are signed in to ${git.github.host} for this project's repositories (agentbox renews the token). Other repositories are not reachable.`,
+        );
+      }
+      if (git.forges?.length) {
+        lines.push(
+          `- git is signed in to ${git.forges.join(", ")} for this project's repositories there. Tasks don't open pull or merge requests on these hosts themselves: agentbox does when they call task_complete.`,
         );
       }
       if (git.committer) {
@@ -428,6 +433,7 @@ export class Agents {
       mcp,
       browser,
       desktop: p.desktop,
+      vscode: this.opts.vscodeWeb && p.vscode.browser ? { engine: p.vscode.engine } : null,
     };
   }
 }

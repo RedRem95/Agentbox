@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { vscodeStateSchema } from "./agents.ts";
 import { helperNameSchema, pluginNameSchema } from "./helper-plugin.ts";
 
 /** A helper of a project: an instance of a helper plugin. */
@@ -203,6 +204,8 @@ export const boxStatusSchema = z
      * until the box starts again.
      */
     setup: z.array(setupStepSchema),
+    /** The browser VS Code: null when it is off or the box is not connected. */
+    vscode: vscodeStateSchema.nullable(),
     containers: z.array(containerInfoSchema),
   })
   .meta({ id: "BoxStatus" });

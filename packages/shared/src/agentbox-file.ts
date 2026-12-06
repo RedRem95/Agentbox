@@ -1,5 +1,6 @@
 import { parse, stringify } from "yaml";
 import { z } from "zod";
+import { vscodeEngineSchema } from "./agents.ts";
 import type { Helper } from "./boxes.ts";
 import { branchSchema, type Project, repoUrlSchema, toolchainSchema } from "./schemas.ts";
 import { formatMemory } from "./units.ts";
@@ -89,7 +90,13 @@ export const agentboxFileSchema = z.looseObject({
       resolution: z.string().optional(),
     })
     .optional(),
-  vscode: z.object({ remote: z.boolean().optional() }).optional(),
+  vscode: z
+    .object({
+      browser: z.boolean().optional(),
+      engine: vscodeEngineSchema.optional(),
+      remote: z.boolean().optional(),
+    })
+    .optional(),
   tasks: z.record(z.string(), z.unknown()).optional(),
 });
 export type AgentboxFile = z.infer<typeof agentboxFileSchema>;
@@ -179,7 +186,7 @@ export function projectToFile(project: Project, helpers: Helper[] = []): Agentbo
         }
       : {}),
     ...(project.desktop.enabled ? { desktop: project.desktop } : {}),
-    ...(project.vscode.remote ? { vscode: project.vscode } : {}),
+    ...(project.vscode.remote || project.vscode.browser ? { vscode: project.vscode } : {}),
   };
 }
 

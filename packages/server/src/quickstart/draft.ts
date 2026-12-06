@@ -311,7 +311,8 @@ function agentPart(
     if (/^\d{3,4}x\d{3,4}$/.test(d.resolution)) out.desktop = d;
     else notes.push(`Desktop resolution "${d.resolution}" is not a size like 1600x900; left out.`);
   }
-  if (file.vscode?.remote) out.vscode = { ...DEFAULT_VSCODE, ...file.vscode, remote: true };
+  if (file.vscode?.remote || file.vscode?.browser)
+    out.vscode = { ...DEFAULT_VSCODE, ...file.vscode };
   return out;
 }
 
@@ -542,5 +543,35 @@ export function draftFromYaml(text: string, plugins?: Plugins): Draft {
     ...fileToDraft(file, { notes, plugins }),
     source: { kind: "yaml", file: text, readAt: new Date().toISOString() },
     origin: "yaml",
+  };
+}
+
+/**
+ * Draft from a project template: its configuration, no repositories. The template's top-level
+ * toolchains, setup and base branch are what repositories added in the draft start with.
+ */
+export function draftFromTemplate(text: string, plugins?: Plugins): Draft {
+  let parsed: ReturnType<typeof parseAgentboxFile>;
+  try {
+    parsed = parseAgentboxFile(text);
+  } catch (e) {
+    if (e instanceof AgentboxFileError) throw badRequest(e.message);
+    throw e;
+  }
+  const { repos: _repos, ...file } = parsed.file;
+  const repoDefaults = {
+    ...(file.toolchains?.length ? { toolchains: file.toolchains } : {}),
+    ...(file.setup ? { setup: file.setup } : {}),
+    ...(file.base_branch ? { baseBranch: file.base_branch } : {}),
+  };
+  const draft = fileToDraft(file, { notes: [...parsed.warnings], plugins });
+  // the new project gets a name of its own; the template's describes the template
+  draft.project.name = "";
+  draft.project.description = "";
+  return {
+    ...draft,
+    source: { kind: "yaml", file: text, readAt: new Date().toISOString() },
+    origin: "yaml",
+    ...(Object.keys(repoDefaults).length ? { repoDefaults } : {}),
   };
 }

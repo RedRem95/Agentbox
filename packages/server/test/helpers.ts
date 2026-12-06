@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { type DockerApi, FakeDocker } from "@agentbox/runner";
 import { createApp } from "../src/app.ts";
 import { Auth } from "../src/auth.ts";
+import type { CodeOptions } from "../src/code-proxy.ts";
 import { openDb } from "../src/db/index.ts";
 import type { UpdateSource } from "../src/updates.ts";
 
@@ -17,6 +18,7 @@ export async function makeApp(
     docker?: DockerApi | null;
     kvm?: boolean;
     updates?: { source?: UpdateSource; lockedOff?: boolean };
+    code?: CodeOptions | null;
   } = {},
 ) {
   const db = openDb(":memory:");
@@ -38,6 +40,7 @@ export async function makeApp(
     host: { kvm: opts.kvm ?? false, gpu: false },
     // Tests never ask GitHub.
     updates: opts.updates ?? { source: { name: "none", latest: async () => null } },
+    code: opts.code ?? null,
     runner: {
       docker,
       image: "agentbox-box:test",

@@ -24,8 +24,11 @@ import {
   runnerJoinSchema,
   rustdeskAlias,
   rustdeskDirect,
+  type SearchKind,
+  searchResultsSchema,
   setupSchema,
   stringifyAgentboxFile,
+  vscodeBasePath,
 } from "@agentbox/shared";
 import { codename } from "@agentbox/shared/codename";
 import { VERSION } from "@agentbox/shared/version";
@@ -40,9 +43,19 @@ import { Agents } from "./agents.ts";
 import { record } from "./audit.ts";
 import { type Auth, SESSION_COOKIE, sessionMaxAge } from "./auth.ts";
 import { Boxes, type BoxOptions, PREVIEW_IMAGE } from "./boxes.ts";
+import { Changes } from "./changes.ts";
+import {
+  BoxBridge,
+  CodeGate,
+  type CodeOptions,
+  codeApp,
+  codeOrigin,
+  TICKET_PARAM,
+} from "./code-proxy.ts";
 import type { Db } from "./db/index.ts";
 import { HttpError } from "./errors.ts";
 import { Follows } from "./follow.ts";
+import { Forges } from "./forges.ts";
 import { GitHub } from "./github.ts";
 import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
@@ -56,24 +69,33 @@ import { Ports } from "./ports.ts";
 import { Projects, projectSecretScope } from "./projects.ts";
 import { Push } from "./push.ts";
 import { detect } from "./quickstart/detect.ts";
-import { draftFromRepo, draftFromRepos, draftFromYaml } from "./quickstart/draft.ts";
+import {
+  draftFromRepo,
+  draftFromRepos,
+  draftFromTemplate,
+  draftFromYaml,
+} from "./quickstart/draft.ts";
 import { type GitOptions, openRepo } from "./quickstart/git.ts";
 import { aboutRoutes } from "./routes-about.ts";
 import { accessRoutes } from "./routes-access.ts";
 import { agentPluginRoutes } from "./routes-agent-plugins.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
+import { changesRoutes, changesTools } from "./routes-changes.ts";
 import { gitRoutes } from "./routes-git.ts";
 import { portRoutes } from "./routes-ports.ts";
 import { runnerRoutes } from "./routes-runners.ts";
 import { rustdeskAbRoutes } from "./routes-rustdesk-ab.ts";
 import { taskRoutes, taskTools } from "./routes-tasks.ts";
+import { templateRoutes, templateTools } from "./routes-templates.ts";
 import { Runners } from "./runners.ts";
 import { type AbEntry, RustDeskAddressBookSync } from "./rustdesk-ab.ts";
+import { Search, searchTools } from "./search.ts";
 import { Hub, Questions, Sessions } from "./sessions.ts";
 import { resticRest, Snapshots } from "./snapshots.ts";
 import { Spaces } from "./spaces.ts";
 import { Tasks } from "./tasks.ts";
+import { Templates } from "./templates.ts";
 import { TOKEN_PREFIX, Tokens } from "./tokens.ts";
 import { DEFAULT_UPDATE_REPO, githubReleases, type UpdateSource, Updates } from "./updates.ts";
 import { Settings, Vault } from "./vault.ts";
@@ -100,6 +122,8 @@ export interface AppOptions {
   updates?: { source?: UpdateSource; lockedOff?: boolean };
   /** Where "What's new" starts for users from before (the demo); default: the last release without it. */
   whatsNewSince?: string;
+  /** VS Code in the browser on its own port; null or left out: off. */
+  code?: CodeOptions | null;
 }
 
 const PUBLIC_PATHS = new Set([
@@ -142,10 +166,27 @@ export function createApp(opts: AppOptions) {
   const { db, auth } = opts;
   // Server-side reads of repositories (quickstart, following) use agentbox's GitHub access.
   let github: GitHub | null = null;
-  const git = { ...opts.git, auth: (url: string) => github?.gitAuth(url) ?? Promise.resolve(null) };
+  let forges: Forges | null = null;
+  /** Basic auth for an https repository URL on another forge agentbox has a token for. */
+  const forgeAuth = (url: string): string | null => {
+    const f = forges?.forUrl(url);
+    if (!f || !/^https?:\/\//.test(url)) return null;
+    try {
+      const c = forges?.credential(f);
+      return c ? `Basic ${Buffer.from(`${c.username}:${c.password}`).toString("base64")}` : null;
+    } catch {
+      return null;
+    }
+  };
+  const git = {
+    ...opts.git,
+    auth: async (url: string) => forgeAuth(url) ?? (github ? await github.gitAuth(url) : null),
+  };
   const settings = new Settings(db);
   const vault = new Vault(db, opts.secretKey ?? randomBytes(32));
   github = new GitHub(db, vault);
+  forges = new Forges(db, settings, vault);
+  const forgeService = forges;
   const githubService = github;
   const projects = new Projects(db, vault);
   const names = opts.runner?.names ?? new Names(process.env.AGENTBOX_NAME_PREFIX || "agentbox");
@@ -213,6 +254,7 @@ export function createApp(opts: AppOptions) {
   const agents = new Agents(db, settings, vault, projects, helpers, {
     names,
     kvmGid: kvmGid(),
+    vscodeWeb: !!opts.code,
   });
   const sessions = new Sessions(db, hub);
   const questions = new Questions(db, hub, sessions);
@@ -220,6 +262,17 @@ export function createApp(opts: AppOptions) {
   const push = new Push(db, vault);
   const ports = new Ports(db, projects, boxes, links, settings);
   const identity = new Identity(db, settings, githubService);
+  identity.forgeHosts = (project) => {
+    try {
+      const hosts = projects
+        .get(project)
+        .repos.map((r) => forgeService.forUrl(r.url)?.host)
+        .filter((h): h is string => !!h);
+      return [...new Set(hosts)];
+    } catch {
+      return [];
+    }
+  };
   agents.gitOf = (id) => identity.boxConfig(id);
   const agentPlugins = new AgentPlugins(db, settings, git);
   agents.pluginsOf = (id, enabled) => agentPlugins.boxPlugins(id, enabled);
@@ -291,6 +344,7 @@ export function createApp(opts: AppOptions) {
         return null;
       }
     },
+    taskGroup: (id) => taskService.projectOfGroup(id),
   };
   agents.onChange = (p) => links.pushConfig(p);
   follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });
@@ -316,6 +370,22 @@ export function createApp(opts: AppOptions) {
     webhooks.emit("question.asked", q.project, { question: q });
   };
   boxes.setupOf = (p) => links.setup(p);
+  boxes.vscodeOf = (p) => (opts.code ? links.vscode(p) : null);
+  links.onVsCode = () => hub.emit("all", { type: "changed", what: "box" });
+  const codeGate = new CodeGate((t) => auth.resolve(t) !== null);
+  const code = opts.code
+    ? codeApp({
+        gate: codeGate,
+        bridge: new BoxBridge((p, port, t) => links.openTunnel(p, port, t)),
+        enabled: (p) => {
+          try {
+            return projects.get(p).vscode.browser;
+          } catch {
+            return false;
+          }
+        },
+      })
+    : null;
   // open pages refresh the project list and the box (the sidebar shows each box's state)
   boxes.onStateChange = () => {
     hub.emit("all", { type: "changed", what: "projects" });
@@ -639,6 +709,7 @@ export function createApp(opts: AppOptions) {
           role: "server" as const,
           host: hostInfo(opts.runner?.hostName),
           publicUrl: process.env.AGENTBOX_PUBLIC_URL?.replace(/\/+$/, "") || null,
+          vscodeWeb: !!opts.code,
         },
         200,
       ),
@@ -868,6 +939,41 @@ export function createApp(opts: AppOptions) {
     },
   );
 
+  // ---- search
+  const search = new Search(db);
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/search",
+      tags: ["Search"],
+      summary:
+        "Search projects, sessions, tasks and chat messages (three characters or more for messages)",
+      request: {
+        query: z.object({
+          q: z.string().max(200),
+          kinds: z
+            .string()
+            .optional()
+            .openapi({ description: "Comma-separated: project,session,task,message" }),
+          limit: z.coerce.number().int().min(1).max(100).optional(),
+        }),
+      },
+      responses: { 200: json(searchResultsSchema, "Results"), ...errors },
+    }),
+    (c) => {
+      const { q, kinds, limit } = c.req.valid("query");
+      const wanted = (kinds ?? "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter((k): k is SearchKind => ["project", "session", "task", "message"].includes(k));
+      return c.json(search.search(q, { kinds: wanted, limit, sees: (p) => sees(c, p) }), 200);
+    },
+  );
+
+  // ---- templates
+  const templates = new Templates(db, settings);
+  templateRoutes(app, templates, (id) => ({ p: projects.get(id), helpers: helpers.list(id) }));
+
   // ---- quickstart
   app.openapi(
     createRoute({
@@ -889,8 +995,10 @@ export function createApp(opts: AppOptions) {
           ? await draftFromRepo(input.repoUrl, git, plugins)
           : "repoUrls" in input
             ? await draftFromRepos(input.repoUrls, input.name, input.file, git, plugins)
-            : draftFromYaml(input.yaml, plugins);
-      draft.project.id = projects.suggestId(draft.project.name);
+            : "template" in input
+              ? draftFromTemplate(templates.yamlFor(input.template), plugins)
+              : draftFromYaml(input.yaml, plugins);
+      if (draft.project.name) draft.project.id = projects.suggestId(draft.project.name);
       return c.json(draft, 200);
     },
   );
@@ -921,6 +1029,7 @@ export function createApp(opts: AppOptions) {
       push,
       vault,
       github: githubService,
+      forges: forgeService,
     },
     { countedIds: Boolean(opts.runner?.demo) },
   );
@@ -945,6 +1054,8 @@ export function createApp(opts: AppOptions) {
   const tickTimer = setInterval(() => void taskService.tick(), 10_000);
   tickTimer.unref?.();
   taskRoutes(app, taskService);
+  const changes = new Changes({ db, projects, tasks: taskService, links, sessions });
+  changesRoutes(app, changes);
   const updates = new Updates(db, settings, {
     current: VERSION,
     source: opts.updates?.source ?? githubReleases(DEFAULT_UPDATE_REPO, VERSION),
@@ -1132,9 +1243,33 @@ export function createApp(opts: AppOptions) {
     }),
   );
 
+  // VS Code in the browser: a one-time ticket for the code port (see code-proxy.ts).
+  app.get("/api/v1/projects/:id/code/open", (c) => {
+    const id = c.req.param("id");
+    const p = projects.get(id);
+    if (!opts.code) {
+      return c.json(
+        errorBody("vscode_off", "This server does not serve VS Code in the browser"),
+        409,
+      );
+    }
+    if (!p.vscode.browser) {
+      return c.json(errorBody("vscode_off", "VS Code in the browser is off for this project"), 409);
+    }
+    const session = getCookie(c, SESSION_COOKIE);
+    if (!session || !c.get("signedIn") || c.req.header("authorization")) {
+      return c.json(errorBody("forbidden", "Open VS Code from the web UI"), 403);
+    }
+    record(db, c.get("actor"), "vscode.open", id);
+    const ticket = codeGate.issue(id, session);
+    const target = `${codeOrigin(opts.code, c.req)}${vscodeBasePath(id)}/?folder=/src&${TICKET_PARAM}=${ticket}`;
+    c.header("cache-control", "no-store");
+    return c.redirect(target, 302);
+  });
+
   accessRoutes(app, { db, auth, tokens, passkeys, webhooks, projects });
   portRoutes(app, { ports, boxes });
-  gitRoutes(app, { github: githubService, identity, projects });
+  gitRoutes(app, { github: githubService, forges: forgeService, identity, projects });
   agentPluginRoutes(app, agentPlugins);
   rustdeskAbRoutes(app, { ab: rustdeskAb, projects });
   runnerRoutes(app, { runners, snapshots, projects });
@@ -1203,7 +1338,7 @@ export function createApp(opts: AppOptions) {
   });
 
   // MCP for external agents: each tool calls the REST API above with the caller's credentials.
-  const mcpTools: ToolSet[] = [taskTools];
+  const mcpTools: ToolSet[] = [taskTools, changesTools, templateTools, searchTools];
   app.all(MCP_PATH, async (c) => {
     const auth = c.req.header("authorization");
     const cookie = c.req.header("cookie");
@@ -1244,6 +1379,8 @@ export function createApp(opts: AppOptions) {
 
   if (opts.uiDir) mountUi(app, opts.uiDir);
   return Object.assign(app, {
+    /** The code port's app (VS Code in the browser), when it is on. */
+    code,
     services: {
       updates,
       whatsNew,
@@ -1268,7 +1405,10 @@ export function createApp(opts: AppOptions) {
       ports,
       spaces,
       tasks: taskService,
+      changes,
+      templates,
       github: githubService,
+      forges: forgeService,
       identity,
       agentPlugins,
       rustdeskAb,

@@ -8,10 +8,16 @@ import type {
   AuditEvent,
   AuthState,
   BoxStatus,
+  ChangesAgainst,
+  ChangesComments,
+  ChangesResult,
   DesktopInfo,
   Draft,
   DraftRequest,
+  FileDiff,
   Follow,
+  Forge,
+  ForgeInput,
   GithubRepo,
   GithubStatus,
   GithubUser,
@@ -31,6 +37,7 @@ import type {
   Project,
   ProjectAgents,
   ProjectAgentsSet,
+  ProjectChanges,
   ProjectCreate,
   ProjectGit,
   ProjectGitInfo,
@@ -51,6 +58,8 @@ import type {
   RustDeskAddressBookInfo,
   RustDeskSettings,
   RustDeskSettingsInfo,
+  SearchKind,
+  SearchResults,
   SecretDecl,
   Session,
   SessionEvent,
@@ -60,7 +69,11 @@ import type {
   Suggestions,
   Task,
   TaskCreate,
+  TaskGroup,
+  TaskGroupCreate,
   TaskSettings,
+  Template,
+  TemplatePatch,
   Token,
   TokenCreate,
   TokenCreated,
@@ -151,6 +164,8 @@ export const api = {
   cloneProject: (id: string, name: string) =>
     request<Project>("POST", `/api/v1/projects/${enc(id)}/clone`, { name }),
   exportUrl: (id: string) => `/api/v1/projects/${enc(id)}/export`,
+  /** Opens the project's browser VS Code on the code port (a one-time ticket, then a redirect). */
+  codeUrl: (id: string) => `/api/v1/projects/${enc(id)}/code/open`,
   addRepo: (id: string, r: RepoInput & { detect?: boolean }) =>
     request<{ project: Project; notes: string[] }>("POST", `/api/v1/projects/${enc(id)}/repos`, r),
   patchRepo: (id: string, repoId: number, r: RepoPatch) =>
@@ -158,6 +173,24 @@ export const api = {
   deleteRepo: (id: string, repoId: number) =>
     request<Project>("DELETE", `/api/v1/projects/${enc(id)}/repos/${repoId}`),
   draft: (r: DraftRequest) => request<Draft>("POST", "/api/v1/drafts", r),
+  forges: () => request<Forge[]>("GET", "/api/v1/forges"),
+  addForge: (f: ForgeInput) => request<Forge>("POST", "/api/v1/forges", f),
+  checkForge: (id: string) => request<Forge>("POST", `/api/v1/forges/${enc(id)}/check`),
+  removeForge: (id: string) => request<{ ok: boolean }>("DELETE", `/api/v1/forges/${enc(id)}`),
+  search: (q: string, kinds?: SearchKind[]) =>
+    request<SearchResults>(
+      "GET",
+      `/api/v1/search?q=${enc(q)}${kinds?.length ? `&kinds=${kinds.join(",")}` : ""}`,
+    ),
+  templates: () => request<Template[]>("GET", "/api/v1/templates"),
+  createTemplate: (
+    t: { name: string; description?: string } & ({ project: string } | { yaml: string }),
+  ) => request<Template>("POST", "/api/v1/templates", t),
+  updateTemplate: (id: string, patch: TemplatePatch) =>
+    request<Template>("PATCH", `/api/v1/templates/${enc(id)}`, patch),
+  deleteTemplate: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/api/v1/templates/${enc(id)}`),
+  templateExportUrl: (id: string) => `/api/v1/templates/${enc(id)}/export`,
   audit: (
     f: { limit?: number; before?: number; target?: string; actor?: string; action?: string } = {},
   ) => {
@@ -385,12 +418,52 @@ export const api = {
   createTask: (project: string, t: TaskCreate) =>
     request<Task>("POST", `/api/v1/projects/${enc(project)}/tasks`, t),
   cancelTask: (id: string) => request<Task>("POST", `/api/v1/tasks/${enc(id)}/cancel`),
+  createTaskGroup: (project: string, g: TaskGroupCreate) =>
+    request<TaskGroup>("POST", `/api/v1/projects/${enc(project)}/task-groups`, g),
+  taskGroups: (project?: string) =>
+    request<TaskGroup[]>("GET", `/api/v1/task-groups${project ? `?project=${enc(project)}` : ""}`),
+  pickVariant: (group: string, task: string, deleteBranches: boolean) =>
+    request<TaskGroup>("POST", `/api/v1/task-groups/${enc(group)}/pick`, {
+      task,
+      deleteBranches,
+    }),
   followUpTask: (id: string, text: string) =>
     request<Task>("POST", `/api/v1/tasks/${enc(id)}/follow-up`, { text }),
   removeTaskWorktrees: (id: string) =>
     request<Task>("DELETE", `/api/v1/tasks/${enc(id)}/worktrees`),
   taskSettings: () => request<TaskSettings>("GET", "/api/v1/settings/tasks"),
   setTaskSettings: (s: TaskSettings) => request<TaskSettings>("PUT", "/api/v1/settings/tasks", s),
+
+  // ---- changes
+  changes: (id: string, q: { task?: string | null; against?: ChangesAgainst }) => {
+    const s = new URLSearchParams();
+    if (q.task) s.set("task", q.task);
+    if (q.against) s.set("against", q.against);
+    return request<ProjectChanges>("GET", `/api/v1/projects/${enc(id)}/changes?${s}`);
+  },
+  changesDiff: (
+    id: string,
+    q: {
+      task?: string | null;
+      against: ChangesAgainst;
+      repo: string;
+      path: string;
+      oldPath?: string | null;
+    },
+  ) => {
+    const s = new URLSearchParams({ against: q.against, repo: q.repo, path: q.path });
+    if (q.task) s.set("task", q.task);
+    if (q.oldPath) s.set("oldPath", q.oldPath);
+    return request<FileDiff>("GET", `/api/v1/projects/${enc(id)}/changes/diff?${s}`);
+  },
+  sendReview: (id: string, body: ChangesComments) =>
+    request<{ session: string }>("POST", `/api/v1/projects/${enc(id)}/changes/comments`, body),
+  commitChanges: (id: string, body: { repo: string; message: string; push?: boolean }) =>
+    request<ChangesResult>("POST", `/api/v1/projects/${enc(id)}/changes/commit`, body),
+  discardChanges: (id: string, body: { repo: string; paths: string[] }) =>
+    request<ChangesResult>("POST", `/api/v1/projects/${enc(id)}/changes/discard`, body),
+  pushChanges: (id: string, repo: string) =>
+    request<ChangesResult>("POST", `/api/v1/projects/${enc(id)}/changes/push`, { repo }),
 
   // ---- app ports and previews
   ports: (id: string) => request<ProjectPorts>("GET", `/api/v1/projects/${enc(id)}/ports`),

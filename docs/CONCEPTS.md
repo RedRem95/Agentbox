@@ -8,7 +8,7 @@ this; [ARCHITECTURE.md](ARCHITECTURE.md) says how it is built.
 Five areas, on desktop as a sidebar and on phones as a bottom tab bar:
 
 - **Projects:** the list (with `+` to create one) and, per project, the tabs Overview, Repositories,
-  Helpers, Agents, Instructions & files, Tasks and General. Everything about a project is edited in
+  Helpers, Agents, Instructions & files, Tasks, Changes, Terminal, Desktop and General. Everything about a project is edited in
   place. Changes to a running box are saved at once and applied with "Recreate"; the project shows
   what is pending.
 - **Sessions:** every agent session, grouped by project, sortable per group (recent / A–Z) and
@@ -24,6 +24,13 @@ Five areas, on desktop as a sidebar and on phones as a bottom tab bar:
   licenses, and what the images contain or boxes fetch).
 
 Editing happens in sheets that slide in from the right on desktop and up from the bottom on phones.
+
+**Search and commands:** Ctrl+K (Cmd+K on a Mac) or `/` anywhere, the Search button in the sidebar,
+or the search icon in the phone's top bar opens one box for everything: projects, sessions, tasks,
+settings pages, actions (start or stop a box, new task, terminal, changes, desktop, VS Code) and the
+chat history of every session (three characters or more, any part of a word, in any language). Empty,
+it shows the recent items and the current project's actions. API: `GET /api/v1/search`; MCP:
+`search`. Chat messages are indexed with SQLite FTS5 (the first 4000 characters of each).
 
 ## Projects and boxes
 
@@ -68,6 +75,25 @@ it touch only agentbox's own containers, volumes and networks.
   machine is back. Any snapshot can be restored in place, too.
 - SSH, RustDesk and app ports are on the machine the box runs on; the UI shows its address
   (`AGENTBOX_HOST_NAME` of the runner).
+
+### Templates
+
+A template is a project's configuration without its repositories: box size, toolchains, helpers,
+agents, instructions, files, secret names, desktop and VS Code, in the `.agentbox.yaml` format.
+
+- **New project › From template** starts a draft from one, the same form as an imported file:
+  settings that widen what the box may do still wait for a tick. Repositories added there start
+  with the template's toolchains and setup command.
+- **Built-in starters:** Node.js with Postgres, Python with uv, Android, web app with browser
+  testing. They can be hidden, not changed.
+- **Your own:** Project › General › Save as template keeps that project's configuration (the
+  toolchains of all its repositories, no repositories, no data, no secret values). Settings ›
+  Templates imports YAML (an exported template or project, or an `.agentbox.yaml`; repositories in
+  it are left out), exports and deletes them.
+- API: `/api/v1/templates` (list, create from a project or YAML, change, delete, `…/export`),
+  `POST /api/v1/drafts` with `{template}`; MCP: `list_templates`.
+- Copying a project (Project › General › Copy) stays the way to duplicate one with its
+  repositories.
 
 ### Quickstart from a repository (`.agentbox.yaml`)
 
@@ -319,14 +345,35 @@ agentbox doesn't set up hbbs, hbbr or the API server: it works with whatever run
 
 ### VS Code
 
-**Open in VS Code** (Project › General) puts a button in the project's Connect card that opens the
-box's `/src` in VS Code on your computer, over the box's SSH port with the Remote-SSH extension. The
-link carries host, port and user, so no `~/.ssh/config` entry is needed; one is under "More ways
-to connect" for editors that only connect to named hosts. Cursor, Windsurf, VSCodium (with
-open-remote-ssh) and VS Code Insiders work the same way; pick one under "More ways to connect",
-the choice is remembered in the browser. It uses your SSH key from
-Settings, and VS Code installs its server in the box's home on the first connection, so it stays
-for the next one. `.agentbox.yaml`: `vscode: { remote: true }`.
+Two ways, each switched on in Project › General › VS Code; both apply to a running box right away.
+
+**VS Code in the browser** puts a VS Code button in the project's Connect card. It opens the box's
+`/src` in its own browser tab. agentboxd installs the editor into the box's tools volume when the
+box starts (a setup step, about 250 MB, kept across recreates) and runs it on `127.0.0.1` in the
+box; nothing is published, the server passes it through the box's link.
+
+- **Engine:** OpenVSCode Server (default; open source, extensions from Open VSX) or Microsoft's
+  `code serve-web` (Microsoft's marketplace; its license allows one person per server and no
+  hosting as a service).
+- **Its own origin:** what VS Code shows comes from the box, so the server serves it on a separate
+  port, `AGENTBOX_CODE_PORT` (default: the web UI's port + 1, so 8421), never on the web UI's
+  origin. The button gets a one-time ticket from the web UI, the code port turns it into a cookie
+  for that project only, and signing out of agentbox ends it. Behind a reverse proxy, give the
+  code port its own host name and set `AGENTBOX_CODE_URL` (e.g. `https://code.example.com`);
+  `AGENTBOX_CODE_PORT=off` turns the browser variant off.
+- VS Code tabs of different projects share that origin; keep in mind that one project's VS Code
+  could reach another's while both are open in the same browser.
+
+**Open in VS Code** puts a button in the Connect card that opens the box's `/src` in VS Code on
+your computer, over the box's SSH port with the Remote-SSH extension. The link carries host, port
+and user, so no `~/.ssh/config` entry is needed; one is under "More ways to connect" for editors
+that only connect to named hosts. Cursor, Windsurf, VSCodium (with open-remote-ssh) and VS Code
+Insiders work the same way; pick one under "More ways to connect", the choice is remembered in the
+browser. It uses your SSH key from Settings. Your editor installs its own server in the box's home
+on the first connection (separate from the browser one, with its own extensions and settings), so
+it stays for the next one.
+
+`.agentbox.yaml`: `vscode: { browser: true, engine: openvscode, remote: true }`.
 
 ### Trying what agents build (app ports)
 
@@ -371,6 +418,22 @@ by hand. Settings › Git has the defaults; a project keeps them, replaces them 
 `commit-msg` hook in the box adds the `Co-authored-by:` trailers to every commit (and then runs the
 repository's own hook); tasks refuse `git commit --no-verify` and `task_complete` checks the
 trailers on the task's commits.
+
+### Other forges (GitLab, Gitea, Forgejo)
+
+Settings › Git › GitLab, Gitea and Forgejo takes a forge's address and an access token (checked
+when it is added; the token stays in agentbox's vault). Gitea and Forgejo share one API.
+
+- **Boxes** get git access to the project's repositories on that host through the same credential
+  helper (only the project's own repositories; plain http is allowed for a forge on the local
+  network). The server reads private repositories there too (quickstart, following).
+- **Tasks:** the agent commits and pushes `task/<id>`; at `task_complete` agentbox finds or opens
+  the pull request (merge request on GitLab) with the task's title and summary, and watches it
+  until it is merged, also with the box off.
+- Repositories on hosts without a token work as before: cloned and pushed with your SSH key, and gh
+  in the box decides about pull requests; when gh can't reach the host, the pushed branch is the
+  task's result.
+- API: `/api/v1/forges` (add, replace the token, check, remove; signed-in users only).
 
 ## Instructions and files
 
@@ -464,6 +527,44 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
   or when you remove them.
 - The box is stopped afterwards only if the task started it and nobody else was active in it.
 - Later, per project: tasks in a throwaway box instead of a worktree.
+
+### Comparing agents
+
+A task can go to several agents at once (New task › Compare agents; API
+`POST /api/v1/projects/{id}/task-groups`, MCP `compare_agents`). Each agent gets a normal task of
+its own, a **variant**: own ID, worktrees, branch, ports and database, all in the same box.
+
+- Variants end with a pushed branch, not a pull request: the agents are told so, and agentbox
+  checks for the branch.
+- The comparison shows a column per agent: state, time, summary, files and lines changed (from
+  Project › Changes), and links to its changes and session.
+- **Keep this one** (`POST /api/v1/task-groups/{id}/pick`, MCP `pick_task_variant`): the other
+  variants are cancelled, their worktrees removed, and their pushed branches deleted unless you
+  untick that. The kept one goes on as a normal task: when Settings › Tasks wants pull requests,
+  its agent is asked to open one in the same session, and the task is in review until it is merged.
+- Settings › Tasks › Agents per comparison limits how many run at once (default 3). The box isn't
+  stopped while a comparison waits for a pick.
+
+## Changes and review
+
+Project › Changes shows what changed in the box's repositories, read from the running box: the
+checkouts in `/src`, or a task's worktrees (Tasks › a task › Review changes).
+
+- Per repository: the branch, commits ahead of and behind the base branch (`origin/<base>`), commits
+  not pushed yet, and the changed files with lines added and removed. **Uncommitted** compares with
+  HEAD; **Since base branch** shows everything the branch changed, uncommitted work included (the
+  default for tasks). Diffs open per file; binary files and diffs over 1 MB are not shown in full.
+- **Review comments:** click a line number to comment on that line. Comments are kept in the
+  browser until they are sent, then go to the agent as one chat message (`repo/path:line`, the
+  quoted line, the comment), so every agent understands them: a task's comments to its agent (a
+  stalled task gets going again), the checkouts' to a session you pick.
+- **The checkouts** can be committed (all uncommitted files, with the box's committer and
+  co-authors, optionally pushed), pushed, and single files discarded (new files are deleted;
+  agentbox asks first). Tasks commit and push on their own branch themselves.
+- API: `GET /api/v1/projects/{id}/changes`, `…/changes/diff`, `POST …/changes/comments`,
+  `…/commit`, `…/discard`, `…/push`; MCP: `get_changes` (read-only). Sending comments needs the
+  token right "sessions", committing, discarding and pushing "manage". All of it is in the audit
+  log.
 
 ## External agents and tokens
 

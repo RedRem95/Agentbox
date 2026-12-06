@@ -29,6 +29,7 @@ import {
   MOSAICAST_URL,
   MOSQUITTO,
 } from "./lib/demo.ts";
+import { writeDemoSrc } from "./lib/demo-src.ts";
 import { serveRepos } from "./lib/git-http.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -69,6 +70,9 @@ async function main() {
     .privateKey.export({ type: "pkcs1", format: "pem" })
     .toString();
   writeFileSync(join(previews, "github.json"), JSON.stringify(demoGithub(pem)));
+  // the repositories Project › Changes reads (Mosaicast's checkouts and task worktrees)
+  const demoSrc = join(data, "src");
+  writeDemoSrc(demoSrc, ["t000001", "t000002", "t000003", "t000005", "t000006"]);
   const port = 18000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const server = Bun.spawn(
@@ -86,6 +90,7 @@ async function main() {
         AGENTBOX_RUNNER: "demo",
         AGENTBOX_PUBLIC_URL: "https://agentbox.example.com",
         AGENTBOX_DEMO_PREVIEWS: previews,
+        AGENTBOX_DEMO_SRC: demoSrc,
         AGENTBOX_DEMO_GITHUB: join(previews, "github.json"),
         // A newer release appears later (seedUpdate); "What's new" as after an update from 0.3.1.
         AGENTBOX_DEMO_LATEST_RELEASE: join(previews, "latest-release.json"),
@@ -262,6 +267,14 @@ async function main() {
     };
     await shoot("project-connect", {}, connect);
     await shoot("project-connect", { phone: true }, connect);
+    // Project › General › VS Code: in the browser (with its engine) and over Remote-SSH
+    const vscodeCard = async (page: Page) => {
+      await open("/projects/mosaicast?tab=general", "Copy or remove")(page);
+      await page.getByRole("heading", { name: "VS Code" }).evaluate((el) => {
+        window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70);
+      });
+    };
+    await shoot("project-vscode", {}, vscodeCard);
     await shoot("project-repos", {}, open("/projects/mosaicast?tab=repos", "Base branch"));
     await shoot(
       "project-repos",
@@ -307,6 +320,51 @@ async function main() {
       await page.getByText("Checked:").waitFor();
     });
     await shoot("settings-tasks", {}, open("/settings?tab=tasks", "Permission profile"));
+    // comparing agents: one task, a column per agent
+    const compare = async (page: Page) => {
+      await open("/projects/mosaicast?tab=tasks", "New task")(page);
+      await page.getByRole("button", { name: /Add a short contributing guide/ }).click();
+      await page.getByText("Keep this one").first().waitFor();
+      await page
+        .getByText(/\d+ files? \+/)
+        .first()
+        .waitFor();
+    };
+    await shoot("project-compare", {}, compare);
+    await shoot("project-compare", { phone: true }, compare);
+    await shoot("project-tasks-compare", {}, async (page: Page) => {
+      await open("/projects/mosaicast?tab=tasks", "New task")(page);
+      await page
+        .getByPlaceholder("Add a dark mode toggle")
+        .fill("Make the tile previews load lazily and keep the page fast on phones.");
+      await page.getByRole("switch", { name: "Compare agents" }).click();
+      await page.getByRole("button", { name: "Claude Code", exact: true }).click();
+      await page.getByRole("button", { name: "Codex", exact: true }).click();
+    });
+    // Project › Changes: the checkouts with a diff open and a review comment
+    const changes = async (page: Page) => {
+      await open("/projects/mosaicast?tab=changes", "mosaicast-core")(page);
+      await page
+        .getByRole("button", { name: /TileCache\.java/ })
+        .first()
+        .click();
+      await page.getByRole("button", { name: "Comment on line 22", exact: true }).first().click();
+      await page
+        .getByPlaceholder("Your comment for the agent")
+        .fill("Log a warning when a preview is skipped, so we notice in production.");
+      await page.getByRole("button", { name: "Add comment" }).click();
+      await page.getByText("1 comment ready to send").waitFor();
+      await page
+        .getByText("Log a warning when")
+        .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    };
+    await shoot("project-changes", {}, changes);
+    await shoot("project-changes", { phone: true }, changes);
+    await shoot("project-changes-task", {}, async (page: Page) => {
+      await open("/projects/mosaicast?tab=changes&task=t000002", "mosaicast-plugin-sample")(page);
+      await page.getByRole("button", { name: /settings\.ts/ }).click();
+      await page.getByText("windUnit: WindUnit;").waitFor();
+    });
     const scrollTo =
       (path: string, heading: string, offset = 24) =>
       async (page: Page) => {
@@ -318,6 +376,11 @@ async function main() {
             window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - off);
           }, offset);
       };
+    await shoot(
+      "project-general-template",
+      {},
+      scrollTo("/projects/mosaicast?tab=general", "Save as template"),
+    );
     await shoot("settings-runners", {}, open("/settings?tab=runners", "laptop.tailnet.example"));
     await shoot(
       "settings-runners",
@@ -353,6 +416,11 @@ async function main() {
     });
     await shoot("settings-git", {}, open("/settings?tab=git", "Installed on"));
     await shoot("settings-git", { phone: true }, open("/settings?tab=git", "Installed on"));
+    await shoot(
+      "settings-git-forges",
+      {},
+      scrollTo("/settings?tab=git", "GitLab, Gitea and Forgejo"),
+    );
     const fromGithub = async (page: Page) => {
       await page.goto(`${base}/projects/new`);
       await page.getByPlaceholder("Search your repositories").waitFor();
@@ -363,6 +431,49 @@ async function main() {
     };
     await shoot("projects-new-github", {}, fromGithub);
     await shoot("projects-new-github", { phone: true }, fromGithub);
+    // templates: a saved one (Mosaicast's setup) next to the built-in starters
+    await api("POST", "/api/v1/templates", {
+      name: "Mosaicast plugin",
+      description: "JDK, Gradle and Node, Postgres for the tile cache, Claude Code in /src.",
+      project: "mosaicast",
+    });
+    const fromTemplate = async (page: Page) => {
+      await page.goto(`${base}/projects/new`);
+      await page.getByRole("button", { name: "From template" }).click();
+      await page.getByText("Python with uv").waitFor();
+    };
+    await shoot("projects-new-template", {}, fromTemplate);
+    await shoot("projects-new-template", { phone: true }, fromTemplate);
+    await shoot("projects-new-template-draft", {}, async (page: Page) => {
+      await fromTemplate(page);
+      await page.getByRole("button", { name: /Node\.js web app with Postgres/ }).click();
+      await page.getByLabel("Name", { exact: true }).fill("Shop");
+      await page
+        .getByPlaceholder("git@github.com:you/repo.git")
+        .fill("https://github.com/your-org/shop.git");
+      await page.getByPlaceholder("git@github.com:you/repo.git").press("Enter");
+      await page.getByText("your-org/shop").first().waitFor();
+    });
+    await shoot("settings-templates", {}, open("/settings?tab=templates", "Import a template"));
+    // search and commands: Ctrl+K on a project, then a search that finds chat messages
+    await shoot("palette", {}, async (page: Page) => {
+      await open("/projects/mosaicast", "Sessions")(page);
+      await page.keyboard.press("Control+k");
+      await page.getByText("New task in Mosaicast").waitFor();
+    });
+    const paletteSearch = async (page: Page) => {
+      await open("/projects", "Mosaicast")(page);
+      await page.keyboard.press("Control+k");
+      await page.getByRole("combobox").fill("thumbnails");
+      await page.getByText("In chats").waitFor();
+    };
+    await shoot("palette-search", {}, paletteSearch);
+    await shoot("palette-search", { phone: true }, async (page: Page) => {
+      await open("/projects", "Mosaicast")(page);
+      await page.getByRole("button", { name: "Search" }).click();
+      await page.getByRole("combobox").fill("thumbnails");
+      await page.getByText("In chats").waitFor();
+    });
     const portPreview = async (page: Page) => {
       await open("/projects/mosaicast", "Mosaicast, preview build")(page);
       await page.getByRole("button", { name: "Preview of port 8100" }).click();
@@ -600,6 +711,12 @@ async function seedPlugins(api: Call) {
 
 /** GitHub connected through the demo app; commits as its bot, with a co-author. */
 async function seedGit(api: Call) {
+  // Greenhouse's self-hosted forge (a Gitea in the demo)
+  await api("POST", "/api/v1/forges", {
+    kind: "gitea",
+    url: "https://git.example.org",
+    token: "demo-gitea-token",
+  });
   const m = await api("POST", "/api/v1/github/app/manifest", { org: "mosaicast" });
   const state = new URL(m.url).searchParams.get("state");
   await api("GET", `/api/v1/github/app/callback?code=demo&state=${state}`).catch(() => {});
@@ -620,10 +737,24 @@ async function seedTasks(api: Call) {
   ]) {
     await api("POST", "/api/v1/projects/mosaicast/tasks", { prompt, agent: "claude" });
   }
-  const want = ["done", "stalled", "needs_you"];
+  // a comparison: the same task for Claude Code and Codex (task IDs t000005 and t000006)
+  await api("POST", "/api/v1/projects/mosaicast/task-groups", {
+    prompt: "Add a short contributing guide to the plugin SDK's README and finish.",
+    agents: ["claude", "codex"],
+  });
+  const want = ["done", "stalled", "needs_you", "done", "done"];
   for (let i = 0; i < 200; i++) {
-    const list = (await api("GET", "/api/v1/tasks?project=mosaicast")) as { state: string }[];
-    const states = list.map((t) => t.state).reverse();
+    const list = (await api("GET", "/api/v1/tasks?project=mosaicast")) as {
+      state: string;
+      group: string | null;
+    }[];
+    const states = [
+      ...list
+        .filter((t) => !t.group)
+        .map((t) => t.state)
+        .reverse(),
+      ...list.filter((t) => t.group).map((t) => t.state),
+    ];
     if (JSON.stringify(states) === JSON.stringify(want)) return;
     await Bun.sleep(100);
   }

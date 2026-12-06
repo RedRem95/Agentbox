@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { actorSchema } from "./actor.ts";
+import type { ChangesAgainst } from "./changes.ts";
 
 /**
  * Agents, sessions and questions (milestone 3).
@@ -285,15 +286,35 @@ export const desktopSchema = z
 export type Desktop = z.infer<typeof desktopSchema>;
 export const DEFAULT_DESKTOP: Desktop = { enabled: false, rustdesk: false, resolution: "1600x900" };
 
-/** VS Code with the box: remote development over the box's SSH port. */
+/**
+ * Which VS Code serves the browser variant: OpenVSCode Server (MIT, extensions from Open VSX) or
+ * Microsoft's `code serve-web` (Microsoft's marketplace; its license allows one person and no
+ * hosting as a service).
+ */
+export const vscodeEngineSchema = z.enum(["openvscode", "microsoft"]);
+export type VsCodeEngine = z.infer<typeof vscodeEngineSchema>;
+
+/** VS Code with the box: in the browser, and over the box's SSH port from your computer. */
 export const vscodeSchema = z
   .object({
+    /** VS Code in the browser, installed into the box when it starts. */
+    browser: z.boolean(),
+    engine: vscodeEngineSchema,
     /** "Open in VS Code" (Remote-SSH) in the project. */
     remote: z.boolean(),
   })
   .meta({ id: "VsCode" });
 export type VsCode = z.infer<typeof vscodeSchema>;
-export const DEFAULT_VSCODE: VsCode = { remote: false };
+export const DEFAULT_VSCODE: VsCode = { browser: false, engine: "openvscode", remote: false };
+
+/** Where the browser VS Code of a project lives, on the server's code port and in the box. */
+export const vscodeBasePath = (project: string) => `/code/${project}`;
+/** The port the browser VS Code listens on inside the box (127.0.0.1 only). */
+export const VSCODE_BOX_PORT = 13370;
+
+/** What the browser VS Code in a running box is doing. */
+export const vscodeStateSchema = z.enum(["installing", "starting", "ready", "failed"]);
+export type VsCodeState = z.infer<typeof vscodeStateSchema>;
 
 const hostPort = z
   .string()
@@ -571,6 +592,8 @@ export interface BoxConfig {
   >;
   browser: boolean;
   desktop: Desktop;
+  /** The browser VS Code, when it is on (and the server has a code port). */
+  vscode: { engine: VsCodeEngine } | null;
   /** Agent plugins to have installed (agentbox's own; others are left alone). */
   plugins: import("./agent-plugins.ts").BoxPlugin[];
   /** Who commits and with which co-authors; the GitHub host the credential helper serves. */
@@ -578,6 +601,8 @@ export interface BoxConfig {
     committer: { name: string; email: string } | null;
     coAuthors: { name: string; email: string }[];
     github: { host: string } | null;
+    /** Other forges whose git access agentbox hands out (host names). */
+    forges?: string[];
   };
 }
 
@@ -628,7 +653,26 @@ export type BoxRequest =
       cwd?: string;
       env?: Record<string, string>;
       timeoutMs?: number;
-    };
+    }
+  /** Git in the box's repositories (Project › Changes); `dir` is always under /src. */
+  | { op: "git.changes"; repos: GitRepoRef[]; against: ChangesAgainst }
+  | {
+      op: "git.diff";
+      repo: GitRepoRef;
+      against: ChangesAgainst;
+      path: string;
+      oldPath?: string | null;
+    }
+  | { op: "git.commit"; repo: GitRepoRef; message: string; paths?: string[] }
+  | { op: "git.discard"; repo: GitRepoRef; paths: string[] }
+  | { op: "git.push"; repo: GitRepoRef };
+
+/** A repository in the box: its name, folder and base branch. */
+export interface GitRepoRef {
+  repo: string;
+  dir: string;
+  base: string;
+}
 
 export type BoxToServer =
   | {
@@ -658,6 +702,8 @@ export type BoxToServer =
     }
   | { t: "plan"; session: string; entries: { content: string; status: string }[] }
   | { t: "title"; session: string; title: string }
+  /** The browser VS Code: null when it is off. */
+  | { t: "vscode"; state: VsCodeState | null }
   | { t: "notice"; session: string; text: string }
   | {
       t: "permission";
