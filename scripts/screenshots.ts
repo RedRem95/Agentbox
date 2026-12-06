@@ -376,6 +376,11 @@ async function main() {
             window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - off);
           }, offset);
       };
+    await shoot(
+      "project-general-template",
+      {},
+      scrollTo("/projects/mosaicast?tab=general", "Save as template"),
+    );
     await shoot("settings-runners", {}, open("/settings?tab=runners", "laptop.tailnet.example"));
     await shoot(
       "settings-runners",
@@ -421,6 +426,30 @@ async function main() {
     };
     await shoot("projects-new-github", {}, fromGithub);
     await shoot("projects-new-github", { phone: true }, fromGithub);
+    // templates: a saved one (Mosaicast's setup) next to the built-in starters
+    await api("POST", "/api/v1/templates", {
+      name: "Mosaicast plugin",
+      description: "JDK, Gradle and Node, Postgres for the tile cache, Claude Code in /src.",
+      project: "mosaicast",
+    });
+    const fromTemplate = async (page: Page) => {
+      await page.goto(`${base}/projects/new`);
+      await page.getByRole("button", { name: "From template" }).click();
+      await page.getByText("Python with uv").waitFor();
+    };
+    await shoot("projects-new-template", {}, fromTemplate);
+    await shoot("projects-new-template", { phone: true }, fromTemplate);
+    await shoot("projects-new-template-draft", {}, async (page: Page) => {
+      await fromTemplate(page);
+      await page.getByRole("button", { name: /Node\.js web app with Postgres/ }).click();
+      await page.getByLabel("Name", { exact: true }).fill("Shop");
+      await page
+        .getByPlaceholder("git@github.com:you/repo.git")
+        .fill("https://github.com/your-org/shop.git");
+      await page.getByPlaceholder("git@github.com:you/repo.git").press("Enter");
+      await page.getByText("your-org/shop").first().waitFor();
+    });
+    await shoot("settings-templates", {}, open("/settings?tab=templates", "Import a template"));
     const portPreview = async (page: Page) => {
       await open("/projects/mosaicast", "Mosaicast, preview build")(page);
       await page.getByRole("button", { name: "Preview of port 8100" }).click();
