@@ -19,7 +19,7 @@ import {
   type TaskState,
   taskPermission,
 } from "@agentbox/shared";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Agents } from "./agents.ts";
 import { record, SYSTEM } from "./audit.ts";
 import type { Boxes } from "./boxes.ts";
@@ -363,7 +363,8 @@ export class Tasks {
       .select()
       .from(tasks)
       .where(eq(tasks.groupId, id))
-      .orderBy(tasks.createdAt, tasks.id)
+      // in the order the agents were asked for (IDs are random)
+      .orderBy(sql`rowid`)
       .all()
       .map((r) => this.view(r));
     return {
