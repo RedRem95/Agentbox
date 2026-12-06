@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   worktrees. Comment on lines and send the comments to the agent; commit and push from the browser.
 - **Compare agents:** give one task to several agents at once, compare what each did side by side,
   and keep the best; only that one gets a pull request.
+- **Templates:** start a new project from a template (built-in starters, or your own saved from a
+  project), then add its repositories.
 
 ### Added
 
@@ -44,6 +46,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   kept one's agent for its pull request. API: `POST /api/v1/projects/{id}/task-groups`,
   `GET /api/v1/task-groups[/{id}]`, `POST /api/v1/task-groups/{id}/pick`, `group` on tasks; MCP:
   `compare_agents`, `get_task_group`, `pick_task_variant`.
+- Project templates: New project › From template (built-in starters for Node.js with Postgres,
+  Python with uv, Android and browser testing, plus your own), Project › General › Save as
+  template, Settings › Templates to import, export, delete and hide them. Repositories added to a
+  draft from a template start with its toolchains. API: `/api/v1/templates`, `POST /api/v1/drafts`
+  with `{template}`; MCP: `list_templates`.
 
 ### Changed
 
@@ -51,6 +58,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   and Connect, repositories and origin sit in a narrow one beside them. Connect shows a Terminal
   and a VS Code button and the SSH command; herdr, the `~/.ssh/config` entry and the editor choice
   are under "More ways to connect". Repository names link to the repository.
+
+### Fixed
+
+- A new project made from a file or YAML now keeps its `vscode` settings.
 
 ## [1.0.0-rc.3] - 2026-12-05 – “Zealous Zebra”
 

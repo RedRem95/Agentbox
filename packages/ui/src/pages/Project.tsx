@@ -45,6 +45,7 @@ import { toolchainsOf } from "./Projects.tsx";
 import { ProjectRunnerCard } from "./Runners.tsx";
 import { ProjectSessionsCard } from "./Sessions.tsx";
 import { TasksTab } from "./Tasks.tsx";
+import { SaveTemplateCard } from "./Templates.tsx";
 import { VsCodeCard } from "./VsCode.tsx";
 
 export type ProjectTab =
@@ -715,6 +716,7 @@ function General({ p }: { p: Project }) {
       <ProjectGitCard project={p.id} />
       <ProjectPortsCard project={p.id} />
       <ProjectTokensCard project={p.id} />
+      <SaveTemplateCard p={p} />
 
       <section className="card" style={{ gap: 14 }}>
         <h2 className="h2">Copy or remove</h2>

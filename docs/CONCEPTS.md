@@ -69,6 +69,25 @@ it touch only agentbox's own containers, volumes and networks.
 - SSH, RustDesk and app ports are on the machine the box runs on; the UI shows its address
   (`AGENTBOX_HOST_NAME` of the runner).
 
+### Templates
+
+A template is a project's configuration without its repositories: box size, toolchains, helpers,
+agents, instructions, files, secret names, desktop and VS Code, in the `.agentbox.yaml` format.
+
+- **New project › From template** starts a draft from one, the same form as an imported file:
+  settings that widen what the box may do still wait for a tick. Repositories added there start
+  with the template's toolchains and setup command.
+- **Built-in starters:** Node.js with Postgres, Python with uv, Android, web app with browser
+  testing. They can be hidden, not changed.
+- **Your own:** Project › General › Save as template keeps that project's configuration (the
+  toolchains of all its repositories, no repositories, no data, no secret values). Settings ›
+  Templates imports YAML (an exported template or project, or an `.agentbox.yaml`; repositories in
+  it are left out), exports and deletes them.
+- API: `/api/v1/templates` (list, create from a project or YAML, change, delete, `…/export`),
+  `POST /api/v1/drafts` with `{template}`; MCP: `list_templates`.
+- Copying a project (Project › General › Copy) stays the way to duplicate one with its
+  repositories.
+
 ### Quickstart from a repository (`.agentbox.yaml`)
 
 A repository can carry an `.agentbox.yaml` in its root. Projects › `+` › repository URL then opens

@@ -18,10 +18,11 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Icon, Sheet, Spinner, shortCommit, useToast } from "../components.tsx";
+import { TemplatePicker } from "./Templates.tsx";
 
 const START_LABEL = { root: "/src", both: "/src + each repo", "each-repo": "each repo" } as const;
 
-type Mode = "github" | "repo" | "yaml" | "empty";
+type Mode = "github" | "repo" | "template" | "yaml" | "empty";
 
 const EMPTY_DRAFT: Draft = {
   project: { name: "", description: "", box: DEFAULT_BOX, repos: [] },
@@ -49,6 +50,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
     req:
       | { repoUrl: string }
       | { yaml: string }
+      | { template: string }
       | { repoUrls: string[]; name?: string; file?: string | null },
   ) {
     setReading(true);
@@ -91,6 +93,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
           [
             ...(hasGithub ? [["github", "From GitHub"] as const] : []),
             ["repo", "From repository"],
+            ["template", "From template"],
             ["yaml", "Import YAML"],
             ["empty", "Empty"],
           ] as const
@@ -146,6 +149,14 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </form>
+      )}
+
+      {shown === "template" && (
+        <TemplatePicker
+          reading={reading}
+          error={readError}
+          onPick={(template) => void read({ template })}
+        />
       )}
 
       {shown === "yaml" && (
@@ -404,6 +415,7 @@ function DraftForm({
       ...(draft.project.instructions ? { instructions: draft.project.instructions } : {}),
       ...(draft.project.files ? { files: draft.project.files } : {}),
       ...(draft.project.desktop ? { desktop: draft.project.desktop } : {}),
+      ...(draft.project.vscode ? { vscode: draft.project.vscode } : {}),
       ...(declared.length
         ? {
             secrets: declared.map((x) => ({
@@ -556,7 +568,7 @@ function DraftForm({
                 if (e.key === "Enter") {
                   e.preventDefault();
                   if (newUrlValid) {
-                    setRepos([...repos, { url: newUrl.trim() }]);
+                    setRepos([...repos, { ...draft.repoDefaults, url: newUrl.trim() }]);
                     setNewUrl("");
                   }
                 }
@@ -567,7 +579,7 @@ function DraftForm({
               className="btn"
               disabled={!newUrlValid}
               onClick={() => {
-                setRepos([...repos, { url: newUrl.trim() }]);
+                setRepos([...repos, { ...draft.repoDefaults, url: newUrl.trim() }]);
                 setNewUrl("");
               }}
             >
