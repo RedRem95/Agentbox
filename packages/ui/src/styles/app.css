@@ -2184,3 +2184,68 @@ button.diff-gutter:hover {
     box-shadow: none;
   }
 }
+
+/* ---- comparing agents */
+.sheet-wide {
+  width: min(1180px, 100%);
+}
+.variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.variant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  min-width: 0;
+}
+.variant-kept {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.variant-dropped {
+  opacity: 0.6;
+}
+.variant-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.variant-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.variant-facts dt {
+  color: var(--muted);
+}
+.variant-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.variant-summary {
+  font-size: 13.5px;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+}
+.variant-actions {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

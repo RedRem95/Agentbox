@@ -1,9 +1,18 @@
-import type { AgentId, Project, Task, TaskSettings, TaskState } from "@agentbox/shared";
+import type {
+  AgentId,
+  BoxStatus,
+  Project,
+  Task,
+  TaskGroup,
+  TaskSettings,
+  TaskState,
+} from "@agentbox/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Sheet, Spinner, Switch, useToast } from "../components.tsx";
+import { CompareSheet, GroupRow } from "./Compare.tsx";
 import { agentName } from "./Sessions.tsx";
 
 const STATE: Record<TaskState, { label: string; cls: string; dot: string }> = {
@@ -31,12 +40,33 @@ export function TaskPill({ state }: { state: TaskState }) {
 const OVER = new Set<TaskState>(["done", "cancelled", "failed"]);
 
 /** Project › Tasks: start one, follow them, open one. */
-export function TasksTab({ p }: { p: Project }) {
+export function TasksTab({ p, box }: { p: Project; box?: BoxStatus }) {
   const list = useQuery({
     queryKey: ["tasks", p.id],
     queryFn: () => api.tasks(p.id),
     refetchInterval: 5000,
   });
+  const groups = useQuery({
+    queryKey: ["task-groups", p.id],
+    queryFn: () => api.taskGroups(p.id),
+    refetchInterval: 5000,
+  });
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const group = groups.data?.find((g) => g.id === openGroup) ?? null;
+  // a comparison shows as one row, where its first variant would be
+  const rows: ({ kind: "task"; t: Task } | { kind: "group"; g: TaskGroup })[] = [];
+  const shown = new Set<string>();
+  for (const t of list.data ?? []) {
+    if (!t.group) {
+      rows.push({ kind: "task", t });
+      continue;
+    }
+    if (shown.has(t.group)) continue;
+    const g = groups.data?.find((x) => x.id === t.group);
+    if (!g) continue;
+    shown.add(t.group);
+    rows.push({ kind: "group", g });
+  }
   const agents = useQuery({
     queryKey: ["project-agents", p.id],
     queryFn: () => api.projectAgents(p.id),
@@ -55,16 +85,32 @@ export function TasksTab({ p }: { p: Project }) {
             No tasks yet. A task runs in worktrees of its own and ends with a pull request.
           </p>
         )}
-        {list.data?.map((t) => (
-          <TaskRow key={t.id} t={t} selected={t.id === open} onOpen={() => setOpen(t.id)} />
-        ))}
+        {rows.map((r) =>
+          r.kind === "task" ? (
+            <TaskRow
+              key={r.t.id}
+              t={r.t}
+              selected={r.t.id === open}
+              onOpen={() => setOpen(r.t.id)}
+            />
+          ) : (
+            <GroupRow
+              key={r.g.id}
+              g={r.g}
+              selected={r.g.id === openGroup}
+              onOpen={() => setOpenGroup(r.g.id)}
+            />
+          ),
+        )}
       </section>
       <NewTaskCard
         p={p}
         agents={enabled.map((a) => ({ id: a.id, name: a.name }))}
         onCreated={setOpen}
+        onCompared={setOpenGroup}
       />
       {selected && <TaskSheet t={selected} onClose={() => setOpen(null)} />}
+      {group && <CompareSheet p={p} g={group} box={box} onClose={() => setOpenGroup(null)} />}
     </div>
   );
 }
@@ -159,17 +205,27 @@ function NewTaskCard({
   p,
   agents,
   onCreated,
+  onCompared,
 }: {
   p: Project;
   agents: { id: AgentId; name: string }[];
   onCreated: (id: string) => void;
+  onCompared: (group: string) => void;
 }) {
   const qc = useQueryClient();
   const [prompt, setPrompt] = useState("");
   const [agent, setAgent] = useState<AgentId | "">("");
+  const [compare, setCompare] = useState(false);
+  const [picked, setPicked] = useState<AgentId[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const settings = useQuery({ queryKey: ["task-settings"], queryFn: api.taskSettings });
+  const max = settings.data?.maxVariants ?? 3;
   const inTasks = p.repos.filter((r) => r.inTasks);
+  const chosen = picked.filter((a) => agents.some((x) => x.id === a));
+  const cpus: number | null = p.box.cpus ?? null;
+  const togglePick = (id: AgentId) =>
+    setPicked(chosen.includes(id) ? chosen.filter((a) => a !== id) : [...chosen, id]);
   return (
     <section className="card">
       <h2 className="h2">New task</h2>
@@ -190,7 +246,7 @@ function NewTaskCard({
           />
         )}
       </Field>
-      {agents.length > 1 && (
+      {agents.length > 1 && !compare && (
         <fieldset className="tabs">
           <legend className="sr-only">Agent</legend>
           {agents.map((a) => (
@@ -206,20 +262,65 @@ function NewTaskCard({
           ))}
         </fieldset>
       )}
+      {agents.length > 1 && (
+        <div className="check-row">
+          <span className="stack">
+            <strong>Compare agents</strong>
+            <span className="small muted">
+              The same task for several agents at once, each in worktrees of its own. You compare
+              the results and keep one; only that one gets a pull request.
+            </span>
+          </span>
+          <Switch label="Compare agents" checked={compare} onChange={setCompare} />
+        </div>
+      )}
+      {compare && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="label">Agents (2 to {max})</span>
+          <div className="agent-picks">
+            {agents.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                className="chip"
+                aria-pressed={chosen.includes(a.id)}
+                disabled={!chosen.includes(a.id) && chosen.length >= max}
+                onClick={() => togglePick(a.id)}
+              >
+                {a.name}
+              </button>
+            ))}
+          </div>
+          {chosen.length > 1 && cpus !== null && cpus < chosen.length * 2 && (
+            <span className="small muted">
+              {chosen.length} agents work at once in a box with {cpus} CPU
+              {cpus === 1 ? "" : "s"}: builds and tests may be slow.
+            </span>
+          )}
+        </div>
+      )}
       <ErrorAlert error={error} />
       <div className="actions">
         <button
           type="button"
           className="btn btn-p"
-          disabled={busy || !prompt.trim() || agents.length === 0}
+          disabled={busy || !prompt.trim() || agents.length === 0 || (compare && chosen.length < 2)}
           onClick={async () => {
             setBusy(true);
             setError(null);
             try {
-              const t = await api.createTask(p.id, { prompt, ...(agent ? { agent } : {}) });
-              setPrompt("");
-              await qc.invalidateQueries({ queryKey: ["tasks", p.id] });
-              onCreated(t.id);
+              if (compare) {
+                const g = await api.createTaskGroup(p.id, { prompt, agents: chosen });
+                setPrompt("");
+                await qc.invalidateQueries({ queryKey: ["tasks", p.id] });
+                await qc.invalidateQueries({ queryKey: ["task-groups", p.id] });
+                onCompared(g.id);
+              } else {
+                const t = await api.createTask(p.id, { prompt, ...(agent ? { agent } : {}) });
+                setPrompt("");
+                await qc.invalidateQueries({ queryKey: ["tasks", p.id] });
+                onCreated(t.id);
+              }
             } catch (e) {
               setError(e);
             } finally {
@@ -227,7 +328,7 @@ function NewTaskCard({
             }
           }}
         >
-          {busy && <Spinner />} Start task
+          {busy && <Spinner />} {compare ? `Start ${chosen.length || ""} variants` : "Start task"}
         </button>
       </div>
       {agents.length === 0 && (
@@ -460,7 +561,11 @@ export function TaskSettingsTab() {
   const v = draft ?? s.data;
   if (!v) return s.error ? <ErrorAlert error={s.error} /> : <Spinner />;
   const set = (patch: Partial<TaskSettings>) => setDraft({ ...v, ...patch });
-  const num = (key: "runtimeMinutes" | "questionMinutes", label: string, hint: string) => (
+  const num = (
+    key: "runtimeMinutes" | "questionMinutes" | "maxVariants",
+    label: string,
+    hint: string,
+  ) => (
     <Field label={label} hint={hint}>
       {(id) => (
         <input
@@ -492,6 +597,11 @@ export function TaskSettingsTab() {
           "questionMinutes",
           "Wait for answers (minutes)",
           "A question open longer than this stalls the task.",
+        )}
+        {num(
+          "maxVariants",
+          "Agents per comparison",
+          "The most agents one task may be given at once when comparing (2 to 8). They all run in the same box.",
         )}
         <div className="stack" style={{ gap: 6 }}>
           <span className="label">Done when</span>

@@ -486,6 +486,23 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
 - The box is stopped afterwards only if the task started it and nobody else was active in it.
 - Later, per project: tasks in a throwaway box instead of a worktree.
 
+### Comparing agents
+
+A task can go to several agents at once (New task › Compare agents; API
+`POST /api/v1/projects/{id}/task-groups`, MCP `compare_agents`). Each agent gets a normal task of
+its own, a **variant**: own ID, worktrees, branch, ports and database, all in the same box.
+
+- Variants end with a pushed branch, not a pull request: the agents are told so, and agentbox
+  checks for the branch.
+- The comparison shows a column per agent: state, time, summary, files and lines changed (from
+  Project › Changes), and links to its changes and session.
+- **Keep this one** (`POST /api/v1/task-groups/{id}/pick`, MCP `pick_task_variant`): the other
+  variants are cancelled, their worktrees removed, and their pushed branches deleted unless you
+  untick that. The kept one goes on as a normal task: when Settings › Tasks wants pull requests,
+  its agent is asked to open one in the same session, and the task is in review until it is merged.
+- Settings › Tasks › Agents per comparison limits how many run at once (default 3). The box isn't
+  stopped while a comparison waits for a pick.
+
 ## Changes and review
 
 Project › Changes shows what changed in the box's repositories, read from the running box: the

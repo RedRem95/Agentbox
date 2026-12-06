@@ -39,6 +39,8 @@ const BY_RIGHT: [RegExp, TokenRight | "answer"][] = [
   [/^\/api\/v1\/projects\/[^/]+\/(move|snapshots(\/\d+\/restore)?)$/, "boxes"],
   [/^\/api\/v1\/projects\/[^/]+\/tasks$/, "tasks"],
   [/^\/api\/v1\/tasks\/[^/]+\/(cancel|follow-up|worktrees)$/, "tasks"],
+  [/^\/api\/v1\/projects\/[^/]+\/task-groups$/, "tasks"],
+  [/^\/api\/v1\/task-groups\/[^/]+\/pick$/, "tasks"],
   [/^\/api\/v1\/projects\/[^/]+\/sessions$/, "sessions"],
   [/^\/api\/v1\/projects\/[^/]+\/changes\/comments$/, "sessions"],
   [/^\/api\/v1\/sessions\/[^/]+(\/(prompt|cancel|stop|mode))?$/, "sessions"],
@@ -56,7 +58,7 @@ export function need(method: string, path: string): Need {
 
 /** Global endpoints a token limited to some projects may still call (lists are filtered). */
 const GLOBAL_FOR_LIMITED = [
-  /^\/api\/v1\/(projects|sessions|questions|tasks|agents|meta|stream|mcp)$/,
+  /^\/api\/v1\/(projects|sessions|questions|tasks|task-groups|agents|meta|stream|mcp)$/,
   /^\/api\/v1\/auth\/state$/,
 ];
 
@@ -65,6 +67,7 @@ export interface Lookups {
   session(id: string): string | null;
   question(id: number): string | null;
   task(id: string): string | null;
+  taskGroup(id: string): string | null;
 }
 
 export function projectOfPath(path: string, l: Lookups): string | null | undefined {
@@ -77,6 +80,8 @@ export function projectOfPath(path: string, l: Lookups): string | null | undefin
   if (m?.[1]) return l.question(Number(m[1]));
   m = path.match(/^\/api\/v1\/tasks\/([^/]+)/);
   if (m?.[1]) return l.task(m[1]);
+  m = path.match(/^\/api\/v1\/task-groups\/([^/]+)/);
+  if (m?.[1]) return l.taskGroup(m[1]);
   return undefined;
 }
 
