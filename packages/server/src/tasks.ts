@@ -138,6 +138,7 @@ export class Tasks {
       id: r.id,
       project: r.projectId,
       agent: r.agent as AgentId,
+      model: r.model,
       title: r.title,
       prompt: r.prompt,
       state: r.state as TaskState,
@@ -286,6 +287,7 @@ export class Tasks {
       input.agent ?? (["claude", ...AGENT_IDS] as AgentId[]).find((a) => eff[a]?.enabled) ?? null;
     if (!agent) throw badRequest("Turn on an agent for this project first");
     if (!eff[agent]?.enabled) throw badRequest(`${agent} is off in this project`);
+    if (input.model) this.s.agents.checkModel(agent, input.model);
     const repos = p.repos.filter((r) => r.inTasks).map((r) => r.name);
     const id = this.nextId();
     const title = (input.title || input.prompt.split("\n")[0] || "Task").slice(0, 120);
@@ -295,6 +297,7 @@ export class Tasks {
         id,
         projectId: project,
         agent,
+        model: input.model ?? null,
         title,
         prompt: input.prompt,
         repos,
@@ -307,6 +310,7 @@ export class Tasks {
     record(this.s.db, actor, "task.create", project, {
       task: id,
       agent,
+      ...(input.model ? { model: input.model } : {}),
       title,
       ...(variant ? { group: variant.group } : {}),
     });
@@ -338,17 +342,31 @@ export class Tasks {
    * branch, ports, database) that ends with a pushed branch; the user picks one afterwards.
    */
   createGroup(project: string, input: TaskGroupCreate, actor: Actor): TaskGroup {
-    const agents = [...new Set(input.agents)];
-    if (agents.length < 2) throw badRequest("Pick at least two different agents to compare");
+    const seen = new Set<string>();
+    const variants: { agent: AgentId; model: string | null }[] = [];
+    for (const v of input.agents) {
+      const one =
+        typeof v === "string"
+          ? { agent: v, model: null }
+          : { agent: v.agent, model: v.model ?? null };
+      const key = `${one.agent}/${one.model ?? ""}`;
+      if (!seen.has(key)) variants.push(one);
+      seen.add(key);
+    }
+    if (variants.length < 2) {
+      throw badRequest("Pick at least two different agents or models to compare");
+    }
     const max = this.settings().maxVariants;
-    if (agents.length > max) {
-      throw badRequest(`At most ${max} agents at once (Settings › Tasks)`);
+    if (variants.length > max) {
+      throw badRequest(`At most ${max} variants at once (Settings › Tasks)`);
     }
     const p = this.s.projects.get(project);
     const eff = this.s.agents.effective(p);
-    const off = agents.filter((a) => !eff[a]?.enabled);
+    const off = [...new Set(variants.map((v) => v.agent).filter((a) => !eff[a]?.enabled))];
     if (off.length)
       throw badRequest(`${off.join(", ")} ${off.length === 1 ? "is" : "are"} off in this project`);
+    for (const v of variants) if (v.model) this.s.agents.checkModel(v.agent, v.model);
+    const agents = variants.map((v) => (v.model ? `${v.agent}:${v.model}` : v.agent));
     const id = `g${this.nextId().slice(1)}`;
     const title = (input.title || input.prompt.split("\n")[0] || "Task").slice(0, 120);
     this.s.db
@@ -358,10 +376,16 @@ export class Tasks {
     record(this.s.db, actor, "task.compare", project, { group: id, agents });
     // variants stop at a pushed branch; the picked one goes on to the pull request
     const verify: Verify | null = this.settings().verify === "pull_request" ? "pushed" : null;
-    for (const agent of agents) {
+    for (const v of variants) {
       this.create(
         project,
-        { prompt: input.prompt, agent, title, runtimeMinutes: input.runtimeMinutes },
+        {
+          prompt: input.prompt,
+          agent: v.agent,
+          ...(v.model ? { model: v.model } : {}),
+          title,
+          runtimeMinutes: input.runtimeMinutes,
+        },
         actor,
         { group: id, verify },
       );
@@ -658,7 +682,7 @@ export class Tasks {
     };
     const session = this.s.sessions.create(
       r.projectId,
-      { agent: r.agent as AgentId, cwd: folder, name: `task-${r.id}` },
+      { agent: r.agent as AgentId, cwd: folder, name: `task-${r.id}`, model: r.model },
       null,
     );
     const runtime = r.runtimeMinutes ?? this.settings().runtimeMinutes;

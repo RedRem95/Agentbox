@@ -83,6 +83,8 @@ export class Sessions {
       state: r.state as SessionState,
       named: r.named,
       title: r.title,
+      model: r.model,
+      currentModel: r.currentModel ?? null,
       lastText: r.lastText,
       error: r.error,
       openQuestions: open.get(r.id) ?? 0,
@@ -131,7 +133,7 @@ export class Sessions {
 
   create(
     project: string,
-    input: { agent: AgentId; cwd: string; name?: string; named?: boolean },
+    input: { agent: AgentId; cwd: string; name?: string; named?: boolean; model?: string | null },
     actor: Actor | null,
   ): Session {
     const taken = new Set(
@@ -162,9 +164,16 @@ export class Sessions {
         name,
         cwd: input.cwd,
         named: input.named ?? false,
+        model: input.model ?? null,
       })
       .run();
-    if (actor) record(this.db, actor, "session.create", project, { session: id, name });
+    if (actor) {
+      record(this.db, actor, "session.create", project, {
+        session: id,
+        name,
+        ...(input.model ? { model: input.model } : {}),
+      });
+    }
     this.hub.emit("all", { type: "changed", what: "sessions" });
     return this.get(id);
   }
@@ -244,6 +253,27 @@ export class Sessions {
       .all();
     for (const r of rows)
       if (r.state !== "stopped" && r.state !== "error") this.setState(r.id, "stopped");
+  }
+
+  /** The model a session asks for (null: the agent settings' model or the agent's default). */
+  setModel(id: string, model: string | null, actor: Actor): Session {
+    const r = this.row(id);
+    this.db.update(agentSessions).set({ model }).where(eq(agentSessions.id, id)).run();
+    record(this.db, actor, "session.model", r.projectId, { session: id, model });
+    this.changed(id);
+    return this.get(id);
+  }
+
+  /** The model the agent reported it runs with. */
+  setCurrentModel(id: string, current: Session["currentModel"]): void {
+    const r = this.db.select().from(agentSessions).where(eq(agentSessions.id, id)).get();
+    if (!r || JSON.stringify(r.currentModel ?? null) === JSON.stringify(current)) return;
+    this.db
+      .update(agentSessions)
+      .set({ currentModel: current })
+      .where(eq(agentSessions.id, id))
+      .run();
+    this.changed(id);
   }
 
   setTitle(id: string, title: string): void {

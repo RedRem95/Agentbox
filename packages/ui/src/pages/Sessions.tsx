@@ -21,6 +21,7 @@ import {
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Icon, Sheet, Spinner, useToast } from "../components.tsx";
 import { Xterm } from "./Box.tsx";
+import { ModelSelect, modelHint, modelName, sessionModel, useAgentModels } from "./Models.tsx";
 
 // ---------------------------------------------------------------- shared bits
 
@@ -92,11 +93,13 @@ export function useLiveUpdates() {
 type Filter = "all" | "needs" | "working";
 
 function SessionRow({ s }: { s: Session }) {
+  const model = sessionModel(s, useAgentModels(s.agent));
   return (
     <Link to="/sessions/$sessionId" params={{ sessionId: s.id }} className="session-row">
       <span className="session-main">
         <span className="mono session-name ellipsis">{s.name}</span>
         <span className="chip">{agentName(s.agent)}</span>
+        {model && <span className="small muted">{model}</span>}
         {s.cwd !== "/src" && !s.name.includes(s.cwd.slice(5)) && (
           <span className="mono small muted">{s.cwd.slice(5)}</span>
         )}
@@ -628,6 +631,12 @@ export function SessionPage() {
     mutationFn: () => api.stopSession(sessionId),
     onSuccess: (x) => qc.setQueryData(["session", sessionId], x),
   });
+  const setModel = useMutation({
+    mutationFn: (m: string | null) => api.setSessionModel(sessionId, m),
+    onSuccess: (x) => qc.setQueryData(["session", sessionId], x),
+    onError: (e) => toast(e.message, true),
+  });
+  const models = useAgentModels(session.data?.agent);
   const remove = useMutation({
     mutationFn: () => api.deleteSession(sessionId),
     onSuccess: () => {
@@ -673,11 +682,34 @@ export function SessionPage() {
             <SessionPill s={s} />
           </div>
           <span className="small muted">
-            {agentName(s.agent)} in <span className="mono">{s.cwd}</span>
+            {agentName(s.agent)}
+            {sessionModel(s, models) && (
+              <>
+                {" · "}
+                <span className="session-model">{sessionModel(s, models)}</span>
+              </>
+            )}{" "}
+            in <span className="mono">{s.cwd}</span>
             {s.title ? ` · ${s.title}` : ""}
           </span>
         </div>
         <div className="actions">
+          {models.length > 0 && (
+            <>
+              <label htmlFor="session-model" className="sr-only">
+                Model
+              </label>
+              <ModelSelect
+                id="session-model"
+                className="input model-pick"
+                agent={s.agent}
+                value={s.currentModel?.id ?? s.model}
+                defaultLabel="Default model"
+                disabled={inTerminal || setModel.isPending}
+                onChange={(m) => setModel.mutate(m)}
+              />
+            </>
+          )}
           <fieldset className="tabs">
             <legend className="sr-only">View</legend>
             <button
@@ -753,10 +785,19 @@ export function NewSessionSheet({ p, onClose }: { p: Project; onClose: () => voi
   const [agent, setAgent] = useState<string>("");
   const [cwd, setCwd] = useState("/src");
   const [name, setName] = useState("");
+  const [model, setModel] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const chosen = agent || enabled[0]?.id || "";
+  const models = useAgentModels(chosen);
+  const fallback = enabled.find((a) => a.id === chosen)?.effective.model ?? null;
   const create = useMutation({
-    mutationFn: () => api.createSession(p.id, { agent: chosen, cwd, ...(name ? { name } : {}) }),
+    mutationFn: () =>
+      api.createSession(p.id, {
+        agent: chosen,
+        cwd,
+        ...(name ? { name } : {}),
+        ...(model ? { model } : {}),
+      }),
     onSuccess: (s) => {
       void qc.invalidateQueries({ queryKey: ["sessions"] });
       onClose();
@@ -794,7 +835,10 @@ export function NewSessionSheet({ p, onClose }: { p: Project; onClose: () => voi
             id={id}
             className="input"
             value={chosen}
-            onChange={(e) => setAgent(e.target.value)}
+            onChange={(e) => {
+              setAgent(e.target.value);
+              setModel(null);
+            }}
           >
             {enabled.map((a) => (
               <option key={a.id} value={a.id}>
@@ -804,6 +848,19 @@ export function NewSessionSheet({ p, onClose }: { p: Project; onClose: () => voi
           </select>
         )}
       </Field>
+      {chosen && (
+        <Field label="Model" hint={modelHint(models)}>
+          {(id) => (
+            <ModelSelect
+              id={id}
+              agent={chosen}
+              value={model}
+              defaultLabel={`Default${fallback ? ` (${modelName(models, fallback)})` : ""}`}
+              onChange={setModel}
+            />
+          )}
+        </Field>
+      )}
       <Field label="Folder">
         {(id) => (
           <select id={id} className="input" value={cwd} onChange={(e) => setCwd(e.target.value)}>

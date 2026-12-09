@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { actorSchema } from "./actor.ts";
-import { agentIdSchema } from "./agents.ts";
+import { agentIdSchema, modelIdSchema } from "./agents.ts";
 
 /**
  * Tasks (docs/CONCEPTS.md › Tasks): a prompt for one agent in one project, in worktrees of its
@@ -29,6 +29,8 @@ export const taskCreateSchema = z
     prompt: z.string().trim().min(1).max(100_000),
     /** Default: the project's first enabled agent. */
     agent: agentIdSchema.optional(),
+    /** A model the agent offers (AgentInfo.models); default: the agent settings' model. */
+    model: modelIdSchema.optional(),
     /** Default: the prompt's first line. */
     title: z.string().trim().max(120).optional(),
     /** Overrides Settings › Tasks for this task. */
@@ -72,6 +74,8 @@ export const taskSchema = z
     id: z.string(),
     project: z.string(),
     agent: agentIdSchema,
+    /** The model asked for; null: the agent settings' model (the session shows the one it runs). */
+    model: z.string().nullable(),
     title: z.string(),
     prompt: z.string(),
     state: taskStateSchema,
@@ -141,8 +145,19 @@ export const DEFAULT_TASK_SETTINGS: TaskSettings = {
 export const taskGroupCreateSchema = z
   .object({
     prompt: z.string().trim().min(1).max(100_000),
-    /** Two or more agents (up to Settings › Tasks › max variants); each gets a task of its own. */
-    agents: z.array(agentIdSchema).min(2).max(8),
+    /**
+     * Two or more variants (up to Settings › Tasks › max variants), each a task of its own: an
+     * agent, or an agent with a model – the same agent can run twice with different models.
+     */
+    agents: z
+      .array(
+        z.union([
+          agentIdSchema,
+          z.object({ agent: agentIdSchema, model: modelIdSchema.nullable().optional() }),
+        ]),
+      )
+      .min(2)
+      .max(8),
     title: z.string().trim().max(120).optional(),
     runtimeMinutes: z
       .number()

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { BoxToServer, LinkSession, QuestionOption } from "@agentbox/shared";
+import type { AgentModel, BoxToServer, LinkSession, QuestionOption } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import {
   client,
@@ -44,6 +44,78 @@ function sinkStream(sink: { write(d: Uint8Array): unknown; flush(): unknown; end
 
 let requestSeq = 0;
 
+/** Where an agent's models come from: a config option (ACP) or the older `models` field. */
+type ModelSource = { kind: "option"; configId: string } | { kind: "legacy" };
+
+interface SelectValue {
+  value: string;
+  name: string;
+  description?: string | null;
+}
+
+/**
+ * The models an agent offers, from a session/new, session/load or set_config_option response or
+ * a config_option_update: the select option of category "model" (or with the ID "model"), else
+ * the earlier `models` state.
+ */
+export function readModels(r: unknown): {
+  source: ModelSource;
+  current: AgentModel | null;
+  available: AgentModel[];
+} | null {
+  const res = (r ?? {}) as {
+    configOptions?:
+      | {
+          id: string;
+          type?: string;
+          category?: string | null;
+          currentValue?: unknown;
+          options?: (SelectValue | { options?: SelectValue[] })[];
+        }[]
+      | null;
+    models?: {
+      currentModelId?: string;
+      availableModels?: { modelId: string; name: string; description?: string | null }[];
+    } | null;
+  };
+  const opts = (res.configOptions ?? []).filter((o) => o.type === undefined || o.type === "select");
+  const opt = opts.find((o) => o.category === "model") ?? opts.find((o) => o.id === "model");
+  if (opt) {
+    const values = (opt.options ?? []).flatMap((o) =>
+      "value" in o ? [o] : ((o as { options?: SelectValue[] }).options ?? []),
+    );
+    const available = values.map((v) => ({
+      id: v.value,
+      name: v.name,
+      description: v.description ?? null,
+    }));
+    const cur = typeof opt.currentValue === "string" ? opt.currentValue : null;
+    return {
+      source: { kind: "option", configId: opt.id },
+      available,
+      current: cur
+        ? (available.find((m) => m.id === cur) ?? { id: cur, name: cur, description: null })
+        : null,
+    };
+  }
+  if (res.models?.availableModels) {
+    const available = res.models.availableModels.map((m) => ({
+      id: m.modelId,
+      name: m.name,
+      description: m.description ?? null,
+    }));
+    const cur = res.models.currentModelId ?? null;
+    return {
+      source: { kind: "legacy" },
+      available,
+      current: cur
+        ? (available.find((m) => m.id === cur) ?? { id: cur, name: cur, description: null })
+        : null,
+    };
+  }
+  return null;
+}
+
 /**
  * One agent process speaking ACP on stdin/stdout, for one agentbox session. Translates the
  * agent's updates into link messages and the server's answers back into ACP responses.
@@ -58,6 +130,7 @@ export class AgentProcess {
   private stderr = "";
   private pending = new Map<string, PendingAnswer>();
   private turn: Promise<void> = Promise.resolve();
+  private models: ReturnType<typeof readModels> = null;
 
   constructor(
     readonly session: LinkSession,
@@ -103,6 +176,7 @@ export class AgentProcess {
         ...this.opts.env,
         ...s.env,
         AGENTBOX_SESSION: s.id,
+        AGENTBOX_AGENT: s.agent,
         AGENTBOX_SESSION_NAME: s.name,
       },
       stdin: "pipe",
@@ -192,12 +266,13 @@ export class AgentProcess {
       // The agent replays the history on load; agentbox has it already.
       this.loading = true;
       try {
-        await agent.request("session/load", {
+        const r = await agent.request("session/load", {
           sessionId: s.acpSessionId,
           cwd: s.cwd,
           mcpServers: [],
         });
         this.acpId = s.acpSessionId;
+        this.gotModels(r);
       } catch {
         this.send({
           t: "notice",
@@ -211,8 +286,106 @@ export class AgentProcess {
     if (!this.acpId) {
       const r = await agent.request("session/new", { cwd: s.cwd, mcpServers: [] });
       this.acpId = r.sessionId;
+      this.gotModels(r);
     }
+    if (s.model) await this.switchModel(s.model);
     this.state("idle");
+  }
+
+  /** Keeps and reports the models from a response or update. */
+  private gotModels(r: unknown): void {
+    const m = readModels(r);
+    if (!m) return;
+    this.models = m;
+    this.send({
+      t: "model",
+      session: this.session.id,
+      current: m.current,
+      available: m.available,
+    });
+  }
+
+  private async switchModel(model: string): Promise<void> {
+    const m = this.models;
+    if (!this.conn || !this.acpId || !m || m.current?.id === model) return;
+    if (!m.available.some((a) => a.id === model)) {
+      this.send({
+        t: "notice",
+        session: this.session.id,
+        text: `${this.session.agent} doesn't offer the model ${model}; it keeps ${m.current?.name ?? "its default"}.`,
+      });
+      return;
+    }
+    try {
+      if (m.source.kind === "option") {
+        const r = await this.conn.agent.request(
+          "session/set_config_option" as never,
+          {
+            sessionId: this.acpId,
+            configId: m.source.configId,
+            value: model,
+          } as never,
+        );
+        this.gotModels(r);
+        if (this.models?.current?.id !== model) this.pick(model);
+      } else {
+        await this.conn.agent.request(
+          "session/set_model" as never,
+          {
+            sessionId: this.acpId,
+            modelId: model,
+          } as never,
+        );
+        this.pick(model);
+      }
+    } catch (e) {
+      this.send({
+        t: "notice",
+        session: this.session.id,
+        text: `Switching to ${model} failed: ${(e as Error).message}`,
+      });
+    }
+  }
+
+  /** The agent took the model without sending its options back. */
+  private pick(model: string): void {
+    const m = this.models;
+    const chosen = m?.available.find((a) => a.id === model);
+    if (!m || !chosen) return;
+    this.gotModels({
+      configOptions:
+        m.source.kind === "option"
+          ? [
+              {
+                id: m.source.configId,
+                type: "select",
+                category: "model",
+                currentValue: model,
+                options: m.available.map((a) => ({
+                  value: a.id,
+                  name: a.name,
+                  description: a.description,
+                })),
+              },
+            ]
+          : undefined,
+      models:
+        m.source.kind === "legacy"
+          ? {
+              currentModelId: model,
+              availableModels: m.available.map((a) => ({
+                modelId: a.id,
+                name: a.name,
+                description: a.description,
+              })),
+            }
+          : undefined,
+    });
+  }
+
+  /** Switches the model of the running session (between turns as far as the agent is concerned). */
+  setModel(model: string): void {
+    void this.ready.then(() => (this.closed ? undefined : this.switchModel(model))).catch(() => {});
   }
 
   private ask(
@@ -279,6 +452,9 @@ export class AgentProcess {
           session,
           entries: u.entries.map((e) => ({ content: e.content, status: e.status })),
         });
+        return;
+      case "config_option_update":
+        this.gotModels(u);
         return;
       case "session_info_update": {
         const title = (u as { title?: string | null }).title;

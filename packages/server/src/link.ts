@@ -7,6 +7,7 @@ import {
   type LinkSession,
   parseTunnelFrame,
   type ServerToBox,
+  type Session,
   type SetupStep,
   tunnelFrame,
   type VsCodeState,
@@ -162,11 +163,8 @@ export class Links {
     const r = this.sessions.row(id);
     const agent = r.agent as AgentId;
     const def = AGENTS[agent];
-    let resume = true;
-    if (r.named) {
-      const settings = this.agents.project(r.projectId).agents.find((a) => a.id === agent);
-      resume = settings?.effective.resume ?? true;
-    }
+    const settings = this.agents.project(r.projectId).agents.find((a) => a.id === agent);
+    const resume = r.named ? (settings?.effective.resume ?? true) : true;
     return {
       id,
       agent,
@@ -177,6 +175,7 @@ export class Links {
       acp: def.acp,
       tui: def.tui,
       tuiResume: def.resume,
+      model: r.model ?? settings?.effective.model ?? null,
       ...(this.envOf(id) ? { env: this.envOf(id) as Record<string, string> } : {}),
     };
   }
@@ -248,6 +247,17 @@ export class Links {
       if (q.blocking) this.questions.cancel(q.id);
     }
     record(this.db, actor, "session.cancel", r.projectId, { session: id });
+  }
+
+  /** Asks for another model; a running agent switches at once, a stopped one when it starts. */
+  setModel(id: string, model: string | null, actor: Actor): Session {
+    const s = this.sessions.setModel(id, model, actor);
+    const r = this.sessions.row(id);
+    const want = this.linkSession(id).model;
+    if (want && this.connected(r.projectId) && !["stopped", "error"].includes(r.state)) {
+      this.send(r.projectId, { t: "model", session: id, model: want });
+    }
+    return s;
   }
 
   stop(id: string, actor: Actor): void {
@@ -420,6 +430,12 @@ export class Links {
       case "title":
         this.sessions.setTitle(msg.session, msg.title);
         return;
+      case "model": {
+        this.sessions.setCurrentModel(msg.session, msg.current);
+        const agent = this.sessions.row(msg.session).agent as AgentId;
+        this.agents.recordModels(agent, msg.available);
+        return;
+      }
       case "notice":
         this.sessions.add(msg.session, "system", { text: msg.text });
         return;

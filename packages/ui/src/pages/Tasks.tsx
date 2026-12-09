@@ -13,7 +13,7 @@ import { useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Sheet, Spinner, Switch, useToast } from "../components.tsx";
 import { CompareSheet, GroupRow } from "./Compare.tsx";
-import { agentName } from "./Sessions.tsx";
+import { ModelSelect, useTaskLabel } from "./Models.tsx";
 
 const STATE: Record<TaskState, { label: string; cls: string; dot: string }> = {
   queued: { label: "Queued", cls: "pill-stopped", dot: "" },
@@ -127,13 +127,14 @@ function TaskRow({
   /** Shown on the page of all tasks. */
   project?: string;
 }) {
+  const label = useTaskLabel();
   return (
     <button type="button" className="opt task-row" aria-pressed={selected} onClick={onOpen}>
       <span className="stack grow" style={{ gap: 2 }}>
         <span className="opt-title">{t.title}</span>
         <span className="small muted">
           {project && <>{project} · </>}
-          <span className="mono">{t.id}</span> · {agentName(t.agent)} · {t.createdBy.name} ·{" "}
+          <span className="mono">{t.id}</span> · {label(t)} · {t.createdBy.name} ·{" "}
           {ago(t.createdAt)}
         </span>
         {t.detail && !OVER.has(t.state) && <span className="small">{t.detail}</span>}
@@ -216,16 +217,21 @@ function NewTaskCard({
   const [prompt, setPrompt] = useState("");
   const [agent, setAgent] = useState<AgentId | "">("");
   const [compare, setCompare] = useState(false);
-  const [picked, setPicked] = useState<AgentId[]>([]);
+  const [model, setModel] = useState<string | null>(null);
+  const [variants, setVariants] = useState<{ key: number; agent: AgentId; model: string | null }[]>(
+    [],
+  );
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const settings = useQuery({ queryKey: ["task-settings"], queryFn: api.taskSettings });
   const max = settings.data?.maxVariants ?? 3;
   const inTasks = p.repos.filter((r) => r.inTasks);
-  const chosen = picked.filter((a) => agents.some((x) => x.id === a));
+  const chosen = variants.filter((v) => agents.some((x) => x.id === v.agent));
+  const single = agent || agents[0]?.id || "";
+  const doubled = new Set(chosen.map((v) => `${v.agent}/${v.model ?? ""}`)).size < chosen.length;
   const cpus: number | null = p.box.cpus ?? null;
-  const togglePick = (id: AgentId) =>
-    setPicked(chosen.includes(id) ? chosen.filter((a) => a !== id) : [...chosen, id]);
+  const addVariant = (id: AgentId) =>
+    setVariants([...chosen, { key: Date.now() + Math.random(), agent: id, model: null }]);
   return (
     <section className="card">
       <h2 className="h2">New task</h2>
@@ -254,21 +260,37 @@ function NewTaskCard({
               key={a.id}
               type="button"
               className="tab"
-              aria-pressed={(agent || agents[0]?.id) === a.id}
-              onClick={() => setAgent(a.id)}
+              aria-pressed={single === a.id}
+              onClick={() => {
+                setAgent(a.id);
+                setModel(null);
+              }}
             >
               {a.name}
             </button>
           ))}
         </fieldset>
       )}
+      {!compare && single && (
+        <Field label="Model">
+          {(id) => (
+            <ModelSelect
+              id={id}
+              agent={single}
+              value={model}
+              defaultLabel="The agent's default"
+              onChange={setModel}
+            />
+          )}
+        </Field>
+      )}
       {agents.length > 1 && (
         <div className="check-row">
           <span className="stack">
             <strong>Compare agents</strong>
             <span className="small muted">
-              The same task for several agents at once, each in worktrees of its own. You compare
-              the results and keep one; only that one gets a pull request.
+              The same task for several agents or models at once, each in worktrees of its own. You
+              compare the results and keep one; only that one gets a pull request.
             </span>
           </span>
           <Switch label="Compare agents" checked={compare} onChange={setCompare} />
@@ -276,21 +298,46 @@ function NewTaskCard({
       )}
       {compare && (
         <div className="stack" style={{ gap: 6 }}>
-          <span className="label">Agents (2 to {max})</span>
+          <span className="label">Variants (2 to {max}): add an agent, pick its model</span>
           <div className="agent-picks">
             {agents.map((a) => (
               <button
                 key={a.id}
                 type="button"
                 className="chip"
-                aria-pressed={chosen.includes(a.id)}
-                disabled={!chosen.includes(a.id) && chosen.length >= max}
-                onClick={() => togglePick(a.id)}
+                disabled={chosen.length >= max}
+                onClick={() => addVariant(a.id)}
               >
-                {a.name}
+                + {a.name}
               </button>
             ))}
           </div>
+          {chosen.map((v, i) => (
+            <div key={v.key} className="variant-row">
+              <span className="variant-agent">{agents.find((a) => a.id === v.agent)?.name}</span>
+              <ModelSelect
+                id={`variant-${v.key}`}
+                agent={v.agent}
+                value={v.model}
+                defaultLabel="Default model"
+                onChange={(m) =>
+                  setVariants(chosen.map((x, j) => (j === i ? { ...x, model: m } : x)))
+                }
+              />
+              <button
+                type="button"
+                className="link link-bad small"
+                onClick={() => setVariants(chosen.filter((_, j) => j !== i))}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          {doubled && (
+            <span className="small" style={{ color: "var(--warn)" }}>
+              Two variants have the same agent and model; give one another model.
+            </span>
+          )}
           {chosen.length > 1 && cpus !== null && cpus < chosen.length * 2 && (
             <span className="small muted">
               {chosen.length} agents work at once in a box with {cpus} CPU
@@ -304,19 +351,33 @@ function NewTaskCard({
         <button
           type="button"
           className="btn btn-p"
-          disabled={busy || !prompt.trim() || agents.length === 0 || (compare && chosen.length < 2)}
+          disabled={
+            busy ||
+            !prompt.trim() ||
+            agents.length === 0 ||
+            (compare && (chosen.length < 2 || doubled))
+          }
           onClick={async () => {
             setBusy(true);
             setError(null);
             try {
               if (compare) {
-                const g = await api.createTaskGroup(p.id, { prompt, agents: chosen });
+                const g = await api.createTaskGroup(p.id, {
+                  prompt,
+                  agents: chosen.map((v) =>
+                    v.model ? { agent: v.agent, model: v.model } : v.agent,
+                  ),
+                });
                 setPrompt("");
                 await qc.invalidateQueries({ queryKey: ["tasks", p.id] });
                 await qc.invalidateQueries({ queryKey: ["task-groups", p.id] });
                 onCompared(g.id);
               } else {
-                const t = await api.createTask(p.id, { prompt, ...(agent ? { agent } : {}) });
+                const t = await api.createTask(p.id, {
+                  prompt,
+                  ...(agent ? { agent } : {}),
+                  ...(model ? { model } : {}),
+                });
                 setPrompt("");
                 await qc.invalidateQueries({ queryKey: ["tasks", p.id] });
                 onCreated(t.id);
@@ -339,6 +400,7 @@ function NewTaskCard({
 }
 
 function TaskSheet({ t, onClose }: { t: Task; onClose: () => void }) {
+  const label = useTaskLabel();
   const qc = useQueryClient();
   const toast = useToast();
   const [text, setText] = useState("");
@@ -409,7 +471,7 @@ function TaskSheet({ t, onClose }: { t: Task; onClose: () => void }) {
         <div className="inline" style={{ gap: 10, flexWrap: "wrap" }}>
           <TaskPill state={t.state} />
           <span className="small muted">
-            {agentName(t.agent)} · started by {t.createdBy.name} {ago(t.createdAt)}
+            {label(t)} · started by {t.createdBy.name} {ago(t.createdAt)}
           </span>
         </div>
         {t.detail && (

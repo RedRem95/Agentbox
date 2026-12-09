@@ -116,6 +116,46 @@ describe("agents and sessions", () => {
     expect(after.lastText).toContain("Done.");
   });
 
+  test("models: reported by the agent, chosen per session, switched while it runs", async () => {
+    const sess = await sessionNamed("demo");
+    const current = async (id: string) =>
+      (await ctx.s.call("GET", `/api/v1/sessions/${id}`)).data.currentModel as {
+        id: string;
+        name: string;
+      } | null;
+    // The first test ran a prompt: the agent reported its models and the one it runs with.
+    expect(await until(() => current(sess.id))).toMatchObject({ id: "opus", name: "Opus 5.5" });
+    const agents = (await ctx.s.call("GET", "/api/v1/agents")).data as {
+      id: string;
+      models: { id: string }[];
+    }[];
+    expect(agents.find((a) => a.id === "claude")?.models.map((m) => m.id)).toEqual([
+      "opus",
+      "sonnet",
+      "haiku",
+    ]);
+    // A running agent switches at once.
+    const set = await ctx.s.call("PUT", `/api/v1/sessions/${sess.id}/model`, { model: "sonnet" });
+    expect(set.status).toBe(200);
+    expect(set.data.model).toBe("sonnet");
+    await until(async () => (await current(sess.id))?.id === "sonnet");
+    // Models the agent doesn't offer are refused.
+    const bad = await ctx.s.call("PUT", `/api/v1/sessions/${sess.id}/model`, { model: "gpt-9" });
+    expect(bad.status).toBe(400);
+    // A new session starts with the model asked for.
+    const made = await ctx.s.call("POST", "/api/v1/projects/demo/sessions", {
+      agent: "claude",
+      cwd: "/src",
+      name: "quick",
+      model: "haiku",
+    });
+    expect(made.status).toBe(201);
+    await ctx.s.call("POST", `/api/v1/sessions/${made.data.id}/prompt`, { text: "Hello" });
+    await idle(made.data.id, (e) => e.some((x) => x.kind === "agent"));
+    expect((await current(made.data.id))?.id).toBe("haiku");
+    await ctx.s.call("DELETE", `/api/v1/sessions/${made.data.id}`);
+  });
+
   test("a permission request becomes a question; the answer goes back to the agent", async () => {
     const sess = await sessionNamed("demo");
     await ctx.s.call("POST", `/api/v1/sessions/${sess.id}/prompt`, { text: "Install libvips" });

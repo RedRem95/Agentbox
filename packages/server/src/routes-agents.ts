@@ -19,6 +19,7 @@ import {
   secretValueSchema,
   sessionCreateSchema,
   sessionEventSchema,
+  sessionModelSchema,
   sessionSchema,
 } from "@agentbox/shared";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
@@ -485,7 +486,26 @@ export function agentRoutes(app: OpenAPIHono<Env>, s: AgentServices) {
       if (input.cwd !== "/src" && !p.repos.some((r) => `/src/${r.name}` === input.cwd)) {
         throw new HttpError(400, "invalid", `${input.cwd} is not a folder of this project`);
       }
+      if (input.model) agents.checkModel(input.agent, input.model);
       return c.json(sessions.create(id, input, c.get("actor")), 201);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/api/v1/sessions/{sid}/model",
+      tags: ["Sessions"],
+      summary:
+        "Choose the session's model (one of AgentInfo.models; null: the agent settings' model). A running agent switches at once.",
+      request: { params: sessionParam, ...body(sessionModelSchema) },
+      responses: { 200: json(sessionSchema, "Session"), ...errors },
+    }),
+    (c) => {
+      const { sid } = c.req.valid("param");
+      const { model } = c.req.valid("json");
+      if (model) agents.checkModel(sessions.get(sid).agent, model);
+      return c.json(links.setModel(sid, model, c.get("actor")), 200);
     },
   );
 

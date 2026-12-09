@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import { ErrorAlert, Field, Icon, Sheet, Spinner, Switch, useToast } from "../components.tsx";
 import { AgentPluginSettings, ProjectAgentPlugins } from "./AgentPlugins.tsx";
+import { ModelSelect, modelHint, modelName, useAgentModels } from "./Models.tsx";
 
 const START: Record<AgentStart, string> = {
   root: "/src",
@@ -27,15 +28,18 @@ function startLabel(s: AgentSettings) {
 }
 
 function SettingsFields({
+  agent,
   value,
   onChange,
   defaults,
 }: {
+  agent: AgentId;
   value: AgentSettings;
   onChange: (v: AgentSettings) => void;
   /** In a project: the defaults, shown as hints. */
   defaults?: AgentSettings;
 }) {
+  const models = useAgentModels(agent);
   const hint = (k: keyof AgentSettings, show: (v: never) => string) =>
     defaults && defaults[k] !== value[k] ? `Default: ${show(defaults[k] as never)}` : undefined;
   return (
@@ -70,6 +74,24 @@ function SettingsFields({
               </option>
             ))}
           </select>
+        )}
+      </Field>
+      <Field
+        label="Model"
+        hint={
+          hint("model", (v: string | null) =>
+            v ? (modelName(models, v) ?? v) : "the agent's own",
+          ) ?? modelHint(models)
+        }
+      >
+        {(id) => (
+          <ModelSelect
+            id={id}
+            agent={agent}
+            value={value.model}
+            defaultLabel="The agent's own default"
+            onChange={(model) => onChange({ ...value, model })}
+          />
         )}
       </Field>
       <div className="check-row">
@@ -208,7 +230,7 @@ function AgentSheet({
     >
       <ErrorAlert error={error} />
       <span className="kicker">{"// defaults for every project"}</span>
-      <SettingsFields value={draft} onChange={setDraft} />
+      <SettingsFields agent={a.id} value={draft} onChange={setDraft} />
       <span className="kicker" style={{ marginTop: 8 }}>
         {"// login"}
       </span>
@@ -494,7 +516,7 @@ function ProjectAgentSheet({
       }
     >
       <ErrorAlert error={error} />
-      <SettingsFields value={draft} onChange={setDraft} defaults={a.defaults} />
+      <SettingsFields agent={a.id} value={draft} onChange={setDraft} defaults={a.defaults} />
     </Sheet>
   );
 }
