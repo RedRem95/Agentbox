@@ -37,6 +37,7 @@ import {
   knowledgeVaults,
   projects,
 } from "./db/schema.ts";
+import type { Embeddings } from "./embeddings.ts";
 import { badRequest, conflict, HttpError, notFound } from "./errors.ts";
 import type { Questions } from "./sessions.ts";
 
@@ -82,6 +83,8 @@ type ProposalRow = typeof knowledgeProposals.$inferSelect;
 export class Knowledge {
   /** Something changed that boxes of a project (null: all) should get: the `always` notes. */
   onChange: (project: string | null) => void = () => {};
+  /** Search by meaning, when an embedding API is set up (set by the app). */
+  embeddings: Embeddings | null = null;
   /** The session's agent was told about a decision (set by the app). */
   onDecided: (p: KnowledgeProposal) => void = () => {};
 
@@ -496,11 +499,14 @@ export class Knowledge {
       updatedAt: nowIso(),
       updatedBy: by,
     };
-    this.db
+    const row = this.db
       .insert(knowledgeNotes)
       .values({ vaultId: id, path, ...values })
       .onConflictDoUpdate({ target: [knowledgeNotes.vaultId, knowledgeNotes.path], set: values })
-      .run();
+      .returning({ id: knowledgeNotes.id })
+      .get();
+    // sections for search by meaning (kept up to date even while embeddings are off)
+    this.embeddings?.noteChanged(row.id, id, values.title, values.body);
   }
 
   private checkContent(content: string): void {
@@ -616,22 +622,79 @@ export class Knowledge {
     return this.git(id, ["show", `${commit}:${path}`]);
   }
 
-  search(q: string, vaults: string[], limit = 30): NoteSearchHit[] {
+  /** Full-text hits (trigram FTS5), best first. */
+  private textSearch(q: string, vaults: string[], limit: number) {
     const words = q
       .split(/\s+/)
       .map((w) => w.trim())
       .filter((w) => [...w].length >= 3);
     if (!words.length || !vaults.length) return [];
     const fts = words.map((w) => `"${w.replace(/"/g, '""')}"`).join(" ");
-    return this.db.all<NoteSearchHit>(sql`
-      SELECT n.vault_id AS vault, n.path AS path, n.title AS title,
+    return this.db.all<{
+      id: number;
+      vault: string;
+      path: string;
+      title: string;
+      snippet: string;
+    }>(sql`
+      SELECT n.id AS id, n.vault_id AS vault, n.path AS path, n.title AS title,
              snippet(search_notes, 1, ${MATCH_START}, ${MATCH_END}, '…', 24) AS snippet
       FROM search_notes JOIN knowledge_notes n ON n.id = search_notes.rowid
       WHERE search_notes MATCH ${fts} AND n.vault_id IN (${sql.join(
         vaults.map((v) => sql`${v}`),
         sql`, `,
       )})
-      ORDER BY rank LIMIT ${Math.min(Math.max(limit, 1), 100)}`);
+      ORDER BY rank LIMIT ${limit}`);
+  }
+
+  /**
+   * Notes for a query: full text, and by meaning when embeddings are set up. Both lists are
+   * merged by reciprocal rank, so exact words and related ideas both come up.
+   */
+  async search(q: string, vaults: string[], limit = 30): Promise<NoteSearchHit[]> {
+    const n = Math.min(Math.max(limit, 1), 100);
+    const text = this.textSearch(q, vaults, n);
+    const meaning = (await this.embeddings?.search(q, vaults, n)) ?? null;
+    if (!meaning?.length) return text.map(({ id: _, ...h }) => ({ ...h, match: "text" as const }));
+    const score = new Map<number, number>();
+    const add = (id: number, rank: number) => {
+      score.set(id, (score.get(id) ?? 0) + 1 / (60 + rank));
+    };
+    for (const [i, h] of text.entries()) add(h.id, i);
+    for (const [i, h] of meaning.entries()) add(h.noteId, i);
+    const byText = new Map(text.map((h) => [h.id, h]));
+    const byMeaning = new Map(meaning.map((h) => [h.noteId, h]));
+    const ids = [...score.keys()]
+      .sort((a, b) => (score.get(b) ?? 0) - (score.get(a) ?? 0))
+      .slice(0, n);
+    const rows = this.db
+      .select({
+        id: knowledgeNotes.id,
+        vault: knowledgeNotes.vaultId,
+        path: knowledgeNotes.path,
+        title: knowledgeNotes.title,
+      })
+      .from(knowledgeNotes)
+      .where(inArray(knowledgeNotes.id, ids))
+      .all();
+    const row = new Map(rows.map((r) => [r.id, r]));
+    return ids.flatMap((id) => {
+      const r = row.get(id);
+      if (!r) return [];
+      const t = byText.get(id);
+      const m = byMeaning.get(id);
+      // a section found by meaning: its text without the title line
+      const excerpt = (m?.text ?? "").split("\n").slice(1).join(" ").replace(/\s+/g, " ").trim();
+      return [
+        {
+          vault: r.vault,
+          path: r.path,
+          title: r.title,
+          snippet: t?.snippet ?? (excerpt.length > 180 ? `${excerpt.slice(0, 179)}…` : excerpt),
+          match: t && m ? ("both" as const) : t ? ("text" as const) : ("meaning" as const),
+        },
+      ];
+    });
   }
 
   graph(id: string): KnowledgeGraph {

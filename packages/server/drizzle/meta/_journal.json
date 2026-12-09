@@ -127,6 +127,13 @@
       "when": 1796817316632,
       "tag": "0017_knowledge",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796823224437,
+      "tag": "0018_embeddings",
+      "breakpoints": true
     }
   ]
 }

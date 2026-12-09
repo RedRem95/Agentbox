@@ -1,6 +1,14 @@
 import type { Actor } from "@agentbox/shared";
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  blob,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
@@ -536,4 +544,26 @@ export const knowledgeProposals = sqliteTable(
     decidedAt: text("decided_at"),
   },
   (t) => [index("knowledge_proposals_vault_state").on(t.vaultId, t.state)],
+);
+
+/** Sections of notes and their embedding vectors (docs/CONCEPTS.md › Embeddings). */
+export const knowledgeChunks = sqliteTable(
+  "knowledge_chunks",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    noteId: integer("note_id")
+      .notNull()
+      .references(() => knowledgeNotes.id, { onDelete: "cascade" }),
+    vaultId: text("vault_id").notNull(),
+    seq: integer("seq").notNull(),
+    text: text("text").notNull(),
+    /** Base URL, model and size the vector came from; another one means embed again. */
+    model: text("model"),
+    /** Float32 values, little-endian. */
+    vector: blob("vector", { mode: "buffer" }),
+  },
+  (t) => [
+    uniqueIndex("knowledge_chunks_note_seq").on(t.noteId, t.seq),
+    index("knowledge_chunks_vault").on(t.vaultId),
+  ],
 );

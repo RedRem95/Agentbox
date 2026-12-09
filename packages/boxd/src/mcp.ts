@@ -344,13 +344,13 @@ function registerKnowledgeTools(server: McpServer): void {
       const hits = (await call(
         "GET",
         `/api/v1/box/knowledge/search?${q({ q: query, vault: v })}`,
-      )) as { vault: string; path: string; title: string; snippet: string }[];
+      )) as { vault: string; path: string; title: string; snippet: string; match?: string }[];
       if (!hits.length) return text("Nothing found.");
       return text(
         hits
           .map(
             (h) =>
-              `${h.vault}:${h.path} – ${h.title}\n  ${h.snippet.replaceAll(MATCH_START, "**").replaceAll(MATCH_END, "**")}`,
+              `${h.vault}:${h.path} – ${h.title}${h.match === "meaning" ? " (by meaning)" : ""}\n  ${h.snippet.replaceAll(MATCH_START, "**").replaceAll(MATCH_END, "**")}`,
           )
           .join("\n"),
       );

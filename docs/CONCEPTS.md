@@ -545,6 +545,24 @@ them: `[[wiki links]]`, frontmatter, `#tags`.
   `/api/v1/knowledge/proposals[/{id}/decide]`, `/api/v1/projects/{id}/knowledge`; MCP for external
   agents: `knowledge_search`, `knowledge_read`.
 
+### Embeddings
+
+Search can also find notes by meaning, with an embedding API set up in Settings › General ›
+Embeddings. It is optional and always external: any OpenAI-compatible `POST <base>/embeddings`
+(OpenAI, Mistral, Ollama, LM Studio, vLLM, …), with a base URL, a model, an API key (kept in the
+vault, never shown again) and optionally the vector size. agentbox runs no model itself.
+
+- Notes are cut into sections (at headings and paragraphs, about 1,500 characters, each with the
+  note's title). A background job embeds the sections that have no vector from the current model,
+  32 per call; changed sections only, and everything again after the model or API changes.
+- Vectors are kept in SQLite (`knowledge_chunks`) and compared in memory (cosine similarity), so
+  there is no database extension and no extra service.
+- Search embeds the query and merges the best sections with the full-text hits by reciprocal
+  rank; hits found by meaning are marked. When the API fails, search falls back to full text and
+  the settings show the error. Without an embedding API, search is full-text only.
+- Note text goes to that API. A local server (Ollama, LM Studio) keeps it in your network.
+- API: `GET/PUT /api/v1/settings/embeddings`, `POST …/test` (signed-in users only).
+
 ## Tasks
 
 A task is a prompt for one agent in one project: from Project › Tasks, the API, the MCP server

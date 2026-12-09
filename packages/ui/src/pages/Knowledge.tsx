@@ -259,7 +259,14 @@ function NoteList({
               aria-pressed={selected === h.path}
               onClick={() => onOpen(h.path)}
             >
-              <span className="note-title">{h.title}</span>
+              <span className="note-title">
+                {h.title}
+                {h.match !== "text" && (
+                  <span className="chip chip-sm" title="Found by meaning (embeddings)">
+                    by meaning
+                  </span>
+                )}
+              </span>
               <span className="small muted mono ellipsis">{h.path}</span>
               <span className="small">{marked(h.snippet)}</span>
             </button>
