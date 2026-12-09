@@ -23,9 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Knowledge proposals: agents change `knowledge/` with `knowledge_propose`; a person approves or
   rejects the diff (as a question, or in Project › Knowledge), changed notes end as conflicts, and
   the session is told. A vault can apply proposals without asking.
-- Settings › Knowledge: global vaults (e.g. coding standards for every project), per-vault rules
-  for which project's agents may read, write the notebook or propose, and auto-approve. Notes
-  with `always: true` go into the agents' instructions. Ctrl+K finds notes.
+- Knowledge page in the sidebar: every vault, global vaults (e.g. coding standards for every
+  project), per-vault rules for which project's agents may read, write the notebook or propose,
+  and auto-approve. Notes with `always: true` go into the agents' instructions. Ctrl+K finds
+  notes.
 - Knowledge vaults over git: `<server>/git/knowledge/<id>.git` clones and pushes with an API
   token ("read" or "manage"), so Obsidian with its Git plugin reads and writes them on your own
   devices; pushes update the index at once.

@@ -37,7 +37,6 @@ const SETTINGS: [string, string][] = [
   ["git", "Git"],
   ["tasks", "Tasks"],
   ["templates", "Templates"],
-  ["knowledge", "Knowledge"],
   ["runners", "Runners"],
   ["tokens", "Tokens"],
   ["webhooks", "Webhooks"],
@@ -292,6 +291,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
         [
           ["/sessions", "Sessions"],
           ["/tasks", "Tasks"],
+          ["/knowledge", "Knowledge"],
           ["/monitor", "Monitor"],
         ] as const
       ).map(
@@ -299,7 +299,14 @@ export function Palette({ onClose }: { onClose: () => void }) {
           key: `nav:${href}`,
           group: "Go to",
           label,
-          icon: href === "/monitor" ? "monitor" : href === "/tasks" ? "tasks" : "sessions",
+          icon:
+            href === "/monitor"
+              ? "monitor"
+              : href === "/tasks"
+                ? "tasks"
+                : href === "/knowledge"
+                  ? "knowledge"
+                  : "sessions",
           href,
         }),
       ),
@@ -336,7 +343,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
           icon: "repo",
           href: v?.project
             ? `/projects/${v.project}?tab=knowledge&${search}`
-            : `/settings?tab=knowledge&${search}`,
+            : `/knowledge?${search}`,
           snippet: h.snippet,
         });
       }

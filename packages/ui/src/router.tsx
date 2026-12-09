@@ -6,6 +6,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { AuthGate } from "./pages/Auth.tsx";
+import { KnowledgePage } from "./pages/Knowledge.tsx";
 import { MonitorPage, type MonitorTab } from "./pages/Monitor.tsx";
 import { SETTINGS_TABS, SettingsPage, type SettingsTab } from "./pages/Other.tsx";
 import { PROJECT_TABS, ProjectPage, type ProjectTab } from "./pages/Project.tsx";
@@ -89,6 +90,15 @@ const tasksRoute = createRoute({
   component: TasksPage,
 });
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+const knowledgeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/knowledge",
+  validateSearch: (s: Record<string, unknown>): { vault?: string; note?: string } => ({
+    ...(str(s.vault) && /^[a-z0-9-]{1,80}$/.test(s.vault as string) ? { vault: str(s.vault) } : {}),
+    ...(str(s.note) && (s.note as string).length <= 300 ? { note: str(s.note) } : {}),
+  }),
+  component: KnowledgePage,
+});
 export const monitorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/monitor",
@@ -108,14 +118,12 @@ export const settingsRoute = createRoute({
   path: "/settings",
   validateSearch: (
     s: Record<string, unknown>,
-  ): { tab?: SettingsTab; plugin?: string; github?: string; vault?: string; note?: string } => ({
+  ): { tab?: SettingsTab; plugin?: string; github?: string } => ({
     ...(SETTINGS_TABS.includes(s.tab as SettingsTab) && s.tab !== "general"
       ? { tab: s.tab as SettingsTab }
       : {}),
     ...(str(s.plugin) ? { plugin: str(s.plugin) } : {}),
     ...(str(s.github) ? { github: str(s.github) } : {}),
-    ...(s.tab === "knowledge" && str(s.vault) ? { vault: str(s.vault) } : {}),
-    ...(s.tab === "knowledge" && str(s.note) ? { note: str(s.note) } : {}),
   }),
   component: SettingsPage,
 });
@@ -128,6 +136,7 @@ const routeTree = rootRoute.addChildren([
   sessionsRoute,
   sessionRoute,
   tasksRoute,
+  knowledgeRoute,
   monitorRoute,
   settingsRoute,
 ]);

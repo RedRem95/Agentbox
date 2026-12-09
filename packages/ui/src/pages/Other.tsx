@@ -23,7 +23,6 @@ import { ApiSettings, PasskeysCard, TokensSettings, WebhooksSettings } from "./A
 import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { RustDeskSettingsCard } from "./Desktop.tsx";
 import { GitSettings } from "./Git.tsx";
-import { KnowledgeSettings } from "./Knowledge.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
 import { AppPortsSettingsCard } from "./Ports.tsx";
 import { RunnersSettings } from "./Runners.tsx";
@@ -85,7 +84,6 @@ export type SettingsTab =
   | "git"
   | "tasks"
   | "templates"
-  | "knowledge"
   | "runners"
   | "tokens"
   | "webhooks"
@@ -99,7 +97,6 @@ export const SETTINGS_TABS: SettingsTab[] = [
   "git",
   "tasks",
   "templates",
-  "knowledge",
   "runners",
   "tokens",
   "webhooks",
@@ -401,7 +398,7 @@ function SshKeys() {
 }
 
 export function SettingsPage() {
-  const { tab = "general", plugin, vault, note } = useSearch({ from: "/settings" });
+  const { tab = "general", plugin } = useSearch({ from: "/settings" });
   const navigate = useNavigate();
   return (
     <div className="page">
@@ -416,7 +413,6 @@ export function SettingsPage() {
             ["git", "Git"],
             ["tasks", "Tasks"],
             ["templates", "Templates"],
-            ["knowledge", "Knowledge"],
             ["runners", "Runners"],
             ["tokens", "Tokens"],
             ["webhooks", "Webhooks"],
@@ -445,7 +441,6 @@ export function SettingsPage() {
       {tab === "git" && <GitSettings />}
       {tab === "tasks" && <TaskSettingsTab />}
       {tab === "templates" && <TemplatesSettings />}
-      {tab === "knowledge" && <KnowledgeSettings vault={vault} note={note} />}
       {tab === "runners" && <RunnersSettings />}
       {tab === "tokens" && <TokensSettings />}
       {tab === "webhooks" && <WebhooksSettings />}

@@ -13,7 +13,7 @@ import {
   type Project,
 } from "@agentbox/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type D3DragEvent, drag } from "d3-drag";
 import {
   forceCollide,
@@ -35,7 +35,7 @@ import { agentName } from "./Sessions.tsx";
 
 /**
  * Knowledge (docs/CONCEPTS.md › Knowledge): Project › Knowledge shows the vaults a project's
- * agents reach, Settings › Knowledge all vaults with who may do what. Both browse notes (rendered
+ * agents reach, the Knowledge page (sidebar) all vaults with who may do what. Both browse notes (rendered
  * with [[links]] and backlinks), search, history, editing, and agents' proposals to approve.
  */
 
@@ -644,16 +644,27 @@ export function Diff({ before, after }: { before: string; after: string }) {
   );
 }
 
-// ---------------------------------------------------------------- Settings › Knowledge
+// ---------------------------------------------------------------- the Knowledge page
 
-export function KnowledgeSettings({ vault: wantVault, note }: { vault?: string; note?: string }) {
+/** The Knowledge page (sidebar): every vault, project ones and global ones. */
+export function KnowledgePage() {
+  const { vault, note } = useSearch({ from: "/knowledge" });
+  return (
+    <div className="page">
+      <h1 className="h1">Knowledge</h1>
+      <AllVaults vault={vault} note={note} />
+    </div>
+  );
+}
+
+function AllVaults({ vault: wantVault, note }: { vault?: string; note?: string }) {
   const navigate = useNavigate();
   const vaults = useQuery({ queryKey: ["knowledge-vaults"], queryFn: api.knowledgeVaults });
   const vault = vaults.data?.find((v) => v.id === wantVault) ?? null;
   const go = (v: string | null, n: string | null = null) =>
     void navigate({
-      to: "/settings",
-      search: { tab: "knowledge", ...(v ? { vault: v } : {}), ...(n ? { note: n } : {}) },
+      to: "/knowledge",
+      search: { ...(v ? { vault: v } : {}), ...(n ? { note: n } : {}) },
       replace: true,
     });
   if (vaults.isPending) return <Spinner />;
@@ -796,7 +807,7 @@ function ObsidianHint({ vault }: { vault: AnyVault }) {
   return (
     <span className="small muted">
       Read it in Obsidian too:{" "}
-      <Link to="/settings" search={{ tab: "knowledge", vault: vault.id }} className="link">
+      <Link to="/knowledge" search={{ vault: vault.id }} className="link">
         clone URL and steps
       </Link>
       .

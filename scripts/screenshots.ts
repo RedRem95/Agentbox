@@ -551,16 +551,16 @@ async function main() {
         "Approve",
       ),
     );
-    await shoot("settings-knowledge", {}, open("/settings?tab=knowledge", "New global vault"));
+    await shoot("knowledge", {}, open("/knowledge", "New global vault"));
     await shoot(
-      "settings-knowledge-vault",
+      "knowledge-vault",
       {},
-      open("/settings?tab=knowledge&vault=coding-standards", "Who may do what"),
+      open("/knowledge?vault=coding-standards", "Who may do what"),
     );
     await shoot(
-      "settings-knowledge-obsidian",
+      "knowledge-obsidian",
       {},
-      scrollTo("/settings?tab=knowledge&vault=project-mosaicast", "Open in Obsidian"),
+      scrollTo("/knowledge?vault=project-mosaicast", "Open in Obsidian"),
     );
     await shoot(
       "project-instructions",

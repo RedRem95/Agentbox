@@ -503,7 +503,7 @@ them: `[[wiki links]]`, frontmatter, `#tags`.
 
 - **Vaults** live on the server, one git repository each (`<data>/knowledge/<id>`, or
   `AGENTBOX_KNOWLEDGE_DIR`). Every project has its own vault (`project-<id>`); **global vaults**
-  (Settings › Knowledge), like coding standards or a topic, reach several projects. Every commit
+  (made on the Knowledge page), like coding standards or a topic, reach several projects. Every commit
   says who wrote it, and a note's history is its git log.
 - **Who may do what** is set per vault: rules for a project (or every project) and an agent (or
   every agent), each one of no access, read, read and write the notebook, or that plus propose.
@@ -523,23 +523,26 @@ them: `[[wiki links]]`, frontmatter, `#tags`.
   rules that must apply without searching, like coding standards.
 - **Agents** reach the vaults through the MCP server `agentbox`: `knowledge_vaults`,
   `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write`, `notebook_delete`,
-  `knowledge_propose`, `knowledge_proposals`. Every box keeps a copy of the vaults its agents may read in
+  `knowledge_propose`, `knowledge_proposals`. Their instructions name the vaults and what they
+  may do there. agentbox checks every call: agents only write `notebook/`, and it refuses notes
+  that look like credentials.
+- **Copy in the box:** every box keeps a copy of the vaults its agents may read in
   `~/knowledge/<id>` (pulled with the box token when a vault changes; local edits are thrown
   away), for grep and reading many notes at once.
-  Their instructions name the vaults and what they may do there. agentbox checks every call:
-  agents only write `notebook/`, and refuses notes that look like credentials.
-- **People** read and write notes in Project › Knowledge and Settings › Knowledge: search,
-  rendered links and backlinks, a graph of the links, history, editing, proposals to approve;
-  Ctrl+K finds notes too.
+- **People** read and write notes in Project › Knowledge (the vaults that project's agents
+  reach) and on the Knowledge page in the sidebar (every vault, with its rules, auto-approve and
+  the global vaults): search, rendered links and backlinks, a graph of the links, history,
+  editing, proposals to approve. Changes carry the hash of the version they are based on, so
+  nobody overwrites a change they haven't seen. Ctrl+K finds notes too.
 - **Obsidian** (or any git client) opens a vault from `<server>/git/knowledge/<id>.git`, with an
   API token as the password: "read" to clone and pull, "manage" to push; a token limited to some
-  projects reaches only their vaults. Clone it, open the folder as a vault, sync with the Obsidian
-  Git plugin. Pushed notes count as approved and are in the agents' search at once; agentbox
-  commits on top, so pull before you push. Settings › Knowledge shows the URL and the steps. Changes carry the hash of the version they are based on, so nobody
-  overwrites a change they haven't seen.
+  projects reaches only their vaults. No SSH, no passwords. Clone it, open the folder as a vault,
+  sync with the Obsidian Git plugin. Pushed notes count as approved and are in the agents'
+  search at once; agentbox commits on top, so pull before you push. The Knowledge page shows the
+  URL and the steps.
 - **API:** `/api/v1/knowledge/vaults[/{id}]`, `…/notes`, `…/note?path=`, `…/history`,
-  `…/version`, `…/rules`, `/api/v1/knowledge/search`, `/api/v1/knowledge/proposals[/{id}/decide]`,
-  `…/graph`, `/api/v1/projects/{id}/knowledge`; MCP for external
+  `…/version`, `…/rules`, `…/graph`, `/api/v1/knowledge/search`,
+  `/api/v1/knowledge/proposals[/{id}/decide]`, `/api/v1/projects/{id}/knowledge`; MCP for external
   agents: `knowledge_search`, `knowledge_read`.
 
 ## Tasks
