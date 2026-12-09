@@ -61,6 +61,7 @@ RUN userdel -r node \
 ENV NPM_CONFIG_PREFIX=/opt/tools/npm \
     DOTNET_ROOT=/opt/tools/dotnet \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 \
     RUSTUP_HOME=/opt/tools/rustup \
     CARGO_HOME=/opt/tools/cargo \
     BUN_INSTALL=/opt/tools/bun \
@@ -73,6 +74,7 @@ ENV NPM_CONFIG_PREFIX=/opt/tools/npm \
 # The same environment for SSH logins and terminals (sshd resets PATH otherwise).
 RUN { \
       echo "export NPM_CONFIG_PREFIX=$NPM_CONFIG_PREFIX DOTNET_ROOT=$DOTNET_ROOT DOTNET_CLI_TELEMETRY_OPTOUT=1"; \
+      echo "export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1"; \
       echo "export RUSTUP_HOME=$RUSTUP_HOME CARGO_HOME=$CARGO_HOME BUN_INSTALL=$BUN_INSTALL UV_PYTHON_INSTALL_DIR=$UV_PYTHON_INSTALL_DIR"; \
       echo "export ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT JAVA_HOME=$JAVA_HOME"; \
       echo "export PATH=$PATH"; \

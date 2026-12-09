@@ -216,13 +216,14 @@ function AgentSheet({
         Log in once in any box's terminal with <code>{a.login}</code>; every box shares the login.
         Or store a key here:
       </p>
+      {a.note && <p className="small">{a.note}</p>}
       {a.keys.length === 0 && <p className="small muted">{a.name} has no API key option.</p>}
       {a.keys.map((k) => (
         <KeyRow key={k.env} k={k} />
       ))}
       <p className="small muted">
         Installed into each box's tools volume:{" "}
-        <span className="mono">{a.packages.join(", ")}</span>
+        <span className="mono">{a.install ?? a.packages.join(", ")}</span>
       </p>
     </Sheet>
   );

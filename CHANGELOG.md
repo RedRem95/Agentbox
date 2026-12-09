@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   Settings › General, knowledge search also finds notes that say the same in other words.
 - **Knowledge:** agents keep what they learn in Markdown vaults that outlive their sessions: a
   notebook they write freely, and knowledge you approve. Obsidian reads them as they are.
+- **Antigravity:** Google's Antigravity CLI (`agy`) is a supported agent, with your Google account
+  (also Google AI Pro and Ultra) or a Gemini API key.
 
 ### Added
 
@@ -38,6 +40,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   devices; pushes update the index at once.
 - Knowledge: a graph of the links between a vault's notes (d3-force: zoom, pan, move notes), and
   a read-only copy of the readable vaults in every box (`~/knowledge/<id>`) for grep.
+- Agents: Antigravity (`agy`), installed with Google's installer, driven over ACP (`agy acp`) and
+  in the terminal. Its sign-in is kept in files (the box has no OS keyring) and shared by all boxes
+  like the other logins; a stored Gemini API key is used instead when there is one. agentbox's MCP
+  servers go into `~/.gemini/config/mcp_config.json`, its instructions into `~/.gemini/GEMINI.md`
+  (shared with Gemini CLI). API: `antigravity` as agent ID, `install` and `note` on agents.
+- Settings › Agents: a note per agent on which accounts it signs in with.
+
+### Changed
+
+- Gemini CLI: the note in Settings › Agents says that Google AI Pro, Ultra and free accounts now
+  sign in with Antigravity (Google moved them there in June 2026); Gemini CLI keeps working with
+  a Gemini Code Assist licence or a Gemini API key.
 
 ## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
 

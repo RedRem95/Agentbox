@@ -569,6 +569,11 @@ async function main() {
     );
     await shoot("monitor-agents", {}, open("/monitor?tab=agents", "Agent processes"));
     await shoot("settings-agents", {}, open("/settings?tab=agents", "What every agent gets"));
+    await shoot("settings-agent-antigravity", {}, async (page) => {
+      await open("/settings?tab=agents", "What every agent gets")(page);
+      await page.getByRole("button", { name: /^Antigravity/ }).click();
+      await page.getByText("agy acp --login").waitFor();
+    });
     await shoot(
       "settings-instructions",
       {},
