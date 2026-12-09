@@ -14,6 +14,7 @@ import type {
   DesktopInfo,
   Draft,
   DraftRequest,
+  EmbeddingSettings,
   FileDiff,
   Follow,
   Forge,
@@ -336,6 +337,18 @@ export const api = {
   },
   decideProposal: (id: number, approve: boolean) =>
     request<KnowledgeProposal>("POST", `/api/v1/knowledge/proposals/${id}/decide`, { approve }),
+  embeddings: () => request<EmbeddingSettings>("GET", "/api/v1/settings/embeddings"),
+  setEmbeddings: (e: {
+    baseUrl: string | null;
+    model: string | null;
+    dimensions?: number | null;
+    apiKey?: string | null;
+  }) => request<EmbeddingSettings>("PUT", "/api/v1/settings/embeddings", e),
+  testEmbeddings: () =>
+    request<{ ok: boolean; dimensions: number | null; error: string | null }>(
+      "POST",
+      "/api/v1/settings/embeddings/test",
+    ),
   searchNotes: (q: string, vault?: string) =>
     request<NoteSearchHit[]>(
       "GET",

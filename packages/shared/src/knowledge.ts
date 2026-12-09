@@ -135,6 +135,8 @@ export const noteSearchHitSchema = z
     title: z.string(),
     /** Around the match; MATCH_START and MATCH_END mark it. */
     snippet: z.string(),
+    /** text: the words matched; meaning: found by embeddings; both. */
+    match: z.enum(["text", "meaning", "both"]),
   })
   .meta({ id: "NoteSearchHit" });
 export type NoteSearchHit = z.infer<typeof noteSearchHitSchema>;

@@ -22,6 +22,7 @@ import { AboutSettings } from "./About.tsx";
 import { ApiSettings, PasskeysCard, TokensSettings, WebhooksSettings } from "./Access.tsx";
 import { AgentsSettings, InstructionsSettingsTab } from "./Agents.tsx";
 import { RustDeskSettingsCard } from "./Desktop.tsx";
+import { EmbeddingsCard } from "./Embeddings.tsx";
 import { GitSettings } from "./Git.tsx";
 import { PluginsSettings } from "./Plugins.tsx";
 import { AppPortsSettingsCard } from "./Ports.tsx";
@@ -460,6 +461,7 @@ function GeneralSettings() {
       <AppCard />
       <SshKeys />
       <AppPortsSettingsCard />
+      <EmbeddingsCard />
       <div className="col">
         <RustDeskSettingsCard />
         <RustDeskAddressBookCard />

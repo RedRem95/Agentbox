@@ -576,6 +576,11 @@ async function main() {
     );
     await seedDevices(base);
     await shoot("settings-general", {}, open("/settings", "Appearance"));
+    await shoot("settings-embeddings", {}, async (page: Page) => {
+      await scrollTo("/settings", "Embeddings")(page);
+      await page.getByPlaceholder("https://api.openai.com/v1").fill("http://ollama.lan:11434/v1");
+      await page.getByPlaceholder("text-embedding-3-small").fill("nomic-embed-text");
+    });
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
     const notifications = async (page: Page) => {
       await open("/settings", "Other devices")(page);

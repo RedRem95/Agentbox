@@ -8,11 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Highlights
 
+- **Search by meaning:** with an embedding API of your choice (OpenAI, Mistral, Ollama, …) in
+  Settings › General, knowledge search also finds notes that say the same in other words.
 - **Knowledge:** agents keep what they learn in Markdown vaults that outlive their sessions: a
   notebook they write freely, and knowledge you approve. Obsidian reads them as they are.
 
 ### Added
 
+- Embeddings (optional, Settings › General): an OpenAI-compatible embedding API (base URL, model,
+  key, vector size) embeds note sections in the background; knowledge search merges search by
+  meaning with full text and marks what it found by meaning, for people, agents and Ctrl+K.
+  Without it, search stays full-text. API: `/api/v1/settings/embeddings`.
 - Knowledge vaults: one per project, a git repository each on the server, with `notebook/` for
   agents and `knowledge/` for what holds. Project › Knowledge lists, searches, renders (wiki
   links, backlinks, tags), edits and shows the history of notes. Agents get `knowledge_vaults`,

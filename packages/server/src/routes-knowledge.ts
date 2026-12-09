@@ -272,13 +272,13 @@ export function knowledgeRoutes(app: OpenAPIHono<Env>, k: Knowledge) {
       },
       responses: { 200: json(z.array(noteSearchHitSchema), "Hits"), ...errors },
     }),
-    (c) => {
+    async (c) => {
       const { q, vault, limit } = c.req.valid("query");
       const ids = k
         .vaults()
         .filter((v) => (v.project === null || sees(c, v.project)) && (!vault || v.id === vault))
         .map((v) => v.id);
-      return c.json(k.search(q, ids, limit), 200);
+      return c.json(await k.search(q, ids, limit), 200);
     },
   );
 
@@ -426,14 +426,14 @@ export function knowledgeBoxRoutes(app: OpenAPIHono<Env>, k: Knowledge, sessions
       },
       responses: { 200: json(z.array(noteSearchHitSchema), "Hits"), ...errors },
     }),
-    (c) => {
+    async (c) => {
       const q = c.req.valid("query");
       const who = caller(c, q.session);
       const ids = k
         .vaultsFor(who.project, who.agent)
         .filter((v) => !q.vault || v.id === q.vault)
         .map((v) => v.id);
-      return c.json(k.search(q.q, ids, 20), 200);
+      return c.json(await k.search(q.q, ids, 20), 200);
     },
   );
 

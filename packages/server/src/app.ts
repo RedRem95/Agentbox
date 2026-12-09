@@ -53,6 +53,7 @@ import {
   TICKET_PARAM,
 } from "./code-proxy.ts";
 import type { Db } from "./db/index.ts";
+import { Embeddings } from "./embeddings.ts";
 import { HttpError } from "./errors.ts";
 import { Follows } from "./follow.ts";
 import { Forges } from "./forges.ts";
@@ -84,6 +85,7 @@ import { agentPluginRoutes } from "./routes-agent-plugins.ts";
 import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { changesRoutes, changesTools } from "./routes-changes.ts";
+import { embeddingRoutes } from "./routes-embeddings.ts";
 import { gitRoutes } from "./routes-git.ts";
 import { knowledgeBoxRoutes, knowledgeRoutes, knowledgeTools } from "./routes-knowledge.ts";
 import { portRoutes } from "./routes-ports.ts";
@@ -269,6 +271,9 @@ export function createApp(opts: AppOptions) {
     opts.knowledgeDir ?? mkdtempSync(join(tmpdir(), "agentbox-knowledge-")),
     questions,
   );
+  const embeddings = new Embeddings(db, settings, vault);
+  knowledge.embeddings = embeddings;
+  embeddings.backfill();
   const push = new Push(db, vault);
   const ports = new Ports(db, projects, boxes, links, settings);
   const identity = new Identity(db, settings, githubService);
@@ -1032,6 +1037,7 @@ export function createApp(opts: AppOptions) {
   templateRoutes(app, templates, (id) => ({ p: projects.get(id), helpers: helpers.list(id) }));
   knowledgeRoutes(app, knowledge);
   knowledgeBoxRoutes(app, knowledge, sessions);
+  embeddingRoutes(app, embeddings);
   knowledgeGit(app, knowledge, db, {
     token: (secret) => (secret.startsWith(TOKEN_PREFIX) ? tokens.resolve(secret) : null),
     box: (secret) => boxes.resolveBoxToken(secret),
@@ -1478,6 +1484,7 @@ export function createApp(opts: AppOptions) {
       runners,
       snapshots,
       knowledge,
+      embeddings,
     },
   });
 }

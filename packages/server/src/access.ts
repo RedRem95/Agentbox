@@ -25,6 +25,8 @@ const USER_ONLY = [
   /^\/api\/v1\/github\/(app|token)(\/|$)/,
   // tokens for other forges
   /^\/api\/v1\/forges(\/|$)/,
+  // the embedding API's key
+  /^\/api\/v1\/settings\/embeddings(\/|$)/,
   /^\/api\/v1\/settings\/rustdesk\/address-book$/,
   /^\/api\/v1\/push(\/|$)/,
   /^\/api\/v1\/whats-new(\/|$)/,
