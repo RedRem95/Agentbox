@@ -121,6 +121,8 @@ export const AGENT_PLUGIN_KINDS: Record<AgentId, AgentPluginSourceKind[]> = {
   // Qwen reads Claude Code marketplaces and Gemini style extensions.
   qwen: ["marketplace", "git"],
   gemini: ["git"],
+  // agy installs plugins too, but its sources aren't wired up yet.
+  antigravity: [],
   opencode: ["npm"],
   cline: ["npm", "git"],
 };
@@ -190,6 +192,8 @@ export function pluginCommands(p: BoxPlugin): {
         update: [["gemini", "extensions", "update", name]],
         remove: [["gemini", "extensions", "uninstall", name]],
       };
+    case "antigravity":
+      return null;
     case "cline": {
       const spec =
         p.kind === "npm"

@@ -40,7 +40,7 @@ those rights, never widen them.
 ## 5. Agent-agnostic
 
 agentbox supports several coding agents (Claude Code, Codex, opencode, Cline, Gemini CLI,
-Qwen Code). Features are built on what they share – ACP, MCP, plain processes – and degrade
+Antigravity, Qwen Code). Features are built on what they share – ACP, MCP, plain processes – and degrade
 gracefully where one agent can't do something, instead of being built for a single agent.
 
 ## 6. Enforce, don't trust

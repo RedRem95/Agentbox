@@ -12,7 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoxConfig } from "@agentbox/shared";
 import {
+  antigravityApiKey,
   codexToml,
+  credentialFiles,
   registerMcp,
   replaceBlock,
   syncLogins,
@@ -97,6 +99,11 @@ describe("box setup", () => {
     registerMcp(p, "gemini", mcp);
     const g = JSON.parse(readFileSync(join(p.home, ".gemini/settings.json"), "utf8"));
     expect(g.mcpServers["web db"]).toEqual({ httpUrl: "http://db:8080/mcp" });
+
+    registerMcp(p, "antigravity", mcp);
+    const agy = JSON.parse(readFileSync(join(p.home, ".gemini/config/mcp_config.json"), "utf8"));
+    expect(agy.mcpServers["web db"]).toEqual({ serverUrl: "http://db:8080/mcp" });
+    expect(agy.mcpServers.agentbox).toEqual({ command: "agentboxd", args: ["mcp"], env: {} });
   });
 
   test("codex: a TOML block", () => {
@@ -144,5 +151,42 @@ describe("box setup", () => {
     syncLogins(b, () => {});
     syncLogins(a, () => {});
     expect(readFileSync(join(a.home, ".codex/auth.json"), "utf8")).toBe('{"token":"two"}');
+  });
+
+  test("logins named by pattern: the matching files on either side, shared like the others", () => {
+    const a = paths("agy-a");
+    const b = { ...paths("agy-b"), logins: a.logins };
+    const dir = join(a.home, ".gemini/antigravity-cli");
+    mkdirSync(join(dir, "conversations"), { recursive: true });
+    writeFileSync(join(dir, "oauth-token.json"), '{"t":1}');
+    writeFileSync(join(dir, "settings.json"), "{}");
+    expect(credentialFiles(".gemini/antigravity-cli/*token*", [a.home, b.home])).toEqual([
+      ".gemini/antigravity-cli/oauth-token.json",
+    ]);
+    expect(credentialFiles(".codex/auth.json", [a.home])).toEqual([".codex/auth.json"]);
+    expect(syncLogins(a, () => {})).toContain("antigravity");
+    expect(syncLogins(b, () => {})).toContain("antigravity");
+    expect(readFileSync(join(b.home, ".gemini/antigravity-cli/oauth-token.json"), "utf8")).toBe(
+      '{"t":1}',
+    );
+    expect(() => statSync(join(b.home, ".gemini/antigravity-cli/settings.json"))).toThrow();
+  });
+
+  test("antigravity uses a stored Gemini API key; agentbox only takes back what it set", () => {
+    const p = paths("agy-key");
+    const config = {
+      agents: [{ id: "antigravity", enabled: true }],
+    } as unknown as BoxConfig;
+    const file = join(p.home, ".gemini/antigravity-cli/settings.json");
+    const settings = () => JSON.parse(readFileSync(file, "utf8"));
+    antigravityApiKey(p, config, true);
+    expect(settings().modelProvider).toBe("gemini");
+    antigravityApiKey(p, config, false);
+    expect(settings().modelProvider).toBeUndefined();
+    // The user's own choice stays.
+    writeFileSync(file, '{"modelProvider":"vertex","colorScheme":"dark"}');
+    antigravityApiKey(p, config, true);
+    antigravityApiKey(p, config, false);
+    expect(settings()).toEqual({ modelProvider: "vertex", colorScheme: "dark" });
   });
 });

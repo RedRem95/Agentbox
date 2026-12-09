@@ -94,7 +94,7 @@ export const ABOUT_COMPONENTS: AboutComponent[] = [
     shipped: false,
   },
   {
-    name: "Agents (Claude Code, Codex, Gemini CLI, opencode, Cline, Qwen Code)",
+    name: "Agents (Claude Code, Codex, Gemini CLI, Antigravity, opencode, Cline, Qwen Code)",
     license: "Each under its maker's terms",
     homepage: "https://github.com/RedRem95/Agentbox/blob/main/docs/CONCEPTS.md",
     where: "Installed in a box when turned on",

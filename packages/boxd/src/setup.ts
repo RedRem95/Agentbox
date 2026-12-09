@@ -3,7 +3,9 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -101,6 +103,11 @@ function jsonEntry(kind: McpConfigKind, s: McpServers[string]): unknown {
       ? { type: "http", url: s.url }
       : { type: "stdio", command: s.command, args: s.args ?? [], env: s.env ?? {} };
   }
+  if (kind === "antigravity") {
+    return s.url
+      ? { serverUrl: s.url }
+      : { command: s.command, args: s.args ?? [], env: s.env ?? {} };
+  }
   return s.url ? { httpUrl: s.url } : { command: s.command, args: s.args ?? [], env: s.env ?? {} };
 }
 
@@ -162,6 +169,32 @@ function copy(from: string, to: string): void {
   utimesSync(to, st.atime, st.mtime);
 }
 
+/** A credentials entry's files: itself, or for a `*` in the file name, the matches on either side. */
+export function credentialFiles(rel: string, dirs: string[]): string[] {
+  const name = rel.split("/").pop() ?? rel;
+  if (!name.includes("*")) return [rel];
+  const dir = rel.slice(0, rel.length - name.length);
+  const re = new RegExp(
+    `^${name
+      .split("*")
+      .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join(".*")}$`,
+  );
+  const found = new Set<string>();
+  for (const d of dirs) {
+    let names: string[] = [];
+    try {
+      names = readdirSync(join(d, dir));
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      if (re.test(n) && statSync(join(d, dir, n)).isFile()) found.add(`${dir}${n}`);
+    }
+  }
+  return [...found].sort();
+}
+
 /**
  * Logins are kept in a volume all boxes share: newer files win in both directions, so logging in
  * once in any box is enough. Returns the agents that have a stored login.
@@ -170,7 +203,10 @@ export function syncLogins(paths: SetupPaths, log: Log): AgentId[] {
   const out: AgentId[] = [];
   for (const def of Object.values(AGENTS)) {
     let has = false;
-    for (const rel of def.credentials) {
+    const files = def.credentials.flatMap((rel) =>
+      credentialFiles(rel, [paths.home, join(paths.logins, def.id)]),
+    );
+    for (const rel of files) {
       const h = join(paths.home, rel);
       const s = join(paths.logins, def.id, rel);
       const mh = mtime(h);
@@ -225,25 +261,49 @@ type BoxAgent = BoxConfig["agents"][number];
 const agentMarker = (paths: SetupPaths, a: BoxAgent) =>
   join(paths.tools, ".installed", `agent-${a.id}`);
 
-/** Enabled agents whose npm packages are not installed (in this version). */
+/** What an agent's install is made of: its npm packages, or its install command. */
+const installSpec = (a: BoxAgent) => a.install ?? a.packages.join(" ");
+
+/** Enabled agents that are not installed (in this version). */
 export function agentsToInstall(paths: SetupPaths, config: BoxConfig): BoxAgent[] {
   const installed = installedAgents();
   return config.agents.filter(
     (a) =>
       a.enabled &&
-      !(read(agentMarker(paths, a)).trim() === a.packages.join(" ") && installed.includes(a.id)),
+      !(read(agentMarker(paths, a)).trim() === installSpec(a) && installed.includes(a.id)),
   );
 }
 
-/** An agent's npm packages, into the tools volume; once per package list. */
+/** An agent's npm packages or install command, into the tools volume; once per spec. */
 export async function installAgent(paths: SetupPaths, a: BoxAgent, log: Log): Promise<boolean> {
-  const want = a.packages.join(" ");
+  const want = installSpec(a);
   log(`installing ${AGENTS[a.id].name}: ${want}`);
-  if (!(await run(["npm", "install", "-g", "--no-fund", "--no-audit", ...a.packages], log))) {
-    return false;
-  }
+  const cmd = a.install
+    ? ["bash", "-o", "pipefail", "-c", a.install]
+    : ["npm", "install", "-g", "--no-fund", "--no-audit", ...a.packages];
+  if (!(await run(cmd, log))) return false;
   write(agentMarker(paths, a), `${want}\n`);
   return true;
+}
+
+/**
+ * Antigravity uses GEMINI_API_KEY only when its settings name the Gemini provider: agentbox sets
+ * that while the key is stored, and takes it back out (only if it set it) when the key is gone.
+ */
+export function antigravityApiKey(paths: SetupPaths, config: BoxConfig, hasKey: boolean): void {
+  if (!config.agents.some((a) => a.id === "antigravity" && a.enabled)) return;
+  const file = join(paths.home, ".gemini/antigravity-cli/settings.json");
+  const data = readJson(file);
+  const ours = data.modelProvider === "gemini" && existsSync(`${file}.agentbox`);
+  if (hasKey && data.modelProvider === undefined) {
+    data.modelProvider = "gemini";
+    write(file, `${JSON.stringify(data, null, 2)}\n`);
+    write(`${file}.agentbox`, "modelProvider\n");
+  } else if (!hasKey && ours) {
+    delete data.modelProvider;
+    write(file, `${JSON.stringify(data, null, 2)}\n`);
+    rmSync(`${file}.agentbox`, { force: true });
+  }
 }
 
 function browserPlan(paths: SetupPaths, config: BoxConfig) {

@@ -11,18 +11,28 @@ import type { ChangesAgainst } from "./changes.ts";
  * else in agentbox knows about one agent in particular.
  */
 
-export const AGENT_IDS = ["claude", "codex", "gemini", "qwen", "opencode", "cline"] as const;
+export const AGENT_IDS = [
+  "claude",
+  "codex",
+  "gemini",
+  "antigravity",
+  "qwen",
+  "opencode",
+  "cline",
+] as const;
 export const agentIdSchema = z.enum(AGENT_IDS);
 export type AgentId = z.infer<typeof agentIdSchema>;
 
 /** How an agent stores MCP servers in its own config (for terminal sessions). */
-export type McpConfigKind = "claude" | "codex" | "settings-json" | "opencode";
+export type McpConfigKind = "claude" | "codex" | "settings-json" | "opencode" | "antigravity";
 
 export interface AgentDef {
   id: AgentId;
   name: string;
   /** npm packages installed into the box's tools volume. */
   packages: string[];
+  /** For agents that don't come from npm: a shell command that installs them into /opt/tools/bin. */
+  install: string | null;
   /** Command that speaks ACP on stdin/stdout. */
   acp: string[];
   /** The agent's own terminal UI. */
@@ -31,12 +41,17 @@ export interface AgentDef {
   resume: string[] | null;
   /** File in the home folder where the agentbox block of instructions goes. */
   instructions: string;
-  /** Files in the home folder that hold the login; shared by all boxes. */
+  /**
+   * Files in the home folder that hold the login; shared by all boxes. A `*` in the file name
+   * matches any characters (for agents that name their token files themselves).
+   */
   credentials: string[];
   /** Environment variables the agent accepts instead of a login. */
   keys: { env: string; label: string }[];
   /** How to log in from a terminal in a box. */
   login: string;
+  /** What to know about signing in (which accounts work), shown in Settings › Agents. */
+  note: string | null;
   mcp: { kind: McpConfigKind; file: string } | null;
 }
 
@@ -45,6 +60,7 @@ export const AGENTS: Record<AgentId, AgentDef> = {
     id: "claude",
     name: "Claude Code",
     packages: ["@anthropic-ai/claude-code", "@agentclientprotocol/claude-agent-acp"],
+    install: null,
     acp: ["claude-agent-acp"],
     tui: ["claude"],
     resume: ["claude", "--resume", "{id}"],
@@ -55,12 +71,14 @@ export const AGENTS: Record<AgentId, AgentDef> = {
       { env: "ANTHROPIC_API_KEY", label: "Anthropic API key" },
     ],
     login: "claude /login",
+    note: "Anthropic's terms keep Pro and Max plans to ordinary, individual use: one person's own login. For several people, use an API key each.",
     mcp: { kind: "claude", file: ".claude.json" },
   },
   codex: {
     id: "codex",
     name: "Codex",
     packages: ["@openai/codex", "@agentclientprotocol/codex-acp"],
+    install: null,
     acp: ["codex-acp"],
     tui: ["codex"],
     resume: ["codex", "resume", "{id}"],
@@ -68,12 +86,14 @@ export const AGENTS: Record<AgentId, AgentDef> = {
     credentials: [".codex/auth.json"],
     keys: [{ env: "OPENAI_API_KEY", label: "OpenAI API key" }],
     login: "codex login --device-auth",
+    note: null,
     mcp: { kind: "codex", file: ".codex/config.toml" },
   },
   gemini: {
     id: "gemini",
     name: "Gemini CLI",
     packages: ["@google/gemini-cli"],
+    install: null,
     acp: ["gemini", "--acp"],
     tui: ["gemini"],
     resume: ["gemini", "--resume", "{id}"],
@@ -81,12 +101,38 @@ export const AGENTS: Record<AgentId, AgentDef> = {
     credentials: [".gemini/oauth_creds.json", ".gemini/google_accounts.json"],
     keys: [{ env: "GEMINI_API_KEY", label: "Gemini API key" }],
     login: "gemini",
+    note: "Google sign-in works with a Gemini Code Assist Standard or Enterprise licence. Google AI Pro, Ultra and free accounts use Antigravity instead; Gemini CLI also takes a Gemini API key.",
     mcp: { kind: "settings-json", file: ".gemini/settings.json" },
+  },
+  antigravity: {
+    id: "antigravity",
+    name: "Antigravity",
+    packages: [],
+    // Google ships agy as one binary with its own installer (no npm package).
+    install:
+      "curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /opt/tools/bin",
+    // One worker per session: needed for HTTP MCP servers passed by the client.
+    acp: ["agy", "acp", "--process-per-session"],
+    tui: ["agy"],
+    resume: null,
+    // agy reads ~/.gemini/GEMINI.md too; sharing it with Gemini CLI keeps one agentbox block.
+    instructions: ".gemini/GEMINI.md",
+    // The box has no OS keyring, so agy keeps its sign-in in files (AGY_CLI_FORCE_FILE_TOKEN_STORAGE).
+    credentials: [
+      ".gemini/antigravity-cli/*token*",
+      ".gemini/antigravity-cli/*credential*",
+      ".gemini/antigravity-cli/*secret*",
+    ],
+    keys: [{ env: "GEMINI_API_KEY", label: "Gemini API key" }],
+    login: "agy acp --login",
+    note: "Sign in with your Google account (also Google AI Pro and Ultra), or use a Gemini API key; the key is shared with Gemini CLI and takes precedence over the sign-in.",
+    mcp: { kind: "antigravity", file: ".gemini/config/mcp_config.json" },
   },
   qwen: {
     id: "qwen",
     name: "Qwen Code",
     packages: ["@qwen-code/qwen-code"],
+    install: null,
     acp: ["qwen", "--acp"],
     tui: ["qwen"],
     resume: ["qwen", "--resume", "{id}"],
@@ -94,12 +140,14 @@ export const AGENTS: Record<AgentId, AgentDef> = {
     credentials: [".qwen/oauth_creds.json"],
     keys: [{ env: "DASHSCOPE_API_KEY", label: "DashScope API key" }],
     login: "qwen",
+    note: "The Qwen sign-in needs a Qwen Plus or Pro subscription (the free tier ended in April 2026). Or use a DashScope API key.",
     mcp: { kind: "settings-json", file: ".qwen/settings.json" },
   },
   opencode: {
     id: "opencode",
     name: "opencode",
     packages: ["opencode-ai"],
+    install: null,
     acp: ["opencode", "acp"],
     tui: ["opencode"],
     resume: ["opencode", "--session", "{id}"],
@@ -107,12 +155,14 @@ export const AGENTS: Record<AgentId, AgentDef> = {
     credentials: [".local/share/opencode/auth.json"],
     keys: [],
     login: "opencode auth login",
+    note: null,
     mcp: { kind: "opencode", file: ".config/opencode/opencode.json" },
   },
   cline: {
     id: "cline",
     name: "Cline",
     packages: ["cline"],
+    install: null,
     acp: ["cline", "--acp"],
     tui: ["cline"],
     resume: null,
@@ -120,6 +170,7 @@ export const AGENTS: Record<AgentId, AgentDef> = {
     credentials: [".cline/data/secrets.json"],
     keys: [],
     login: "cline auth",
+    note: null,
     mcp: { kind: "settings-json", file: ".cline/data/settings/cline_mcp_settings.json" },
   },
 };
@@ -192,7 +243,10 @@ export const agentInfoSchema = z
     id: agentIdSchema,
     name: z.string(),
     packages: z.array(z.string()),
+    /** The install command, for agents that don't come from npm. */
+    install: z.string().nullable(),
     login: z.string(),
+    note: z.string().nullable(),
     keys: z.array(agentKeySchema),
     /** Whether a login is stored (from a box that reported it). */
     loggedIn: z.boolean(),
@@ -578,6 +632,7 @@ export interface BoxConfig {
     id: AgentId;
     enabled: boolean;
     packages: string[];
+    install: string | null;
     credentials: string[];
     instructions: string;
     mcp: AgentDef["mcp"];
