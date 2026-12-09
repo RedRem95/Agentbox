@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Highlights
+
+- **Antigravity:** Google's Antigravity CLI (`agy`) is a supported agent, with your Google account
+  (also Google AI Pro and Ultra) or a Gemini API key.
+
+### Added
+
+- Agents: Antigravity (`agy`), installed with Google's installer, driven over ACP (`agy acp`) and
+  in the terminal. Its sign-in is kept in files (the box has no OS keyring) and shared by all boxes
+  like the other logins; a stored Gemini API key is used instead when there is one. agentbox's MCP
+  servers go into `~/.gemini/config/mcp_config.json`, its instructions into `~/.gemini/GEMINI.md`
+  (shared with Gemini CLI). API: `antigravity` as agent ID, `install` and `note` on agents.
+- Settings › Agents: a note per agent on which accounts it signs in with.
+
+### Changed
+
+- Gemini CLI: the note in Settings › Agents says that Google AI Pro, Ultra and free accounts now
+  sign in with Antigravity (Google moved them there in June 2026); Gemini CLI keeps working with
+  a Gemini Code Assist licence or a Gemini API key.
+
 ## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
 
 The fourth release candidate: VS Code on your computer and in the browser, a review of the changes

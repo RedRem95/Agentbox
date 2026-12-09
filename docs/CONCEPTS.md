@@ -265,7 +265,8 @@ instance its own role and database, and each task a database of its own.
 
 ## Agents
 
-Supported: Claude Code, Codex, opencode, Cline, Gemini CLI, Qwen Code. Settings holds the defaults
+Supported: Claude Code, Codex, opencode, Cline, Gemini CLI, Antigravity (Google's `agy`), Qwen
+Code. Settings holds the defaults
 (on/off, where an agent starts – `/src`, each repo, or both – and whether it resumes); a project
 can change any of them and reset to the default.
 
@@ -275,7 +276,13 @@ can change any of them and reset to the default.
   terminal. Every enabled agent gets the `agentbox` MCP server (helpers and leases, logs and
   restarts, `task_complete`, `ask_user`) plus the MCP servers of the project's helpers.
 - **Logins** are done once per agent and shared by all boxes. An API key or token stored in
-  Settings › Agents works instead.
+  Settings › Agents works instead. A login is one person's: every provider's terms forbid sharing an
+  account or subscription with others, and Anthropic keeps Pro and Max plans to ordinary,
+  individual use. Settings › Agents says per agent which accounts work.
+- **Antigravity** is installed with Google's installer (there is no npm package). The box has no OS
+  keyring, so `agy` keeps its sign-in in files (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`), which boxes
+  share like the other logins. With a Gemini API key stored, agentbox sets
+  `modelProvider: gemini` in its settings so the key is used.
 - **Chat and terminal:** a session opens as a chat. "Terminal" hands the same session to the
   agent's own terminal UI in herdr; "Chat" takes it back. Messages sent while the agent works wait
   in a queue.

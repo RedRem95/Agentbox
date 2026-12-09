@@ -3,7 +3,7 @@
 Dev boxes for coding agents, run from your browser.
 
 agentbox is a **web app** for running coding agents (Claude Code, Codex, opencode, Cline, Gemini
-CLI, Qwen Code) in their own boxes. You describe a project in the web UI – its repos, the
+CLI, Antigravity, Qwen Code) in their own boxes. You describe a project in the web UI – its repos, the
 toolchains it needs, helper containers like Android emulators or databases, which agents run where –
 start it with one click, and then follow the agents, answer their questions, open their terminals
 and watch every container from any device, desktop or phone. Sessions, logins and the agents'

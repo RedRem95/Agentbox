@@ -29,6 +29,7 @@ import {
 } from "./preview.ts";
 import {
   agentsToInstall,
+  antigravityApiKey,
   browserToInstall,
   desktopRunning,
   installAgent,
@@ -274,6 +275,7 @@ export class Daemon {
     try {
       writeInstructions(paths, config);
       for (const a of config.agents) registerMcp(paths, a.id, config.mcp);
+      antigravityApiKey(paths, config, Boolean(process.env.GEMINI_API_KEY));
       writeFiles(config, this.log);
       applyGit(paths.home, config.git, this.log);
       void refreshGh(paths.home, config.git).catch(() => {});
