@@ -14,7 +14,20 @@ import {
 } from "@agentbox/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { type D3DragEvent, drag } from "d3-drag";
+import {
+  forceCollide,
+  forceLink,
+  forceManyBody,
+  forceSimulation,
+  forceX,
+  forceY,
+  type SimulationLinkDatum,
+  type SimulationNodeDatum,
+} from "d3-force";
+import { select } from "d3-selection";
+import { type D3ZoomEvent, zoom, zoomIdentity } from "d3-zoom";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Spinner, Switch, useToast } from "../components.tsx";
 import { Copyable } from "./Box.tsx";
@@ -293,141 +306,196 @@ function NoteList({
 
 // ---------------------------------------------------------------- graph
 
-/** A stable number in [0, 1) from a string, so the layout is the same on every load. */
-function seed(s: string): number {
-  let h = 2166136261;
-  for (const ch of s) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 16777619);
-  return ((h >>> 0) % 100_000) / 100_000;
+interface GraphNode extends SimulationNodeDatum {
+  id: string;
+  title: string;
+  area: string;
+  radius: number;
 }
+type GraphLink = SimulationLinkDatum<GraphNode>;
 
-/** Positions for the notes: repulsion between all, springs along links, a pull to the middle. */
-function layout(nodes: string[], edges: [string, string][], w: number, h: number) {
-  const pos = new Map(
-    nodes.map((n) => {
-      const a = seed(n) * Math.PI * 2;
-      const r = 0.25 + seed(`${n}#r`) * 0.2;
-      return [n, { x: w / 2 + Math.cos(a) * r * w, y: h / 2 + Math.sin(a) * r * h }];
-    }),
-  );
-  const k = Math.sqrt((w * h) / Math.max(nodes.length, 1)) * 0.6;
-  for (let step = 0; step < 300; step++) {
-    const force = new Map(nodes.map((n) => [n, { x: 0, y: 0 }]));
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const a = pos.get(nodes[i] as string) as { x: number; y: number };
-        const b = pos.get(nodes[j] as string) as { x: number; y: number };
-        const dx = a.x - b.x || 0.01;
-        const dy = a.y - b.y || 0.01;
-        const d2 = Math.max(dx * dx + dy * dy, 1);
-        const f = (k * k) / d2;
-        const fa = force.get(nodes[i] as string) as { x: number; y: number };
-        const fb = force.get(nodes[j] as string) as { x: number; y: number };
-        fa.x += dx * f * 0.05;
-        fa.y += dy * f * 0.05;
-        fb.x -= dx * f * 0.05;
-        fb.y -= dy * f * 0.05;
-      }
-    }
-    for (const [from, to] of edges) {
-      const a = pos.get(from);
-      const b = pos.get(to);
-      if (!a || !b) continue;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const f = ((d - k) / d) * 0.05;
-      const fa = force.get(from) as { x: number; y: number };
-      const fb = force.get(to) as { x: number; y: number };
-      fa.x += dx * f;
-      fa.y += dy * f;
-      fb.x -= dx * f;
-      fb.y -= dy * f;
-    }
-    const cool = 1 - step / 300;
-    for (const n of nodes) {
-      const p = pos.get(n) as { x: number; y: number };
-      const f = force.get(n) as { x: number; y: number };
-      f.x += (w / 2 - p.x) * 0.01;
-      f.y += (h / 2 - p.y) * 0.01;
-      const len = Math.sqrt(f.x * f.x + f.y * f.y) || 1;
-      const max = 12 * cool + 0.5;
-      p.x = Math.min(w - 70, Math.max(70, p.x + (f.x / len) * Math.min(len, max)));
-      p.y = Math.min(h - 24, Math.max(24, p.y + (f.y / len) * Math.min(len, max)));
-    }
-  }
-  return pos;
-}
+const GRAPH_W = 640;
+const GRAPH_H = 440;
 
+/**
+ * The vault's notes and links, laid out by d3-force: notes push each other away, links pull,
+ * labels keep their distance. d3's own seeded randomness makes the first layout the same on every
+ * load. Wheel or pinch zooms, dragging the background pans, dragging a note moves it.
+ */
 function GraphView({ vault, onOpen }: { vault: string; onOpen: (path: string) => void }) {
   const graph = useQuery({
     queryKey: ["vault-graph", vault],
     queryFn: () => api.vaultGraph(vault),
   });
+  const svg = useRef<SVGSVGElement>(null);
+  const [, redraw] = useState(0);
+  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  const sim = useMemo(() => {
+    if (!graph.data) return null;
+    const degree = new Map<string, number>();
+    const seen = new Set<string>();
+    const links: GraphLink[] = [];
+    for (const e of graph.data.edges) {
+      const key = [e.from, e.to].sort().join("\n");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      links.push({ source: e.from, target: e.to });
+      degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
+      degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
+    }
+    const nodes: GraphNode[] = graph.data.nodes.map((n) => ({
+      id: n.path,
+      title: n.title,
+      area: n.area,
+      radius: 5 + Math.min(degree.get(n.path) ?? 0, 6),
+    }));
+    const simulation = forceSimulation(nodes)
+      .force(
+        "link",
+        forceLink<GraphNode, GraphLink>(links)
+          .id((d) => d.id)
+          .distance(110),
+      )
+      .force("charge", forceManyBody<GraphNode>().strength(-420))
+      .force("x", forceX<GraphNode>(GRAPH_W / 2).strength(0.06))
+      .force("y", forceY<GraphNode>(GRAPH_H / 2).strength(0.08))
+      .force(
+        "collide",
+        forceCollide<GraphNode>((d) => d.radius + 14),
+      )
+      .stop();
+    simulation.tick(300);
+    return { simulation, nodes, links };
+  }, [graph.data]);
+
+  // moving notes: the simulation runs again while one is dragged
+  useEffect(() => {
+    if (!sim) return;
+    sim.simulation.on("tick", () => redraw((n) => n + 1));
+    return () => {
+      sim.simulation.stop();
+      sim.simulation.on("tick", null);
+    };
+  }, [sim]);
+
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || !sim) return;
+    const root = select(el);
+    const zoomer = zoom<SVGSVGElement, unknown>()
+      .scaleExtent([0.3, 4])
+      .on("zoom", (e: D3ZoomEvent<SVGSVGElement, unknown>) =>
+        setView({ x: e.transform.x, y: e.transform.y, k: e.transform.k }),
+      );
+    root.call(zoomer);
+    // start with the whole graph in view, enlarged at most a little
+    const xs = sim.nodes.map((n) => n.x ?? 0);
+    const ys = sim.nodes.map((n) => n.y ?? 0);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const k = Math.min(
+      1.3,
+      (GRAPH_W - 160) / Math.max(x1 - x0, 1),
+      (GRAPH_H - 100) / Math.max(y1 - y0, 1),
+    );
+    root.call(
+      zoomer.transform,
+      zoomIdentity
+        .translate(GRAPH_W / 2, GRAPH_H / 2 + 8)
+        .scale(k)
+        .translate(-(x0 + x1) / 2, -(y0 + y1) / 2),
+    );
+    const byId = new Map(sim.nodes.map((n) => [n.id, n]));
+    const mover = drag<SVGGElement, unknown>()
+      .subject(function () {
+        const n = byId.get(this.dataset.id ?? "");
+        return { x: n?.x ?? 0, y: n?.y ?? 0 };
+      })
+      .on("start", function (e: D3DragEvent<SVGGElement, unknown, GraphNode>) {
+        const n = byId.get(this.dataset.id ?? "");
+        if (!n) return;
+        if (!e.active) sim.simulation.alphaTarget(0.3).restart();
+        n.fx = n.x;
+        n.fy = n.y;
+      })
+      .on("drag", function (e: D3DragEvent<SVGGElement, unknown, GraphNode>) {
+        const n = byId.get(this.dataset.id ?? "");
+        if (!n) return;
+        n.fx = e.x;
+        n.fy = e.y;
+      })
+      .on("end", function (e: D3DragEvent<SVGGElement, unknown, GraphNode>) {
+        const n = byId.get(this.dataset.id ?? "");
+        if (!e.active) sim.simulation.alphaTarget(0);
+        if (n) {
+          n.fx = null;
+          n.fy = null;
+        }
+      });
+    root.selectAll<SVGGElement, unknown>("g.graph-node").call(mover);
+    return () => {
+      root.on(".zoom", null);
+      root.selectAll<SVGGElement, unknown>("g.graph-node").on(".drag", null);
+    };
+  }, [sim]);
+
   if (graph.isPending) return <Spinner />;
   if (graph.isError) return <ErrorAlert error={graph.error} />;
-  const { nodes, edges } = graph.data;
-  if (!nodes.length) return <p className="muted">No notes yet.</p>;
-  const w = 640;
-  const h = 440;
-  const pos = layout(
-    nodes.map((n) => n.path),
-    edges.map((e) => [e.from, e.to]),
-    w,
-    h,
-  );
-  const degree = new Map<string, number>();
-  for (const e of edges) {
-    degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
-    degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
-  }
+  if (!sim?.nodes.length) return <p className="muted">No notes yet.</p>;
+  const end = (v: GraphLink["source"]) => v as GraphNode;
   return (
     <div className="stack" style={{ gap: 8 }}>
       <h2 className="h2">Graph</h2>
       <span className="small muted">
-        {nodes.length} notes, {edges.length} links. Bright: knowledge/, dim: notebook/. Click a note
-        to open it.
+        {sim.nodes.length} notes, {sim.links.length} links. Bright: knowledge/, dim: notebook/.
+        Click a note to open it, drag to move it, scroll to zoom.
       </span>
-      <svg viewBox={`0 0 ${w} ${h}`} className="graph" role="img" aria-label="Links between notes">
-        {edges.map((e) => {
-          const a = pos.get(e.from);
-          const b = pos.get(e.to);
-          return a && b ? (
+      <svg
+        ref={svg}
+        viewBox={`0 0 ${GRAPH_W} ${GRAPH_H}`}
+        className="graph"
+        role="img"
+        aria-label="Links between notes"
+      >
+        <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+          {sim.links.map((l) => (
             <line
-              key={`${e.from}>${e.to}`}
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
+              key={`${end(l.source).id}>${end(l.target).id}`}
+              x1={end(l.source).x}
+              y1={end(l.source).y}
+              x2={end(l.target).x}
+              y2={end(l.target).y}
               className="graph-edge"
             />
-          ) : null;
-        })}
-        {nodes.map((n) => {
-          const p = pos.get(n.path) as { x: number; y: number };
-          const r = 5 + Math.min(degree.get(n.path) ?? 0, 6);
-          return (
-            // biome-ignore lint/a11y/useSemanticElements: an SVG node can't be a button element
-            <g
-              key={n.path}
-              role="button"
-              tabIndex={0}
-              className={`graph-node graph-${n.area}`}
-              onClick={() => onOpen(n.path)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") onOpen(n.path);
-              }}
-            >
-              <circle cx={p.x} cy={p.y} r={r} />
-              <text
-                x={p.x}
-                y={p.y - r - 4}
-                textAnchor={p.x < w * 0.2 ? "start" : p.x > w * 0.8 ? "end" : "middle"}
+          ))}
+          {sim.nodes.map((n) => {
+            const x = n.x ?? 0;
+            const y = n.y ?? 0;
+            return (
+              // biome-ignore lint/a11y/useSemanticElements: an SVG node can't be a button element
+              <g
+                key={n.id}
+                data-id={n.id}
+                role="button"
+                tabIndex={0}
+                className={`graph-node graph-${n.area}`}
+                onClick={() => onOpen(n.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") onOpen(n.id);
+                }}
               >
-                {n.title.length > 28 ? `${n.title.slice(0, 27)}…` : n.title}
-              </text>
-            </g>
-          );
-        })}
+                <circle cx={x} cy={y} r={n.radius} />
+                <text
+                  x={x}
+                  y={y - n.radius - 4}
+                  textAnchor="middle"
+                  style={{ fontSize: `${11 / view.k}px` }}
+                >
+                  {n.title.length > 28 ? `${n.title.slice(0, 27)}…` : n.title}
+                </text>
+              </g>
+            );
+          })}
+        </g>
       </svg>
     </div>
   );
