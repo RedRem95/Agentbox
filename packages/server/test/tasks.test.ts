@@ -435,4 +435,32 @@ describe("comparing agents", () => {
     expect(actions).toContain("task.compare");
     expect(actions).toContain("task.pick");
   });
+
+  test("one agent with two models; each variant's session runs its model", async () => {
+    const { s } = ctx;
+    const res = await s.call("POST", "/api/v1/projects/demo/task-groups", {
+      prompt: "Check the README and finish.",
+      agents: [
+        { agent: "claude", model: "opus" },
+        { agent: "claude", model: "sonnet" },
+      ],
+    });
+    expect(res.status).toBe(201);
+    const g = res.data as { id: string; tasks: { id: string; agent: string; model: string }[] };
+    expect(g.tasks.map((t) => `${t.agent}:${t.model}`)).toEqual(["claude:opus", "claude:sonnet"]);
+    const done = await Promise.all(g.tasks.map((t) => reach(t.id, "done")));
+    const models = await Promise.all(
+      done.map(
+        async (t) => (await s.call("GET", `/api/v1/sessions/${t.session}`)).data.currentModel?.id,
+      ),
+    );
+    expect(models).toEqual(["opus", "sonnet"]);
+    // a single task with a model the agent doesn't offer is refused
+    const bad = await s.call("POST", "/api/v1/projects/demo/tasks", {
+      prompt: "x",
+      agent: "claude",
+      model: "gpt-9",
+    });
+    expect(bad.status).toBe(400);
+  });
 });

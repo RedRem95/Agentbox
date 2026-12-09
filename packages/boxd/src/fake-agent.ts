@@ -57,9 +57,33 @@ async function completeTask(task: string): Promise<void> {
   }).catch(() => {});
 }
 
+/** The models the fake offers: Claude's for claude, two plain ones for the others. */
+const FAKE_MODELS =
+  process.env.AGENTBOX_AGENT === "claude"
+    ? [
+        { value: "opus", name: "Opus 5.5", description: "Most capable" },
+        { value: "sonnet", name: "Sonnet 5.5", description: "Fast and capable" },
+        { value: "haiku", name: "Haiku 5.5", description: "Fastest" },
+      ]
+    : [
+        { value: "default", name: "Default", description: null },
+        { value: "fast", name: "Fast", description: null },
+      ];
+
 export function runFakeAgent(): void {
   const sessions = new Set<string>();
   const cancelled = new Set<string>();
+  const model = new Map<string, string>();
+  const configOptions = (sessionId: string) => [
+    {
+      id: "model",
+      name: "Model",
+      type: "select",
+      category: "model",
+      currentValue: model.get(sessionId) ?? FAKE_MODELS[0]?.value,
+      options: FAKE_MODELS,
+    },
+  ];
 
   const app = agent({ name: "fake-agent" })
     .onRequest("initialize", () => ({
@@ -70,10 +94,18 @@ export function runFakeAgent(): void {
     .onRequest("session/new", () => {
       const id = randomUUID();
       sessions.add(id);
-      return { sessionId: id };
+      return { sessionId: id, configOptions: configOptions(id) as never };
     })
     .onRequest("session/load", ({ params }) => {
       sessions.add(params.sessionId);
+      return { configOptions: configOptions(params.sessionId) as never };
+    })
+    .onRequest("session/set_config_option", ({ params }) => {
+      const p = params as unknown as { sessionId: string; configId: string; value: string };
+      if (p.configId === "model" && FAKE_MODELS.some((m) => m.value === p.value)) {
+        model.set(p.sessionId, p.value);
+      }
+      return { configOptions: configOptions(p.sessionId) as never };
     })
     .onNotification("session/cancel", ({ params }) => {
       cancelled.add(params.sessionId);

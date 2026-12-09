@@ -45,7 +45,7 @@ const BY_RIGHT: [RegExp, TokenRight | "answer"][] = [
   [/^\/api\/v1\/task-groups\/[^/]+\/pick$/, "tasks"],
   [/^\/api\/v1\/projects\/[^/]+\/sessions$/, "sessions"],
   [/^\/api\/v1\/projects\/[^/]+\/changes\/comments$/, "sessions"],
-  [/^\/api\/v1\/sessions\/[^/]+(\/(prompt|cancel|stop|mode))?$/, "sessions"],
+  [/^\/api\/v1\/sessions\/[^/]+(\/(prompt|cancel|stop|mode|model))?$/, "sessions"],
   [/^\/api\/v1\/questions\/[^/]+\/answer$/, "answer"],
 ];
 

@@ -6,6 +6,7 @@ import {
   type AgentDefaults,
   type AgentId,
   type AgentInfo,
+  type AgentModel,
   type AgentOverrides,
   type AgentSettings,
   type BoxConfig,
@@ -108,6 +109,7 @@ export class Agents {
         note: a.note,
         keys: a.keys.map((k) => ({ ...k, set: set.has(k.env) })),
         loggedIn: logins.has(id),
+        models: this.models(id),
         defaults: defaults.agents[id],
       };
     });
@@ -128,6 +130,29 @@ export class Agents {
       if (v) out[env] = v;
     }
     return out;
+  }
+
+  /** The models an agent offers, as a box last reported them. */
+  models(id: AgentId): AgentModel[] {
+    return this.settings.get<Partial<Record<AgentId, AgentModel[]>>>("agentModels")?.[id] ?? [];
+  }
+
+  /** Refuses a model the agent doesn't offer (once a box has reported its models). */
+  checkModel(id: AgentId, model: string): void {
+    const known = this.models(id);
+    if (known.length && !known.some((m) => m.id === model)) {
+      throw badRequest(
+        `${AGENTS[id].name} doesn't offer the model ${model}; it offers ${known.map((m) => m.id).join(", ")}`,
+      );
+    }
+  }
+
+  /** A box reported the models an agent offers (kept for the pickers in the web UI). */
+  recordModels(id: AgentId, models: AgentModel[]): void {
+    if (!models.length) return;
+    const all = this.settings.get<Partial<Record<AgentId, AgentModel[]>>>("agentModels") ?? {};
+    if (JSON.stringify(all[id]) === JSON.stringify(models)) return;
+    this.settings.set("agentModels", { ...all, [id]: models });
   }
 
   /** A box reported which agents have a stored login (logins are shared by all boxes). */

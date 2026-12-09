@@ -359,6 +359,9 @@ export class Daemon {
       case "cancel":
         this.agents.get(msg.session)?.cancel();
         return;
+      case "model":
+        this.agents.get(msg.session)?.setModel(msg.model);
+        return;
       case "close": {
         const a = this.agents.get(msg.session);
         this.agents.delete(msg.session);

@@ -1237,6 +1237,23 @@ select.input {
   font-weight: 600;
   font-size: 14px;
 }
+.session-model {
+  color: var(--ink);
+}
+.model-pick {
+  width: auto;
+  max-width: 220px;
+}
+.variant-row {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.variant-agent {
+  font-weight: 600;
+  font-size: 14px;
+}
 .session-meta {
   display: flex;
   align-items: center;

@@ -309,7 +309,7 @@ export const api = {
   sessions: (project?: string) =>
     request<Session[]>("GET", `/api/v1/sessions${project ? `?project=${enc(project)}` : ""}`),
   session: (sid: string) => request<Session>("GET", `/api/v1/sessions/${enc(sid)}`),
-  createSession: (id: string, s: { agent: string; cwd: string; name?: string }) =>
+  createSession: (id: string, s: { agent: string; cwd: string; name?: string; model?: string }) =>
     request<Session>("POST", `/api/v1/projects/${enc(id)}/sessions`, s),
   deleteSession: (sid: string) =>
     request<{ ok: boolean }>("DELETE", `/api/v1/sessions/${enc(sid)}`),
@@ -322,6 +322,8 @@ export const api = {
   stopSession: (sid: string) => request<Session>("POST", `/api/v1/sessions/${enc(sid)}/stop`),
   sessionMode: (sid: string, mode: "chat" | "terminal") =>
     request<Session>("POST", `/api/v1/sessions/${enc(sid)}/mode`, { mode }),
+  setSessionModel: (sid: string, model: string | null) =>
+    request<Session>("PUT", `/api/v1/sessions/${enc(sid)}/model`, { model }),
   questions: (q: { state?: string; project?: string; session?: string } = {}) => {
     const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
     return request<Question[]>("GET", `/api/v1/questions${qs.size ? `?${qs}` : ""}`);

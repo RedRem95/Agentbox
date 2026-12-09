@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../api.ts";
 import { ago, Sheet, useToast } from "../components.tsx";
-import { agentName } from "./Sessions.tsx";
+import { useTaskLabel } from "./Models.tsx";
 import { TaskPill } from "./Tasks.tsx";
 
 /**
@@ -30,6 +30,7 @@ export function GroupRow({
   selected: boolean;
   onOpen: () => void;
 }) {
+  const label = useTaskLabel();
   const running = g.tasks.filter((t) => !OVER.has(t.state)).length;
   const kept = g.tasks.find((t) => t.id === g.picked);
   return (
@@ -37,12 +38,12 @@ export function GroupRow({
       <span className="stack grow" style={{ gap: 2 }}>
         <span className="opt-title">{g.title}</span>
         <span className="small muted">
-          Comparing {g.tasks.map((t) => agentName(t.agent)).join(", ")} · {g.createdBy.name} ·{" "}
+          Comparing {g.tasks.map((t) => label(t)).join(", ")} · {g.createdBy.name} ·{" "}
           {ago(g.createdAt)}
         </span>
         <span className="small">
           {kept
-            ? `Kept ${agentName(kept.agent)}'s result`
+            ? `Kept ${label(kept)}'s result`
             : running
               ? `${running} of ${g.tasks.length} still working`
               : "All finished: pick one"}
@@ -66,6 +67,7 @@ export function CompareSheet({
   box: BoxStatus | undefined;
   onClose: () => void;
 }) {
+  const label = useTaskLabel();
   const qc = useQueryClient();
   const toast = useToast();
   const [deleteBranches, setDeleteBranches] = useState(true);
@@ -75,7 +77,7 @@ export function CompareSheet({
     const others = g.tasks.length - 1;
     if (
       !confirm(
-        `Keep ${agentName(t.agent)}'s result? The other ${others === 1 ? "variant is" : `${others} variants are`} cancelled and ${others === 1 ? "its" : "their"} worktrees removed${deleteBranches ? ", pushed branches included" : ""}.`,
+        `Keep ${label(t)}'s result? The other ${others === 1 ? "variant is" : `${others} variants are`} cancelled and ${others === 1 ? "its" : "their"} worktrees removed${deleteBranches ? ", pushed branches included" : ""}.`,
       )
     ) {
       return;
@@ -85,7 +87,7 @@ export function CompareSheet({
       await api.pickVariant(g.id, t.id, deleteBranches);
       await qc.invalidateQueries({ queryKey: ["task-groups"] });
       await qc.invalidateQueries({ queryKey: ["tasks"] });
-      toast(`Kept ${agentName(t.agent)}'s result`);
+      toast(`Kept ${label(t)}'s result`);
     } catch (e) {
       toast((e as Error).message, true);
     } finally {
@@ -156,6 +158,7 @@ function Variant({
   busy: boolean;
   onPick: () => void;
 }) {
+  const label = useTaskLabel();
   const changes = useQuery({
     queryKey: ["changes", p.id, t.id, "base"],
     queryFn: () => api.changes(p.id, { task: t.id, against: "base" }),
@@ -172,10 +175,10 @@ function Variant({
   return (
     <section
       className={`variant${kept ? " variant-kept" : ""}${dropped ? " variant-dropped" : ""}`}
-      aria-label={agentName(t.agent)}
+      aria-label={label(t)}
     >
       <div className="variant-head">
-        <strong>{agentName(t.agent)}</strong>
+        <strong>{label(t)}</strong>
         {kept ? <span className="pill pill-running">Kept</span> : <TaskPill state={t.state} />}
       </div>
       <dl className="variant-facts">
