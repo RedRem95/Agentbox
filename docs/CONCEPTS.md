@@ -527,7 +527,12 @@ them: `[[wiki links]]`, frontmatter, `#tags`.
   Their instructions name the vaults and what they may do there. agentbox checks every call:
   agents only write `notebook/`, and refuses notes that look like credentials.
 - **People** read and write notes in Project › Knowledge and Settings › Knowledge: search,
-  rendered links and backlinks, history, editing, proposals to approve; Ctrl+K finds notes too. Changes carry the hash of the version they are based on, so nobody
+  rendered links and backlinks, history, editing, proposals to approve; Ctrl+K finds notes too.
+- **Obsidian** (or any git client) opens a vault from `<server>/git/knowledge/<id>.git`, with an
+  API token as the password: "read" to clone and pull, "manage" to push; a token limited to some
+  projects reaches only their vaults. Clone it, open the folder as a vault, sync with the Obsidian
+  Git plugin. Pushed notes count as approved and are in the agents' search at once; agentbox
+  commits on top, so pull before you push. Settings › Knowledge shows the URL and the steps. Changes carry the hash of the version they are based on, so nobody
   overwrites a change they haven't seen.
 - **API:** `/api/v1/knowledge/vaults[/{id}]`, `…/notes`, `…/note?path=`, `…/history`,
   `…/version`, `…/rules`, `/api/v1/knowledge/search`, `/api/v1/knowledge/proposals[/{id}/decide]`,

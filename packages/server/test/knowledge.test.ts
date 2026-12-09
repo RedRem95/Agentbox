@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { login, makeApp } from "./helpers.ts";
 
@@ -309,5 +310,97 @@ describe("knowledge vaults", () => {
 
     expect((await s.call("DELETE", "/api/v1/knowledge/vaults/standards")).status).toBe(200);
     expect((await s.call("DELETE", "/api/v1/knowledge/vaults/project-demo")).status).toBe(400);
+  });
+
+  test("git over HTTP: clone with a token, push changes, the index follows", async () => {
+    const { app, s } = ctx;
+    const server = Bun.serve({ port: 0, fetch: app.fetch });
+    const dir = mkdtempSync(join(tmpdir(), "agentbox-vault-clone-"));
+    try {
+      const reader = (
+        await s.call("POST", "/api/v1/tokens", {
+          name: "obsidian-read",
+          rights: ["read"],
+          answers: "none",
+          projects: null,
+          expiresInDays: null,
+        })
+      ).data.secret as string;
+      const writer = (
+        await s.call("POST", "/api/v1/tokens", {
+          name: "obsidian",
+          rights: ["manage"],
+          answers: "none",
+          projects: null,
+          expiresInDays: null,
+        })
+      ).data.secret as string;
+      const url = (t: string) =>
+        `http://obsidian:${t}@127.0.0.1:${server.port}/git/knowledge/project-demo.git`;
+      const git = async (cwd: string, ...args: string[]) => {
+        const r = Bun.spawn(["git", ...args], {
+          cwd,
+          env: {
+            PATH: process.env.PATH ?? "",
+            HOME: dir,
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_TERMINAL_PROMPT: "0",
+            GIT_AUTHOR_NAME: "Rita",
+            GIT_AUTHOR_EMAIL: "rita@example.com",
+            GIT_COMMITTER_NAME: "Rita",
+            GIT_COMMITTER_EMAIL: "rita@example.com",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const [o, e, code] = await Promise.all([
+          new Response(r.stdout).text(),
+          new Response(r.stderr).text(),
+          r.exited,
+        ]);
+        return { code, out: o + e };
+      };
+      // no token, a wrong one: refused
+      const anonymous = await git(
+        dir,
+        "clone",
+        "-q",
+        `http://127.0.0.1:${server.port}/git/knowledge/project-demo.git`,
+        "a",
+      );
+      expect(anonymous.code).not.toBe(0);
+      expect((await git(dir, "clone", "-q", url("abx_nope"), "b")).code).not.toBe(0);
+
+      const clone = await git(dir, "clone", "-q", url(reader), "vault");
+      expect(clone.code).toBe(0);
+      const work = join(dir, "vault");
+      expect(readFileSync(join(work, "knowledge", "Build.md"), "utf8")).toContain("How to build");
+      // the read token can't push
+      writeFileSync(
+        join(work, "knowledge", "From Obsidian.md"),
+        "# From Obsidian\n\nWritten on the laptop, see [[Build]].\n",
+      );
+      await git(work, "add", "-A");
+      await git(work, "commit", "-q", "-m", "A note from Obsidian");
+      expect((await git(work, "push", "-q", "origin", "main")).code).not.toBe(0);
+      // the manage token can
+      await git(work, "remote", "set-url", "origin", url(writer));
+      const pushed = await git(work, "push", "-q", "origin", "main");
+      expect(pushed.out).toBe("");
+      expect(pushed.code).toBe(0);
+      const n = (await s.call("GET", note("knowledge/From Obsidian.md"))).data;
+      expect(n).toMatchObject({ title: "From Obsidian", updatedBy: "Rita" });
+      expect((await s.call("GET", note("knowledge/Build.md"))).data.backlinks).toContainEqual({
+        path: "knowledge/From Obsidian.md",
+        title: "From Obsidian",
+      });
+      // agentbox keeps committing on top
+      await s.call("PUT", note("notebook/After push.md"), { content: "x" });
+      expect((await git(work, "pull", "-q", "--ff-only")).code).toBe(0);
+      expect(readFileSync(join(work, "notebook", "After push.md"), "utf8")).toBe("x");
+    } finally {
+      server.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

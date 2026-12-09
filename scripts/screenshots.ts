@@ -550,6 +550,11 @@ async function main() {
       open("/settings?tab=knowledge&vault=coding-standards", "Who may do what"),
     );
     await shoot(
+      "settings-knowledge-obsidian",
+      {},
+      scrollTo("/settings?tab=knowledge&vault=project-mosaicast", "Open in Obsidian"),
+    );
+    await shoot(
       "project-instructions",
       {},
       open("/projects/mosaicast?tab=instructions", "Project instructions"),

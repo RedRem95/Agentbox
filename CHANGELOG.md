@@ -26,6 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Settings › Knowledge: global vaults (e.g. coding standards for every project), per-vault rules
   for which project's agents may read, write the notebook or propose, and auto-approve. Notes
   with `always: true` go into the agents' instructions. Ctrl+K finds notes.
+- Knowledge vaults over git: `<server>/git/knowledge/<id>.git` clones and pushes with an API
+  token ("read" or "manage"), so Obsidian with its Git plugin reads and writes them on your own
+  devices; pushes update the index at once.
 
 ## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
 

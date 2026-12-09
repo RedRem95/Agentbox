@@ -186,7 +186,15 @@ export class Knowledge {
   }
 
   private row(id: string): VaultRow {
-    const r = this.db.select().from(knowledgeVaults).where(eq(knowledgeVaults.id, id)).get();
+    let r = this.db.select().from(knowledgeVaults).where(eq(knowledgeVaults.id, id)).get();
+    if (!r && id.startsWith("project-")) {
+      // a project's vault is made when first needed
+      const project = id.slice("project-".length);
+      if (this.db.select().from(projects).where(eq(projects.id, project)).get()) {
+        this.projectVault(project);
+        r = this.db.select().from(knowledgeVaults).where(eq(knowledgeVaults.id, id)).get();
+      }
+    }
     if (!r) throw notFound(`Vault ${id}`);
     return r;
   }

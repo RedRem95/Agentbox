@@ -61,6 +61,7 @@ import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
 import { Identity } from "./identity.ts";
 import { Knowledge } from "./knowledge.ts";
+import { knowledgeGit } from "./knowledge-git.ts";
 import { Leases } from "./leases.ts";
 import { type LinkSocket, Links } from "./link.ts";
 import { type ApiBytes, type ApiCall, handleMcp, type ToolSet } from "./mcp-server.ts";
@@ -1030,6 +1031,10 @@ export function createApp(opts: AppOptions) {
   templateRoutes(app, templates, (id) => ({ p: projects.get(id), helpers: helpers.list(id) }));
   knowledgeRoutes(app, knowledge);
   knowledgeBoxRoutes(app, knowledge, sessions);
+  knowledgeGit(app, knowledge, db, {
+    token: (secret) => (secret.startsWith(TOKEN_PREFIX) ? tokens.resolve(secret) : null),
+    box: (secret) => boxes.resolveBoxToken(secret),
+  });
 
   // ---- quickstart
   app.openapi(

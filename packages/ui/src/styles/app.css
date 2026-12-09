@@ -2502,3 +2502,10 @@ button.diff-gutter:hover {
 .proposals-waiting .note-title {
   color: var(--hot);
 }
+.steps {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}

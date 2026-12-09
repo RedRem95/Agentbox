@@ -17,6 +17,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Spinner, Switch, useToast } from "../components.tsx";
+import { Copyable } from "./Box.tsx";
 import { agentName } from "./Sessions.tsx";
 
 /**
@@ -125,6 +126,7 @@ export function VaultBrowser({
               <strong>notebook/</strong> is the agents' scratch pad; they write and delete there
               freely. Pick a note, search, or start one.
             </p>
+            {ownProject && <ObsidianHint vault={vault} />}
           </div>
         )}
       </section>
@@ -460,6 +462,7 @@ export function KnowledgeSettings({ vault: wantVault, note }: { vault?: string; 
         <div className="grid2">
           <VaultSettings vault={vault} onDeleted={() => go(null)} />
           <RulesCard vault={vault} />
+          <ObsidianCard vault={vault} />
         </div>
       </div>
     );
@@ -572,6 +575,57 @@ function NewVaultCard({ onCreated }: { onCreated: (id: string) => void }) {
   );
 }
 
+function ObsidianHint({ vault }: { vault: AnyVault }) {
+  return (
+    <span className="small muted">
+      Read it in Obsidian too:{" "}
+      <Link to="/settings" search={{ tab: "knowledge", vault: vault.id }} className="link">
+        clone URL and steps
+      </Link>
+      .
+    </span>
+  );
+}
+
+/** How to open a vault in Obsidian (or any git client) on your own devices. */
+export function ObsidianCard({
+  vault,
+}: {
+  vault: { id: string; kind: string; project: string | null };
+}) {
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: 5 * 60_000 });
+  const base = (meta.data?.publicUrl ?? window.location.origin).replace(/\/+$/, "");
+  const url = `${base}/git/knowledge/${vault.id}.git`;
+  return (
+    <section className="card">
+      <h2 className="h2">Open in Obsidian</h2>
+      <span className="small muted">
+        The vault is a git repository: clone it, open the folder as a vault in Obsidian, and keep it
+        in sync with the Obsidian Git plugin (or any git client). What you push counts as approved
+        and is in the agents' search at once.
+      </span>
+      <Copyable label="Clone URL" value={url} />
+      <ol className="small steps">
+        <li>
+          Make a token in{" "}
+          <Link to="/settings" search={{ tab: "tokens" }} className="link">
+            Settings › Tokens
+          </Link>
+          : "read" to only read, "manage" to push too
+          {vault.kind === "project" && vault.project
+            ? `; it may be limited to ${vault.project}`
+            : ""}
+          .
+        </li>
+        <li>
+          <code>git clone {url.replace("://", "://agentbox:<token>@")}</code>
+        </li>
+        <li>Obsidian › Open folder as vault, then pull and push with the Obsidian Git plugin.</li>
+      </ol>
+    </section>
+  );
+}
+
 function VaultSettings({ vault, onDeleted }: { vault: KnowledgeVault; onDeleted: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -649,6 +703,13 @@ function RulesCard({ vault }: { vault: KnowledgeVault }) {
         propose in their own vault and see no other. People can always read and write.
       </span>
       {rules.isPending && <Spinner />}
+      {rules.data && list.length === 0 && (
+        <span className="small">
+          {vault.kind === "project"
+            ? `No rules: ${vault.project}'s agents may propose here, other projects see nothing.`
+            : "No rules: no project's agents see this vault."}
+        </span>
+      )}
       {list.map((r, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: rows of one editable list
         <div key={i} className="rule-row">
