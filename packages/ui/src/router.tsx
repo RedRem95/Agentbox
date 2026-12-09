@@ -6,6 +6,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { AuthGate } from "./pages/Auth.tsx";
+import { KnowledgePage } from "./pages/Knowledge.tsx";
 import { MonitorPage, type MonitorTab } from "./pages/Monitor.tsx";
 import { SETTINGS_TABS, SettingsPage, type SettingsTab } from "./pages/Other.tsx";
 import { PROJECT_TABS, ProjectPage, type ProjectTab } from "./pages/Project.tsx";
@@ -56,10 +57,18 @@ const TABS: ProjectTab[] = PROJECT_TABS.map((t) => t.id);
 export const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects/$projectId",
-  validateSearch: (s: Record<string, unknown>): { tab?: ProjectTab; task?: string } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { tab?: ProjectTab; task?: string; vault?: string; note?: string } => ({
     ...(TABS.includes(s.tab as ProjectTab) ? { tab: s.tab as ProjectTab } : {}),
     ...(s.tab === "changes" && typeof s.task === "string" && /^t[0-9a-f]+$/.test(s.task)
       ? { task: s.task }
+      : {}),
+    ...(s.tab === "knowledge" && typeof s.vault === "string" && /^[a-z0-9-]{1,80}$/.test(s.vault)
+      ? { vault: s.vault }
+      : {}),
+    ...(s.tab === "knowledge" && typeof s.note === "string" && s.note.length <= 300
+      ? { note: s.note }
       : {}),
   }),
   component: () => <ProjectPage />,
@@ -81,6 +90,15 @@ const tasksRoute = createRoute({
   component: TasksPage,
 });
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+const knowledgeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/knowledge",
+  validateSearch: (s: Record<string, unknown>): { vault?: string; note?: string } => ({
+    ...(str(s.vault) && /^[a-z0-9-]{1,80}$/.test(s.vault as string) ? { vault: str(s.vault) } : {}),
+    ...(str(s.note) && (s.note as string).length <= 300 ? { note: str(s.note) } : {}),
+  }),
+  component: KnowledgePage,
+});
 export const monitorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/monitor",
@@ -118,6 +136,7 @@ const routeTree = rootRoute.addChildren([
   sessionsRoute,
   sessionRoute,
   tasksRoute,
+  knowledgeRoute,
   monitorRoute,
   settingsRoute,
 ]);

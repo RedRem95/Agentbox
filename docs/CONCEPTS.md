@@ -508,6 +508,74 @@ maker (Apple, Google, Mozilla), end-to-end encrypted; **without text**, a device
 project and that it needs you. On an iPhone, notifications arrive only in the app from the home
 screen (iOS 16.4 or later).
 
+## Knowledge
+
+Agents forget everything between sessions; the knowledge net keeps what they and you learn, per
+project and across projects. It is a set of **vaults** of Markdown notes, the way Obsidian writes
+them: `[[wiki links]]`, frontmatter, `#tags`.
+
+- **Vaults** live on the server, one git repository each (`<data>/knowledge/<id>`, or
+  `AGENTBOX_KNOWLEDGE_DIR`). Every project has its own vault (`project-<id>`); **global vaults**
+  (made on the Knowledge page), like coding standards or a topic, reach several projects. Every commit
+  says who wrote it, and a note's history is its git log.
+- **Who may do what** is set per vault: rules for a project (or every project) and an agent (or
+  every agent), each one of no access, read, read and write the notebook, or that plus propose.
+  The most specific rule wins. Without rules, a project's agents may propose in their own vault
+  and see no other; a new global vault starts with "every project reads".
+- **Two areas:** `notebook/` is the agents' scratch pad (findings, plans, open questions); they
+  write and delete there freely. `knowledge/` holds what is settled (decisions and why, how to
+  build and run things, pitfalls, conventions, contracts between repositories); people write it,
+  agents propose changes to it.
+- **Proposals:** an agent's change to `knowledge/` waits for a person, like a permission request:
+  a question with the diff (in the session, Needs you and notifications) and in Project ›
+  Knowledge. Approved, it is committed with the agent as author; if the note changed in the
+  meantime, it ends as a conflict and nothing is overwritten. The agent's session is told either
+  way. A vault can apply proposals without asking.
+- **Always:** a `knowledge/` note with `always: true` in its frontmatter goes into the
+  instructions of every agent that may read its vault (up to 12,000 characters per project), for
+  rules that must apply without searching, like coding standards.
+- **Agents** reach the vaults through the MCP server `agentbox`: `knowledge_vaults`,
+  `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write`, `notebook_delete`,
+  `knowledge_propose`, `knowledge_proposals`. Their instructions name the vaults and what they
+  may do there. agentbox checks every call: agents only write `notebook/`, and it refuses notes
+  that look like credentials.
+- **Copy in the box:** every box keeps a copy of the vaults its agents may read in
+  `~/knowledge/<id>` (pulled with the box token when a vault changes; local edits are thrown
+  away), for grep and reading many notes at once.
+- **People** read and write notes in Project › Knowledge (the vaults that project's agents
+  reach) and on the Knowledge page in the sidebar (every vault, with its rules, auto-approve and
+  the global vaults): search, rendered links and backlinks, a graph of the links, history,
+  editing, proposals to approve. Changes carry the hash of the version they are based on, so
+  nobody overwrites a change they haven't seen. Ctrl+K finds notes too.
+- **Obsidian** (or any git client) opens a vault from `<server>/git/knowledge/<id>.git`, with an
+  API token as the password: "read" to clone and pull, "manage" to push; a token limited to some
+  projects reaches only their vaults. No SSH, no passwords. Clone it, open the folder as a vault,
+  sync with the Obsidian Git plugin. Pushed notes count as approved and are in the agents'
+  search at once; agentbox commits on top, so pull before you push. The Knowledge page shows the
+  URL and the steps.
+- **API:** `/api/v1/knowledge/vaults[/{id}]`, `…/notes`, `…/note?path=`, `…/history`,
+  `…/version`, `…/rules`, `…/graph`, `/api/v1/knowledge/search`,
+  `/api/v1/knowledge/proposals[/{id}/decide]`, `/api/v1/projects/{id}/knowledge`; MCP for external
+  agents: `knowledge_search`, `knowledge_read`.
+
+### Embeddings
+
+Search can also find notes by meaning, with an embedding API set up in Settings › General ›
+Embeddings. It is optional and always external: any OpenAI-compatible `POST <base>/embeddings`
+(OpenAI, Mistral, Ollama, LM Studio, vLLM, …), with a base URL, a model, an API key (kept in the
+vault, never shown again) and optionally the vector size. agentbox runs no model itself.
+
+- Notes are cut into sections (at headings and paragraphs, about 1,500 characters, each with the
+  note's title). A background job embeds the sections that have no vector from the current model,
+  32 per call; changed sections only, and everything again after the model or API changes.
+- Vectors are kept in SQLite (`knowledge_chunks`) and compared in memory (cosine similarity), so
+  there is no database extension and no extra service.
+- Search embeds the query and merges the best sections with the full-text hits by reciprocal
+  rank; hits found by meaning are marked. When the API fails, search falls back to full text and
+  the settings show the error. Without an embedding API, search is full-text only.
+- Note text goes to that API. A local server (Ollama, LM Studio) keeps it in your network.
+- API: `GET/PUT /api/v1/settings/embeddings`, `POST …/test` (signed-in users only).
+
 ## Tasks
 
 A task is a prompt for one agent in one project: from Project › Tasks, the API, the MCP server

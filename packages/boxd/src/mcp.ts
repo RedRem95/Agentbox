@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { MATCH_END, MATCH_START } from "@agentbox/shared";
 import { VERSION } from "@agentbox/shared/version";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -265,5 +266,242 @@ export async function runMcp(): Promise<void> {
     }),
   );
 
+  registerKnowledgeTools(server);
+
   await server.connect(new StdioServerTransport());
+}
+
+// ---------------------------------------------------------------- knowledge
+
+const q = (params: Record<string, string | undefined | null>) =>
+  Object.entries({ ...params, session: process.env.AGENTBOX_SESSION })
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v as string)}`)
+    .join("&");
+
+/** The project's own vault, when a tool is called without one. */
+const ownVault = () => `project-${env("AGENTBOX_PROJECT") ?? ""}`;
+
+interface NoteView {
+  vault: string;
+  path: string;
+  title: string;
+  tags: string[];
+  content: string;
+  hash: string;
+  links: { target: string; path: string | null }[];
+  backlinks: { path: string; title: string }[];
+  updatedBy: string;
+  updatedAt: string;
+}
+
+function registerKnowledgeTools(server: McpServer): void {
+  const vault = z
+    .string()
+    .optional()
+    .describe("Vault ID (knowledge_vaults); default: this project's own vault");
+  const notePath = z
+    .string()
+    .describe("Path in the vault: notebook/<name>.md or knowledge/<folder>/<name>.md");
+
+  server.registerTool(
+    "knowledge_vaults",
+    {
+      description:
+        "The knowledge vaults you can reach (this project's own and global ones like coding standards) and what you may do in each: read, write the notebook, propose knowledge changes.",
+      inputSchema: {},
+    },
+    safe(async () => {
+      const vs = (await call("GET", `/api/v1/box/knowledge/vaults?${q({})}`)) as {
+        id: string;
+        name: string;
+        description: string;
+        kind: string;
+        level: string;
+        notes: number;
+      }[];
+      return text(
+        vs.length
+          ? vs
+              .map(
+                (v) =>
+                  `- ${v.id} (${v.kind}, ${v.notes} notes, you may: ${v.level}): ${v.name}${v.description ? ` – ${v.description}` : ""}`,
+              )
+              .join("\n")
+          : "No vault is open to you.",
+      );
+    }),
+  );
+
+  server.registerTool(
+    "knowledge_search",
+    {
+      description:
+        "Full-text search in the notes you may read (title and text, any three characters). Search before you start on something: someone may have written it down.",
+      inputSchema: { query: z.string().min(3), vault },
+    },
+    safe(async ({ query, vault: v }) => {
+      const hits = (await call(
+        "GET",
+        `/api/v1/box/knowledge/search?${q({ q: query, vault: v })}`,
+      )) as { vault: string; path: string; title: string; snippet: string; match?: string }[];
+      if (!hits.length) return text("Nothing found.");
+      return text(
+        hits
+          .map(
+            (h) =>
+              `${h.vault}:${h.path} – ${h.title}${h.match === "meaning" ? " (by meaning)" : ""}\n  ${h.snippet.replaceAll(MATCH_START, "**").replaceAll(MATCH_END, "**")}`,
+          )
+          .join("\n"),
+      );
+    }),
+  );
+
+  server.registerTool(
+    "knowledge_list",
+    {
+      description: "The notes of a vault (path, title, tags), optionally of one area or tag.",
+      inputSchema: {
+        vault,
+        area: z.enum(["notebook", "knowledge"]).optional(),
+        tag: z.string().optional(),
+      },
+    },
+    safe(async ({ vault: v, area, tag }) => {
+      const notes = (await call(
+        "GET",
+        `/api/v1/box/knowledge/notes?${q({ vault: v ?? ownVault(), area, tag })}`,
+      )) as { path: string; title: string; tags: string[] }[];
+      if (!notes.length) return text("No notes yet.");
+      return text(
+        notes
+          .map((n) => `${n.path} – ${n.title}${n.tags.length ? ` [${n.tags.join(", ")}]` : ""}`)
+          .join("\n"),
+      );
+    }),
+  );
+
+  server.registerTool(
+    "knowledge_read",
+    {
+      description:
+        "Read a note: its Markdown, the notes it links to and the ones linking to it. Keep the hash to change it later.",
+      inputSchema: { vault, path: notePath },
+    },
+    safe(async ({ vault: v, path }) => {
+      const n = (await call(
+        "GET",
+        `/api/v1/box/knowledge/note?${q({ vault: v ?? ownVault(), path })}`,
+      )) as NoteView;
+      const links = n.links.map(
+        (l) => `[[${l.target}]]${l.path ? ` → ${l.path}` : " (no such note)"}`,
+      );
+      return text(
+        [
+          `${n.vault}:${n.path} (hash ${n.hash}, last changed by ${n.updatedBy} ${n.updatedAt})`,
+          "",
+          n.content,
+          "",
+          links.length ? `Links: ${links.join(", ")}` : "Links: none",
+          n.backlinks.length
+            ? `Linked from: ${n.backlinks.map((b) => `${b.path} (${b.title})`).join(", ")}`
+            : "Linked from: nothing",
+        ].join("\n"),
+      );
+    }),
+  );
+
+  server.registerTool(
+    "notebook_write",
+    {
+      description:
+        "Write a note in a vault's notebook/ (your scratch pad: findings, plans, open questions). Creates or replaces it; pass the hash from knowledge_read to not overwrite someone else's change. Markdown with [[links]] and #tags; no credentials.",
+      inputSchema: {
+        vault,
+        path: z.string().describe("notebook/<name>.md"),
+        content: z.string().max(200_000),
+        base: z.string().optional().describe("hash of the version you read; omit for a new note"),
+      },
+    },
+    safe(async ({ vault: v, path, content, base }) => {
+      await call("PUT", "/api/v1/box/knowledge/note", {
+        vault: v ?? ownVault(),
+        path,
+        content,
+        ...(base ? { base } : {}),
+        session: process.env.AGENTBOX_SESSION ?? null,
+      });
+      return text(`Saved ${path}.`);
+    }),
+  );
+
+  server.registerTool(
+    "knowledge_propose",
+    {
+      description:
+        "Propose a change to a vault's knowledge/ (what holds: decisions and why, how to build and run, pitfalls, conventions). A person approves it, so give a short reason. content null deletes the note. Pass the hash from knowledge_read when you change an existing note. You learn the decision with knowledge_proposals.",
+      inputSchema: {
+        vault,
+        path: z.string().describe("knowledge/<folder>/<name>.md"),
+        content: z.string().max(200_000).nullable(),
+        reason: z.string().max(2000).describe("Why: what you found out, and where"),
+        base: z.string().optional(),
+      },
+    },
+    safe(async ({ vault: v, path, content, reason, base }) => {
+      const p = (await call("POST", "/api/v1/box/knowledge/proposals", {
+        vault: v ?? ownVault(),
+        path,
+        content,
+        reason,
+        ...(base ? { base } : {}),
+        session: process.env.AGENTBOX_SESSION ?? null,
+      })) as { id: number; state: string };
+      return text(
+        p.state === "applied"
+          ? `Applied right away (this vault takes proposals without asking). Proposal ${p.id}.`
+          : `Proposal ${p.id} is waiting for a person. Keep working; check knowledge_proposals later.`,
+      );
+    }),
+  );
+
+  server.registerTool(
+    "knowledge_proposals",
+    {
+      description:
+        "This project's knowledge proposals and their state: open, applied, rejected, conflict.",
+      inputSchema: { state: z.enum(["open", "applied", "rejected", "conflict"]).optional() },
+    },
+    safe(async ({ state }) => {
+      const ps = (await call("GET", `/api/v1/box/knowledge/proposals?${q({ state })}`)) as {
+        id: number;
+        vault: string;
+        path: string;
+        state: string;
+        decidedBy: { name: string } | null;
+        createdAt: string;
+      }[];
+      if (!ps.length) return text("No proposals.");
+      return text(
+        ps
+          .map(
+            (p) =>
+              `#${p.id} ${p.vault}:${p.path} – ${p.state}${p.decidedBy ? ` (${p.decidedBy.name})` : ""}`,
+          )
+          .join("\n"),
+      );
+    }),
+  );
+
+  server.registerTool(
+    "notebook_delete",
+    {
+      description: "Delete a note in a vault's notebook/ (it stays in the vault's history).",
+      inputSchema: { vault, path: z.string().describe("notebook/<name>.md") },
+    },
+    safe(async ({ vault: v, path }) => {
+      await call("DELETE", `/api/v1/box/knowledge/note?${q({ vault: v ?? ownVault(), path })}`);
+      return text(`Deleted ${path}.`);
+    }),
+  );
 }

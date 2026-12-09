@@ -14,6 +14,7 @@ import type {
   DesktopInfo,
   Draft,
   DraftRequest,
+  EmbeddingSettings,
   FileDiff,
   Follow,
   Forge,
@@ -26,10 +27,17 @@ import type {
   HelperInput,
   HelperPatch,
   InstructionsSettings,
+  KnowledgeGraph,
+  KnowledgeProposal,
+  KnowledgeRule,
+  KnowledgeVault,
   Lease,
   Meta,
   Monitor,
   MoveState,
+  Note,
+  NoteSearchHit,
+  NoteSummary,
   Passkey,
   Placement,
   PluginInfo,
@@ -46,6 +54,7 @@ import type {
   ProjectPluginsInfo,
   ProjectPorts,
   ProjectToken,
+  ProjectVault,
   PushDevice,
   PushDevicePatch,
   Question,
@@ -275,6 +284,76 @@ export const api = {
   setAgentDefaults: (d: AgentDefaults) =>
     request<AgentDefaults>("PUT", "/api/v1/settings/agents", d),
   agents: () => request<AgentInfo[]>("GET", "/api/v1/agents"),
+  // knowledge
+  knowledgeVaults: () => request<KnowledgeVault[]>("GET", "/api/v1/knowledge/vaults"),
+  projectKnowledge: (id: string) =>
+    request<ProjectVault[]>("GET", `/api/v1/projects/${enc(id)}/knowledge`),
+  notes: (vault: string) =>
+    request<NoteSummary[]>("GET", `/api/v1/knowledge/vaults/${enc(vault)}/notes`),
+  note: (vault: string, path: string) =>
+    request<Note>("GET", `/api/v1/knowledge/vaults/${enc(vault)}/note?path=${enc(path)}`),
+  writeNote: (vault: string, path: string, content: string, base: string | null) =>
+    request<NoteSummary>("PUT", `/api/v1/knowledge/vaults/${enc(vault)}/note?path=${enc(path)}`, {
+      content,
+      base,
+    }),
+  deleteNote: (vault: string, path: string) =>
+    request<{ ok: boolean }>(
+      "DELETE",
+      `/api/v1/knowledge/vaults/${enc(vault)}/note?path=${enc(path)}`,
+    ),
+  noteHistory: (vault: string, path: string) =>
+    request<{ commit: string; at: string; author: string; message: string }[]>(
+      "GET",
+      `/api/v1/knowledge/vaults/${enc(vault)}/history?path=${enc(path)}`,
+    ),
+  noteVersion: (vault: string, path: string, commit: string) =>
+    request<{ content: string }>(
+      "GET",
+      `/api/v1/knowledge/vaults/${enc(vault)}/version?path=${enc(path)}&commit=${enc(commit)}`,
+    ),
+  vaultGraph: (id: string) =>
+    request<KnowledgeGraph>("GET", `/api/v1/knowledge/vaults/${enc(id)}/graph`),
+  createVault: (v: { id: string; name: string; description: string }) =>
+    request<KnowledgeVault>("POST", "/api/v1/knowledge/vaults", v),
+  updateVault: (
+    id: string,
+    patch: { name?: string; description?: string; autoApprove?: boolean },
+  ) => request<KnowledgeVault>("PATCH", `/api/v1/knowledge/vaults/${enc(id)}`, patch),
+  deleteVault: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/api/v1/knowledge/vaults/${enc(id)}`),
+  vaultRules: (id: string) =>
+    request<{ rules: KnowledgeRule[] }>("GET", `/api/v1/knowledge/vaults/${enc(id)}/rules`),
+  setVaultRules: (id: string, rules: KnowledgeRule[]) =>
+    request<{ rules: KnowledgeRule[] }>("PUT", `/api/v1/knowledge/vaults/${enc(id)}/rules`, {
+      rules,
+    }),
+  proposals: (q: { vault?: string; state?: string } = {}) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
+    return request<KnowledgeProposal[]>(
+      "GET",
+      `/api/v1/knowledge/proposals${qs.size ? `?${qs}` : ""}`,
+    );
+  },
+  decideProposal: (id: number, approve: boolean) =>
+    request<KnowledgeProposal>("POST", `/api/v1/knowledge/proposals/${id}/decide`, { approve }),
+  embeddings: () => request<EmbeddingSettings>("GET", "/api/v1/settings/embeddings"),
+  setEmbeddings: (e: {
+    baseUrl: string | null;
+    model: string | null;
+    dimensions?: number | null;
+    apiKey?: string | null;
+  }) => request<EmbeddingSettings>("PUT", "/api/v1/settings/embeddings", e),
+  testEmbeddings: () =>
+    request<{ ok: boolean; dimensions: number | null; error: string | null }>(
+      "POST",
+      "/api/v1/settings/embeddings/test",
+    ),
+  searchNotes: (q: string, vault?: string) =>
+    request<NoteSearchHit[]>(
+      "GET",
+      `/api/v1/knowledge/search?q=${enc(q)}${vault ? `&vault=${enc(vault)}` : ""}`,
+    ),
   setAgentKey: (env: string, value: string | null) =>
     value === null
       ? request<{ ok: boolean }>("DELETE", `/api/v1/agents/keys/${enc(env)}`)

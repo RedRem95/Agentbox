@@ -11,15 +11,18 @@ import { useLiveUpdates } from "./Sessions.tsx";
 import { UpdateNotice, useUpdates, WhatsNewSheet } from "./Updates.tsx";
 
 const NAV: {
-  to: "/projects" | "/sessions" | "/tasks" | "/monitor" | "/settings";
+  to: "/projects" | "/sessions" | "/tasks" | "/knowledge" | "/monitor" | "/settings";
   label: string;
   icon: IconName;
+  /** In the phone's tab bar too (it has room for five). */
+  phone: boolean;
 }[] = [
-  { to: "/projects", label: "Projects", icon: "projects" },
-  { to: "/sessions", label: "Sessions", icon: "sessions" },
-  { to: "/tasks", label: "Tasks", icon: "tasks" },
-  { to: "/monitor", label: "Monitor", icon: "monitor" },
-  { to: "/settings", label: "Settings", icon: "settings" },
+  { to: "/projects", label: "Projects", icon: "projects", phone: true },
+  { to: "/sessions", label: "Sessions", icon: "sessions", phone: true },
+  { to: "/tasks", label: "Tasks", icon: "tasks", phone: true },
+  { to: "/knowledge", label: "Knowledge", icon: "knowledge", phone: false },
+  { to: "/monitor", label: "Monitor", icon: "monitor", phone: true },
+  { to: "/settings", label: "Settings", icon: "settings", phone: true },
 ];
 
 function useAppearance() {
@@ -54,10 +57,20 @@ export function Shell({ children }: { children: ReactNode }) {
   });
   useAppBadge(open.data);
   const waiting = open.data?.length ?? 0;
+  const proposals = useQuery({
+    queryKey: ["proposals", "open-count"],
+    queryFn: () => api.proposals({ state: "open" }),
+    refetchInterval: 60_000,
+  });
+  const proposed = proposals.data?.length ?? 0;
   const badge = (to: string) =>
     to === "/sessions" && waiting > 0 ? (
       <span className="nav-badge" title={`${waiting} open questions`}>
         {waiting}
+      </span>
+    ) : to === "/knowledge" && proposed > 0 ? (
+      <span className="nav-badge" title={`${proposed} knowledge proposals waiting`}>
+        {proposed}
       </span>
     ) : null;
   const section = NAV.find((n) => path.startsWith(n.to)) ?? NAV[0];
@@ -201,7 +214,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </nav>
 
       <nav aria-label="Main" className="tabbar">
-        {NAV.map((n) => (
+        {NAV.filter((n) => n.phone).map((n) => (
           <Link
             key={n.to}
             to={n.to}

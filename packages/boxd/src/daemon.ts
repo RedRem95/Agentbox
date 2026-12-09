@@ -17,6 +17,7 @@ import { AgentProcess } from "./agent.ts";
 import * as changes from "./changes.ts";
 import { applyGit, refreshGh } from "./git.ts";
 import { Terminals } from "./herdr.ts";
+import { syncKnowledge } from "./knowledge.ts";
 import { syncPlugins } from "./plugins.ts";
 import {
   browserArgs,
@@ -284,7 +285,14 @@ export class Daemon {
     }
     // Installs take a while; one at a time, in the background.
     this.setupRunning = this.setupRunning.then(() => this.runSetup(config));
+    // the read-only copy of the knowledge vaults, one pull after the other
+    const vaults = config.knowledge ?? [];
+    this.knowledgeRunning = this.knowledgeRunning
+      .then(() => syncKnowledge(paths.home, vaults, this.opts.serverUrl, this.opts.token, this.log))
+      .catch((e) => this.log(`knowledge copy failed: ${(e as Error).message}`));
   }
+
+  private knowledgeRunning: Promise<void> = Promise.resolve();
 
   /** Updates plugins without a pinned version once per daemon start. */
   private pluginsUpdated = false;

@@ -1,5 +1,14 @@
+import type { Actor } from "@agentbox/shared";
 import { sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  blob,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 const now = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
@@ -469,3 +478,102 @@ export const templates = sqliteTable("templates", {
   createdAt: text("created_at").notNull().default(now),
   updatedAt: text("updated_at").notNull().default(now),
 });
+
+/** Knowledge vaults (docs/CONCEPTS.md › Knowledge): a git repository each, under the data dir. */
+export const knowledgeVaults = sqliteTable("knowledge_vaults", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  kind: text("kind").notNull(),
+  /** The project of a project vault; it goes with the project. */
+  projectId: text("project_id").references(() => projects.id, {
+    onDelete: "cascade",
+    onUpdate: "cascade",
+  }),
+  autoApprove: integer("auto_approve", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull().default(now),
+});
+
+/** The notes of every vault as of their last commit: for search, links and lists. */
+export const knowledgeNotes = sqliteTable(
+  "knowledge_notes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    vaultId: text("vault_id")
+      .notNull()
+      .references(() => knowledgeVaults.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    path: text("path").notNull(),
+    title: text("title").notNull(),
+    tags: text("tags", { mode: "json" }).$type<string[]>().notNull(),
+    links: text("links", { mode: "json" }).$type<string[]>().notNull(),
+    always: integer("always", { mode: "boolean" }).notNull().default(false),
+    body: text("body").notNull(),
+    hash: text("hash").notNull(),
+    updatedAt: text("updated_at").notNull().default(now),
+    updatedBy: text("updated_by").notNull(),
+  },
+  (t) => [uniqueIndex("knowledge_notes_vault_path").on(t.vaultId, t.path)],
+);
+
+/** Who may do what in a vault: per project ("*": all) and agent ("*": all). */
+export const knowledgeRules = sqliteTable(
+  "knowledge_rules",
+  {
+    vaultId: text("vault_id")
+      .notNull()
+      .references(() => knowledgeVaults.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    project: text("project").notNull(),
+    agent: text("agent").notNull(),
+    level: text("level").notNull(),
+  },
+  (t) => [uniqueIndex("knowledge_rules_key").on(t.vaultId, t.project, t.agent)],
+);
+
+/** Agents' changes to knowledge/, waiting for a person (or applied, rejected). */
+export const knowledgeProposals = sqliteTable(
+  "knowledge_proposals",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    vaultId: text("vault_id")
+      .notNull()
+      .references(() => knowledgeVaults.id, { onDelete: "cascade", onUpdate: "cascade" }),
+    path: text("path").notNull(),
+    action: text("action").notNull(),
+    content: text("content"),
+    before: text("before"),
+    baseHash: text("base_hash"),
+    reason: text("reason").notNull(),
+    state: text("state").notNull().default("open"),
+    projectId: text("project_id"),
+    sessionId: text("session_id"),
+    taskId: text("task_id"),
+    agent: text("agent"),
+    questionId: integer("question_id"),
+    decidedBy: text("decided_by", { mode: "json" }).$type<Actor>(),
+    createdAt: text("created_at").notNull().default(now),
+    decidedAt: text("decided_at"),
+  },
+  (t) => [index("knowledge_proposals_vault_state").on(t.vaultId, t.state)],
+);
+
+/** Sections of notes and their embedding vectors (docs/CONCEPTS.md › Embeddings). */
+export const knowledgeChunks = sqliteTable(
+  "knowledge_chunks",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    noteId: integer("note_id")
+      .notNull()
+      .references(() => knowledgeNotes.id, { onDelete: "cascade" }),
+    vaultId: text("vault_id").notNull(),
+    seq: integer("seq").notNull(),
+    text: text("text").notNull(),
+    /** Base URL, model and size the vector came from; another one means embed again. */
+    model: text("model"),
+    /** Float32 values, little-endian. */
+    vector: blob("vector", { mode: "buffer" }),
+  },
+  (t) => [
+    uniqueIndex("knowledge_chunks_note_seq").on(t.noteId, t.seq),
+    index("knowledge_chunks_vault").on(t.vaultId),
+  ],
+);

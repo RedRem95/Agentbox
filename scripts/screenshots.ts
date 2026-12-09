@@ -250,6 +250,7 @@ async function main() {
     await seedGit(api);
     await seedPlugins(api);
     await seedRunners(api);
+    await seedKnowledge(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -527,6 +528,44 @@ async function main() {
     await shoot("tasks", {}, open("/tasks", "Finished"));
     await shoot("tasks", { phone: true, app: true }, open("/tasks", "Finished"));
     await shoot("project-agents", {}, open("/projects/mosaicast?tab=agents", "Browser for agents"));
+    // the knowledge net: Mosaicast's vault with a note, its links and backlinks
+    const knowledge = (page: Page) =>
+      open(
+        `/projects/mosaicast?tab=knowledge&vault=project-mosaicast&note=${encodeURIComponent("knowledge/Tile cache.md")}`,
+        "Linked from",
+      )(page);
+    await shoot("project-knowledge", {}, knowledge);
+    await shoot("project-knowledge", { phone: true }, knowledge);
+    await shoot(
+      "project-knowledge-graph",
+      {},
+      open(
+        "/projects/mosaicast?tab=knowledge&vault=project-mosaicast&note=%2Bgraph",
+        "links. Bright",
+      ),
+    );
+    const [proposal] = (await api("GET", "/api/v1/knowledge/proposals?state=open")) as {
+      id: number;
+    }[];
+    await shoot(
+      "project-knowledge-proposal",
+      {},
+      open(
+        `/projects/mosaicast?tab=knowledge&vault=project-mosaicast&note=${encodeURIComponent(`+proposal:${proposal?.id}`)}`,
+        "Approve",
+      ),
+    );
+    await shoot("knowledge", {}, open("/knowledge", "New global vault"));
+    await shoot(
+      "knowledge-vault",
+      {},
+      open("/knowledge?vault=coding-standards", "Who may do what"),
+    );
+    await shoot(
+      "knowledge-obsidian",
+      {},
+      scrollTo("/knowledge?vault=project-mosaicast", "Open in Obsidian"),
+    );
     await shoot(
       "project-instructions",
       {},
@@ -546,6 +585,11 @@ async function main() {
     );
     await seedDevices(base);
     await shoot("settings-general", {}, open("/settings", "Appearance"));
+    await shoot("settings-embeddings", {}, async (page: Page) => {
+      await scrollTo("/settings", "Embeddings")(page);
+      await page.getByPlaceholder("https://api.openai.com/v1").fill("http://ollama.lan:11434/v1");
+      await page.getByPlaceholder("text-embedding-3-small").fill("nomic-embed-text");
+    });
     await shoot("settings-general", { theme: "light" }, open("/settings", "Appearance"));
     const notifications = async (page: Page) => {
       await open("/settings", "Other devices")(page);
@@ -771,6 +815,72 @@ async function seedTasks(api: Call) {
 }
 
 /** API tokens (one narrowed in Jourfold) and a webhook for task events. */
+/** Notes in Mosaicast's vault: settled knowledge with links, and an agent's notebook page. */
+async function seedKnowledge(api: Call) {
+  const put = (path: string, content: string) =>
+    api("PUT", `/api/v1/knowledge/vaults/project-mosaicast/note?path=${encodeURIComponent(path)}`, {
+      content,
+    });
+  await put(
+    "knowledge/Build and run.md",
+    "---\ntags: [build]\nrepos: [mosaicast-core, mosaicast-edge]\n---\n# Build and run\n\n- `./gradlew build` in mosaicast-core; the plugins build against the SDK in mosaicast-plugin-sdk.\n- The edge proxy needs the core on port 8080; start the core first.\n- Tiles are cached, see [[Tile cache]].\n",
+  );
+  await put(
+    "knowledge/Tile cache.md",
+    "---\ntags: [performance]\nrepos: [mosaicast-core]\n---\n# Tile cache\n\nTiles are cached in `TileCache` by zoom, x and y. Since the fix in t000002 the key includes the zoom level; before, every tile from zoom 14 on missed the cache.\n\n- Size: 2 GB by default, `MOSAICAST_TILE_CACHE_MB`.\n- Evicted least recently used first.\n- Thumbnails for plugins go through [[Plugin SDK|the SDK]] and the same cache.\n\n> Clear it with `DELETE /admin/cache` after changing the tile format.\n",
+  );
+  await put(
+    "knowledge/Plugin SDK.md",
+    "---\ntags: [plugins]\nrepos: [mosaicast-plugin-sdk, mosaicast-plugin-sample]\n---\n# Plugin SDK\n\nPlugins declare their slots in `plugin.json`; the core loads them at start. A plugin that renders tiles reads them through the [[Tile cache]].\n",
+  );
+  await put(
+    "notebook/Wind speed setting.md",
+    "# Wind speed setting\n\nThe weather plugin stores units in its own config; a global setting would need [[Plugin SDK]] support. Open question for the user: km/h by default?\n",
+  );
+  // a global vault every project reads; Mosaicast's Claude may also keep notes there
+  await api("POST", "/api/v1/knowledge/vaults", {
+    id: "coding-standards",
+    name: "Coding standards",
+    description: "Conventions for every project",
+  });
+  await api(
+    "PUT",
+    `/api/v1/knowledge/vaults/coding-standards/note?path=${encodeURIComponent("knowledge/Java.md")}`,
+    {
+      content:
+        "---\nalways: true\ntags: [java]\n---\n# Java\n\n- Records for value types, no Lombok.\n- Every public SDK method has a test.\n",
+    },
+  );
+  await api(
+    "PUT",
+    `/api/v1/knowledge/vaults/coding-standards/note?path=${encodeURIComponent("knowledge/Commits.md")}`,
+    { content: "# Commits\n\nImperative subject, at most 72 characters; the why in the body.\n" },
+  );
+  await api("PUT", "/api/v1/knowledge/vaults/coding-standards/rules", {
+    rules: [
+      { project: "*", agent: "*", level: "read" },
+      { project: "mosaicast", agent: "claude", level: "notebook" },
+      { project: "greenhouse", agent: "*", level: "none" },
+    ],
+  });
+  // an agent proposes a change to knowledge/ (the fake agent does on "remember")
+  const sessions = (await api("GET", "/api/v1/sessions?project=mosaicast")) as {
+    id: string;
+    name: string;
+  }[];
+  const edge = sessions.find((x) => x.name === "mosaicast-edge");
+  if (!edge) throw new Error("no session mosaicast-edge");
+  await api("POST", `/api/v1/sessions/${edge.id}/prompt`, {
+    text: "Remember what you found out about the tile cache.",
+  });
+  for (let i = 0; i < 100; i++) {
+    const open = (await api("GET", "/api/v1/knowledge/proposals?state=open")) as unknown[];
+    if (open.length) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("no knowledge proposal");
+}
+
 async function seedAccess(api: Call) {
   await api("POST", "/api/v1/tokens", {
     name: "home-assistant",

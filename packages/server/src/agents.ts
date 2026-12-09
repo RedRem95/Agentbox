@@ -61,6 +61,11 @@ export class Agents {
   });
   /** The box's app ports (set by the app). */
   appPorts: (project: string) => number[] = () => [];
+  /** The project's knowledge vaults and its `always` notes (set by the app). */
+  knowledgeOf: (project: string) => {
+    vaults: { id: string; name: string; level: string; own: boolean; head: string }[];
+    always: string;
+  } | null = () => null;
   /** Called when something changed that running boxes should get at once (null: all). */
   onChange: (project: string | null) => void = () => {};
 
@@ -397,6 +402,27 @@ export class Agents {
         "A desktop runs on DISPLAY=:0; GUI apps you start show up there and the user can watch it in the web UI.",
       );
     }
+    const knowledge = this.knowledgeOf(p.id);
+    if (knowledge?.vaults.length) {
+      const own = knowledge.vaults.find((v) => v.own);
+      lines.push(
+        "",
+        "## Knowledge",
+        "",
+        "Vaults of Markdown notes ([[wiki links]], frontmatter, #tags) that outlive this session and reach other projects. The MCP server `agentbox` has `knowledge_search`, `knowledge_list`, `knowledge_read` and `knowledge_vaults`; read before you start on something, so you don't learn it twice.",
+        `- Vaults: ${knowledge.vaults.map((v) => `${v.id} (${v.name}: ${v.level === "read" ? "read" : v.level === "notebook" ? "read, notebook" : "read, notebook, proposals"})`).join(", ")}.`,
+        "- `notebook/` is your scratch pad: `notebook_write` and `notebook_delete` freely (findings, plans, open questions).",
+        "- `knowledge/` is what holds (decisions and why, how to build and run things, pitfalls, conventions, contracts between repositories): change it with `knowledge_propose`; a person approves it. One note per topic, link related notes with [[…]], say which repositories a note is about (frontmatter `repos:`).",
+        "- Never put credentials or personal data into notes.",
+      );
+      if (own) lines.push(`- This project's own vault is ${own.id}.`);
+      lines.push(
+        "- A read-only copy of every vault you may read is in ~/knowledge/<vault id> (updated within a minute of a change), for grep and reading many notes at once. Don't edit it: write with the tools.",
+      );
+      if (knowledge.always.trim()) {
+        lines.push("", "### Always applies", "", knowledge.always.trim());
+      }
+    }
     const global = this.instructionsSettings().instructions.trim();
     if (global) lines.push("", "## Instructions", "", global);
     if (p.instructions.trim()) lines.push("", "## Project instructions", "", p.instructions.trim());
@@ -462,6 +488,10 @@ export class Agents {
       browser,
       desktop: p.desktop,
       vscode: this.opts.vscodeWeb && p.vscode.browser ? { engine: p.vscode.engine } : null,
+      knowledge: (this.knowledgeOf(projectId)?.vaults ?? []).map((v) => ({
+        id: v.id,
+        head: v.head,
+      })),
     };
   }
 }

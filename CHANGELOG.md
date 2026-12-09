@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Highlights
 
+- **Search by meaning:** with an embedding API of your choice (OpenAI, Mistral, Ollama, …) in
+  Settings › General, knowledge search also finds notes that say the same in other words.
+- **Knowledge:** agents keep what they learn in Markdown vaults that outlive their sessions: a
+  notebook they write freely, and knowledge you approve. Obsidian reads them as they are.
 - **Antigravity:** Google's Antigravity CLI (`agy`) is a supported agent, with your Google account
   (also Google AI Pro and Ultra) or a Gemini API key.
 - **Models:** every session shows the model it runs with and can switch to another. New sessions
@@ -16,6 +20,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Added
 
+- Embeddings (optional, Settings › General): an OpenAI-compatible embedding API (base URL, model,
+  key, vector size) embeds note sections in the background; knowledge search merges search by
+  meaning with full text and marks what it found by meaning, for people, agents and Ctrl+K.
+  Without it, search stays full-text. API: `/api/v1/settings/embeddings`.
+- Knowledge vaults: one per project, a git repository each on the server, with `notebook/` for
+  agents and `knowledge/` for what holds. Project › Knowledge lists, searches, renders (wiki
+  links, backlinks, tags), edits and shows the history of notes. Agents get `knowledge_vaults`,
+  `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write` and `notebook_delete`
+  in the MCP server `agentbox`, and their instructions name the vaults. API:
+  `/api/v1/knowledge/…`, `/api/v1/projects/{id}/knowledge`; MCP: `knowledge_search`,
+  `knowledge_read`. Data: `<data>/knowledge` (`AGENTBOX_KNOWLEDGE_DIR`).
+- Knowledge proposals: agents change `knowledge/` with `knowledge_propose`; a person approves or
+  rejects the diff (as a question, or in Project › Knowledge), changed notes end as conflicts, and
+  the session is told. A vault can apply proposals without asking.
+- Knowledge page in the sidebar: every vault, global vaults (e.g. coding standards for every
+  project), per-vault rules for which project's agents may read, write the notebook or propose,
+  and auto-approve. Notes with `always: true` go into the agents' instructions. Ctrl+K finds
+  notes.
+- Knowledge vaults over git: `<server>/git/knowledge/<id>.git` clones and pushes with an API
+  token ("read" or "manage"), so Obsidian with its Git plugin reads and writes them on your own
+  devices; pushes update the index at once.
+- Knowledge: a graph of the links between a vault's notes (d3-force: zoom, pan, move notes), and
+  a read-only copy of the readable vaults in every box (`~/knowledge/<id>`) for grep.
 - Agents: Antigravity (`agy`), installed with Google's installer, driven over ACP (`agy acp`) and
   in the terminal. Its sign-in is kept in files (the box has no OS keyring) and shared by all boxes
   like the other logins; a stored Gemini API key is used instead when there is one. agentbox's MCP
