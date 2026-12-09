@@ -124,15 +124,15 @@
     {
       "idx": 17,
       "version": "6",
-      "when": 1796817316632,
-      "tag": "0017_knowledge",
+      "when": 1796813668127,
+      "tag": "0017_agent_models",
       "breakpoints": true
     },
     {
       "idx": 18,
       "version": "6",
-      "when": 1796823224437,
-      "tag": "0018_embeddings",
+      "when": 1796846360361,
+      "tag": "0018_knowledge",
       "breakpoints": true
     }
   ]

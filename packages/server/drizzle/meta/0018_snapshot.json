@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "555c3538-573e-43f3-a58d-f9cfffc8f178",
-  "prevId": "200586d9-22c5-4a66-99f4-5e2fd014b7b6",
+  "id": "f78fb00c-a7b6-4ddc-a7a3-a6892a2e70e8",
+  "prevId": "c278c904-332d-4102-ae93-40b17a96d214",
   "tables": {
     "agent_sessions": {
       "name": "agent_sessions",
@@ -67,6 +67,20 @@
         },
         "title": {
           "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "current_model": {
+          "name": "current_model",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -2368,6 +2382,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "title": {

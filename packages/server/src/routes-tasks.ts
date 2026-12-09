@@ -252,15 +252,22 @@ export const taskTools: ToolSet = (server, api: ApiCall, safe) => {
         project: z.string(),
         prompt: z.string().min(1),
         agent: z.string().optional(),
+        model: z
+          .string()
+          .optional()
+          .describe(
+            "A model ID the agent offers (models in GET /api/v1/agents); default: the agent settings' model",
+          ),
         title: z.string().optional(),
       },
     },
-    safe(async ({ project, prompt, agent, title }) =>
+    safe(async ({ project, prompt, agent, model, title }) =>
       out(
         brief(
           (await api("POST", `/api/v1/projects/${enc(project)}/tasks`, {
             prompt,
             ...(agent ? { agent } : {}),
+            ...(model ? { model } : {}),
             ...(title ? { title } : {}),
           })) as Record<string, unknown>,
         ),
@@ -271,7 +278,7 @@ export const taskTools: ToolSet = (server, api: ApiCall, safe) => {
     "compare_agents",
     {
       description:
-        "Give the same task to several agents of a project at once (2 or more agent IDs). Each works in worktrees of its own and ends with a pushed branch; compare the variants with get_task_group and keep one with pick_task_variant.",
+        "Give the same task to several agents of a project at once (2 or more agent IDs, or agent:model to pick a model, so one agent can run with two models). Each works in worktrees of its own and ends with a pushed branch; compare the variants with get_task_group and keep one with pick_task_variant.",
       inputSchema: {
         project: z.string(),
         prompt: z.string().min(1),
@@ -283,7 +290,10 @@ export const taskTools: ToolSet = (server, api: ApiCall, safe) => {
       out(
         await api("POST", `/api/v1/projects/${enc(project)}/task-groups`, {
           prompt,
-          agents,
+          agents: agents.map((a) => {
+            const i = a.indexOf(":");
+            return i < 0 ? a : { agent: a.slice(0, i), model: a.slice(i + 1) };
+          }),
           ...(title ? { title } : {}),
         }),
       ),

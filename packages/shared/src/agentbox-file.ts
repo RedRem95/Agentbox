@@ -57,6 +57,8 @@ export const agentboxFileSchema = z.looseObject({
         resume: z.boolean().optional(),
         prefix: z.string().optional(),
         suffix: z.string().optional(),
+        /** A model ID the agent offers; null: the agent's own default. */
+        model: z.string().nullable().optional(),
       }),
     )
     .optional(),

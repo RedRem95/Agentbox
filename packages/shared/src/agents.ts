@@ -185,6 +185,15 @@ const affixSchema = z
   .max(20)
   .regex(/^[a-z0-9-]*$/, "Use lower-case letters, digits or dashes");
 
+/** A model ID as the agent names it over ACP. */
+export const modelIdSchema = z.string().trim().min(1).max(120);
+
+/** A model an agent offers (reported by the boxes over ACP). */
+export const agentModelSchema = z
+  .object({ id: z.string(), name: z.string(), description: z.string().nullable() })
+  .meta({ id: "AgentModel" });
+export type AgentModel = z.infer<typeof agentModelSchema>;
+
 export const agentSettingsSchema = z
   .object({
     enabled: z.boolean(),
@@ -194,6 +203,8 @@ export const agentSettingsSchema = z
     resume: z.boolean(),
     prefix: affixSchema,
     suffix: affixSchema,
+    /** Model for new sessions (an ID the agent reported); null: the agent's own default. */
+    model: modelIdSchema.nullable(),
   })
   .meta({ id: "AgentSettings" });
 export type AgentSettings = z.infer<typeof agentSettingsSchema>;
@@ -210,6 +221,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   resume: true,
   prefix: "",
   suffix: "",
+  model: null,
 };
 
 export const agentDefaultsSchema = z
@@ -250,6 +262,8 @@ export const agentInfoSchema = z
     keys: z.array(agentKeySchema),
     /** Whether a login is stored (from a box that reported it). */
     loggedIn: z.boolean(),
+    /** The models it offers, as a box last reported them (empty until one did). */
+    models: z.array(agentModelSchema),
     defaults: agentSettingsSchema,
   })
   .meta({ id: "AgentInfo" });
@@ -479,6 +493,10 @@ export const sessionSchema = z
     /** Named sessions come from the agent settings; others were added by hand or by a task. */
     named: z.boolean(),
     title: z.string().nullable(),
+    /** The model asked for; null: the agent settings' model, or the agent's own default. */
+    model: z.string().nullable(),
+    /** The model the agent runs with, as it last reported it. */
+    currentModel: agentModelSchema.nullable(),
     lastText: z.string().nullable(),
     error: z.string().nullable(),
     openQuestions: z.number().int(),
@@ -497,7 +515,11 @@ export const sessionCreateSchema = z.object({
     .string()
     .regex(/^[a-z0-9][a-z0-9-]{0,59}$/, "Use lower-case letters, digits or dashes")
     .optional(),
+  /** A model the agent offers (see AgentInfo.models); default: the agent settings' model. */
+  model: modelIdSchema.optional(),
 });
+
+export const sessionModelSchema = z.object({ model: modelIdSchema.nullable() });
 
 export const sessionEventKindSchema = z.enum([
   "user",
@@ -675,6 +697,8 @@ export interface LinkSession {
   tuiResume: string[] | null;
   /** Extra environment for the agent (tasks: their ID, ports, database). */
   env?: Record<string, string>;
+  /** The model to switch to after starting; null: leave the agent's default. */
+  model?: string | null;
 }
 
 export type ServerToBox =
@@ -682,6 +706,8 @@ export type ServerToBox =
   | { t: "open"; session: LinkSession }
   | { t: "prompt"; session: string; text: string }
   | { t: "cancel"; session: string }
+  /** Switch a running session's model. */
+  | { t: "model"; session: string; model: string }
   | { t: "close"; session: string }
   | { t: "terminal"; session: LinkSession }
   | { t: "chat"; session: string }
@@ -759,6 +785,8 @@ export type BoxToServer =
     }
   | { t: "plan"; session: string; entries: { content: string; status: string }[] }
   | { t: "title"; session: string; title: string }
+  /** The models a session's agent offers and the one it runs with (after start and on change). */
+  | { t: "model"; session: string; current: AgentModel | null; available: AgentModel[] }
   /** The browser VS Code: null when it is off. */
   | { t: "vscode"; state: VsCodeState | null }
   | { t: "notice"; session: string; text: string }

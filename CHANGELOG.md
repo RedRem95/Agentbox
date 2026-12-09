@@ -14,6 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   notebook they write freely, and knowledge you approve. Obsidian reads them as they are.
 - **Antigravity:** Google's Antigravity CLI (`agy`) is a supported agent, with your Google account
   (also Google AI Pro and Ultra) or a Gemini API key.
+- **Models:** every session shows the model it runs with and can switch to another. New sessions
+  and tasks pick one, each agent gets a default, and a comparison can run one agent with two
+  models (say Opus and Sonnet).
 
 ### Added
 
@@ -46,6 +49,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   servers go into `~/.gemini/config/mcp_config.json`, its instructions into `~/.gemini/GEMINI.md`
   (shared with Gemini CLI). API: `antigravity` as agent ID, `install` and `note` on agents.
 - Settings › Agents: a note per agent on which accounts it signs in with.
+- Models over ACP: agentboxd reads the models an agent offers and the one a session runs with,
+  switches when asked (`session/set_config_option`, or `session/set_model` for older agents) and
+  reports changes. API: `model` and `currentModel` on sessions, `model` when creating sessions and
+  tasks, `PUT /api/v1/sessions/{id}/model`, `models` on agents, `model` in agent settings and
+  `.agentbox.yaml`; comparisons take `{agent, model}` variants. MCP: `model` on `create_task`,
+  `agent:model` in `compare_agents`.
+- Web UI: the model in the session list and on the session page, with a picker to switch; a model
+  picker in New session and New task; a variant list (agent and model) in Compare agents; a
+  default model per agent in Settings › Agents and per project in its Agents tab.
 
 ### Changed
 

@@ -286,6 +286,12 @@ can change any of them and reset to the default.
 - **Chat and terminal:** a session opens as a chat. "Terminal" hands the same session to the
   agent's own terminal UI in herdr; "Chat" takes it back. Messages sent while the agent works wait
   in a queue.
+- **Models:** agents tell over ACP which models they offer and which one a session runs with
+  (a config option of category `model`). A box reports them; the web UI shows the model on every
+  session and offers the others: per session (also while it runs, `PUT
+  /api/v1/sessions/{id}/model`), per new session or task, and as each agent's default in Settings
+  › Agents (projects can change it). A model the agent doesn't offer is refused once it has
+  reported its list. The terminal UI starts with the agent's own default.
 
 ### Browser for agents
 
@@ -607,7 +613,9 @@ A task is a prompt for one agent in one project: from Project › Tasks, the API
 
 A task can go to several agents at once (New task › Compare agents; API
 `POST /api/v1/projects/{id}/task-groups`, MCP `compare_agents`). Each agent gets a normal task of
-its own, a **variant**: own ID, worktrees, branch, ports and database, all in the same box.
+its own, a **variant**: own ID, worktrees, branch, ports and database, all in the same box. A
+variant is an agent with a model, so one agent can also run with two models (`{agent, model}` in
+the API, `agent:model` in MCP).
 
 - Variants end with a pushed branch, not a pull request: the agents are told so, and agentbox
   checks for the branch.

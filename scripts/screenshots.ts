@@ -339,8 +339,12 @@ async function main() {
         .getByPlaceholder("Add a dark mode toggle")
         .fill("Make the tile previews load lazily and keep the page fast on phones.");
       await page.getByRole("switch", { name: "Compare agents" }).click();
-      await page.getByRole("button", { name: "Claude Code", exact: true }).click();
-      await page.getByRole("button", { name: "Codex", exact: true }).click();
+      // one agent with two models, and a second agent
+      await page.getByRole("button", { name: "+ Claude Code", exact: true }).click();
+      await page.getByRole("button", { name: "+ Claude Code", exact: true }).click();
+      await page.getByRole("button", { name: "+ Codex", exact: true }).click();
+      await page.locator(".variant-row select").nth(0).selectOption("opus");
+      await page.locator(".variant-row select").nth(1).selectOption("sonnet");
     });
     // Project › Changes: the checkouts with a diff open and a review comment
     const changes = async (page: Page) => {

@@ -240,6 +240,14 @@ export const agentSessions = sqliteTable(
     acpSessionId: text("acp_session_id"),
     state: text("state").notNull().default("stopped"),
     title: text("title"),
+    /** The model asked for (null: the agent settings' model or the agent's default). */
+    model: text("model"),
+    /** The model the agent reported it runs with: AgentModel as JSON. */
+    currentModel: text("current_model", { mode: "json" }).$type<{
+      id: string;
+      name: string;
+      description: string | null;
+    }>(),
     lastText: text("last_text"),
     error: text("error"),
     createdAt: text("created_at").notNull().default(now),
@@ -413,6 +421,8 @@ export const tasks = sqliteTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade", onUpdate: "cascade" }),
     agent: text("agent").notNull(),
+    /** The model the task's session asks for; null: the agent settings' model. */
+    model: text("model"),
     title: text("title").notNull(),
     prompt: text("prompt").notNull(),
     state: text("state").notNull().default("queued"),
