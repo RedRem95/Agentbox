@@ -61,6 +61,7 @@ export function need(method: string, path: string): Need {
 /** Global endpoints a token limited to some projects may still call (lists are filtered). */
 const GLOBAL_FOR_LIMITED = [
   /^\/api\/v1\/(projects|sessions|questions|tasks|task-groups|agents|meta|stream|mcp|templates|search)$/,
+  /^\/api\/v1\/knowledge\/(vaults|search|proposals)$/,
   /^\/api\/v1\/auth\/state$/,
 ];
 
@@ -70,6 +71,9 @@ export interface Lookups {
   question(id: number): string | null;
   task(id: string): string | null;
   taskGroup(id: string): string | null;
+  /** A vault's project; undefined for a global vault (not one project's). */
+  vault(id: string): string | null | undefined;
+  proposal(id: number): string | null | undefined;
 }
 
 export function projectOfPath(path: string, l: Lookups): string | null | undefined {
@@ -84,6 +88,10 @@ export function projectOfPath(path: string, l: Lookups): string | null | undefin
   if (m?.[1]) return l.task(m[1]);
   m = path.match(/^\/api\/v1\/task-groups\/([^/]+)/);
   if (m?.[1]) return l.taskGroup(m[1]);
+  m = path.match(/^\/api\/v1\/knowledge\/vaults\/([^/]+)/);
+  if (m?.[1]) return l.vault(m[1]);
+  m = path.match(/^\/api\/v1\/knowledge\/proposals\/(\d+)/);
+  if (m?.[1]) return l.proposal(Number(m[1]));
   return undefined;
 }
 

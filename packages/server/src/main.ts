@@ -214,6 +214,7 @@ async function server(args: string[]) {
     secretKey: Vault.keyFromFile(join(dataDir, "server.key")),
     runner: await runnerOptions(port),
     snapshotDir: process.env.AGENTBOX_SNAPSHOT_DIR || join(dataDir, "snapshots"),
+    knowledgeDir: process.env.AGENTBOX_KNOWLEDGE_DIR || join(dataDir, "knowledge"),
     boxEnv: Object.fromEntries(parsePairs(process.env.AGENTBOX_BOX_ENV)),
     // The demo pretends to have KVM, so screenshots look the same on every machine.
     ...(process.env.AGENTBOX_RUNNER === "demo" ? { host: { kvm: true, gpu: false } } : {}),

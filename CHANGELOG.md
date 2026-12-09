@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+### Highlights
+
+- **Knowledge:** agents keep what they learn in Markdown vaults that outlive their sessions: a
+  notebook they write freely, and knowledge you approve. Obsidian reads them as they are.
+
+### Added
+
+- Knowledge vaults: one per project, a git repository each on the server, with `notebook/` for
+  agents and `knowledge/` for what holds. Project › Knowledge lists, searches, renders (wiki
+  links, backlinks, tags), edits and shows the history of notes. Agents get `knowledge_vaults`,
+  `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write` and `notebook_delete`
+  in the MCP server `agentbox`, and their instructions name the vaults. API:
+  `/api/v1/knowledge/…`, `/api/v1/projects/{id}/knowledge`; MCP: `knowledge_search`,
+  `knowledge_read`. Data: `<data>/knowledge` (`AGENTBOX_KNOWLEDGE_DIR`).
+
 ## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
 
 The fourth release candidate: VS Code on your computer and in the browser, a review of the changes

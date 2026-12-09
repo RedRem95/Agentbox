@@ -26,10 +26,14 @@ import type {
   HelperInput,
   HelperPatch,
   InstructionsSettings,
+  KnowledgeVault,
   Lease,
   Meta,
   Monitor,
   MoveState,
+  Note,
+  NoteSearchHit,
+  NoteSummary,
   Passkey,
   Placement,
   PluginInfo,
@@ -46,6 +50,7 @@ import type {
   ProjectPluginsInfo,
   ProjectPorts,
   ProjectToken,
+  ProjectVault,
   PushDevice,
   PushDevicePatch,
   Question,
@@ -275,6 +280,39 @@ export const api = {
   setAgentDefaults: (d: AgentDefaults) =>
     request<AgentDefaults>("PUT", "/api/v1/settings/agents", d),
   agents: () => request<AgentInfo[]>("GET", "/api/v1/agents"),
+  // knowledge
+  knowledgeVaults: () => request<KnowledgeVault[]>("GET", "/api/v1/knowledge/vaults"),
+  projectKnowledge: (id: string) =>
+    request<ProjectVault[]>("GET", `/api/v1/projects/${enc(id)}/knowledge`),
+  notes: (vault: string) =>
+    request<NoteSummary[]>("GET", `/api/v1/knowledge/vaults/${enc(vault)}/notes`),
+  note: (vault: string, path: string) =>
+    request<Note>("GET", `/api/v1/knowledge/vaults/${enc(vault)}/note?path=${enc(path)}`),
+  writeNote: (vault: string, path: string, content: string, base: string | null) =>
+    request<NoteSummary>("PUT", `/api/v1/knowledge/vaults/${enc(vault)}/note?path=${enc(path)}`, {
+      content,
+      base,
+    }),
+  deleteNote: (vault: string, path: string) =>
+    request<{ ok: boolean }>(
+      "DELETE",
+      `/api/v1/knowledge/vaults/${enc(vault)}/note?path=${enc(path)}`,
+    ),
+  noteHistory: (vault: string, path: string) =>
+    request<{ commit: string; at: string; author: string; message: string }[]>(
+      "GET",
+      `/api/v1/knowledge/vaults/${enc(vault)}/history?path=${enc(path)}`,
+    ),
+  noteVersion: (vault: string, path: string, commit: string) =>
+    request<{ content: string }>(
+      "GET",
+      `/api/v1/knowledge/vaults/${enc(vault)}/version?path=${enc(path)}&commit=${enc(commit)}`,
+    ),
+  searchNotes: (q: string, vault?: string) =>
+    request<NoteSearchHit[]>(
+      "GET",
+      `/api/v1/knowledge/search?q=${enc(q)}${vault ? `&vault=${enc(vault)}` : ""}`,
+    ),
   setAgentKey: (env: string, value: string | null) =>
     value === null
       ? request<{ ok: boolean }>("DELETE", `/api/v1/agents/keys/${enc(env)}`)

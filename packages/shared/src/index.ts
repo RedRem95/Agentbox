@@ -9,6 +9,7 @@ export * from "./defaults.ts";
 export * from "./forges.ts";
 export * from "./git.ts";
 export * from "./helper-plugin.ts";
+export * from "./knowledge.ts";
 export * from "./releases.ts";
 export * from "./repo-url.ts";
 export * from "./runners.ts";

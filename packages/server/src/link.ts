@@ -61,7 +61,7 @@ export class Links {
   ) {
     sessions.queuedOf = (id) => this.queues.get(id)?.length ?? 0;
     questions.onAnswered = (q, request) => {
-      if (!q.session) return;
+      if (!q.session || request?.includes(":knowledge:")) return;
       const project = q.project;
       if (request) {
         this.send(project, {

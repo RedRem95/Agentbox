@@ -250,6 +250,7 @@ async function main() {
     await seedGit(api);
     await seedPlugins(api);
     await seedRunners(api);
+    await seedKnowledge(api);
 
     await shoot("projects-list", {}, open("/projects", "Jourfold"));
     await shoot("projects-list", { theme: "light" }, open("/projects", "Jourfold"));
@@ -523,6 +524,14 @@ async function main() {
     await shoot("tasks", {}, open("/tasks", "Finished"));
     await shoot("tasks", { phone: true, app: true }, open("/tasks", "Finished"));
     await shoot("project-agents", {}, open("/projects/mosaicast?tab=agents", "Browser for agents"));
+    // the knowledge net: Mosaicast's vault with a note, its links and backlinks
+    const knowledge = (page: Page) =>
+      open(
+        `/projects/mosaicast?tab=knowledge&vault=project-mosaicast&note=${encodeURIComponent("knowledge/Tile cache.md")}`,
+        "Linked from",
+      )(page);
+    await shoot("project-knowledge", {}, knowledge);
+    await shoot("project-knowledge", { phone: true }, knowledge);
     await shoot(
       "project-instructions",
       {},
@@ -762,6 +771,34 @@ async function seedTasks(api: Call) {
 }
 
 /** API tokens (one narrowed in Jourfold) and a webhook for task events. */
+/** Notes in Mosaicast's vault: settled knowledge with links, and an agent's notebook page. */
+async function seedKnowledge(api: Call) {
+  const put = (path: string, content: string) =>
+    api("PUT", `/api/v1/knowledge/vaults/project-mosaicast/note?path=${encodeURIComponent(path)}`, {
+      content,
+    });
+  await put(
+    "knowledge/Build and run.md",
+    "---\ntags: [build]\nrepos: [mosaicast-core, mosaicast-edge]\n---\n# Build and run\n\n- `./gradlew build` in mosaicast-core; the plugins build against the SDK in mosaicast-plugin-sdk.\n- The edge proxy needs the core on port 8080; start the core first.\n- Tiles are cached, see [[Tile cache]].\n",
+  );
+  await put(
+    "knowledge/Tile cache.md",
+    "---\ntags: [performance]\nrepos: [mosaicast-core]\n---\n# Tile cache\n\nTiles are cached in `TileCache` by zoom, x and y. Since the fix in t000002 the key includes the zoom level; before, every tile from zoom 14 on missed the cache.\n\n- Size: 2 GB by default, `MOSAICAST_TILE_CACHE_MB`.\n- Evicted least recently used first.\n- Thumbnails for plugins go through [[Plugin SDK|the SDK]] and the same cache.\n\n> Clear it with `DELETE /admin/cache` after changing the tile format.\n",
+  );
+  await put(
+    "knowledge/Plugin SDK.md",
+    "---\ntags: [plugins]\nrepos: [mosaicast-plugin-sdk, mosaicast-plugin-sample]\n---\n# Plugin SDK\n\nPlugins declare their slots in `plugin.json`; the core loads them at start. A plugin that renders tiles reads them through the [[Tile cache]].\n",
+  );
+  await put(
+    "knowledge/Coding conventions.md",
+    "---\nalways: true\ntags: [conventions]\n---\n# Coding conventions\n\n- Java: records for value types, no Lombok.\n- Every public SDK method has a test in mosaicast-plugin-sample.\n",
+  );
+  await put(
+    "notebook/Wind speed setting.md",
+    "# Wind speed setting\n\nThe weather plugin stores units in its own config; a global setting would need [[Plugin SDK]] support. Open question for the user: km/h by default?\n",
+  );
+}
+
 async function seedAccess(api: Call) {
   await api("POST", "/api/v1/tokens", {
     name: "home-assistant",

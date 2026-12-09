@@ -2391,3 +2391,91 @@ button.diff-gutter:hover {
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------- knowledge */
+.knowledge {
+  display: grid;
+  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .knowledge {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .knowledge-open .knowledge-note {
+    order: -1;
+  }
+}
+.knowledge-list,
+.knowledge-note {
+  min-width: 0;
+}
+.note-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.note-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 8px;
+  margin: 0 -8px;
+  background: none;
+  border: 0;
+  border-radius: 2px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.note-item:hover,
+.note-item[aria-pressed="true"] {
+  background: var(--accent-row);
+}
+.note-title {
+  font-weight: 600;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chip-sm {
+  font-size: 11px;
+  padding: 1px 6px;
+}
+.note-body {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.note-body .note-h {
+  margin: 14px 0 6px;
+  font-family: var(--font-display);
+}
+.note-body ul,
+.note-body ol {
+  padding-left: 22px;
+}
+.note-body blockquote {
+  margin: 8px 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--muted);
+}
+.wikilink {
+  color: var(--accent-text);
+}
+.wikilink-missing {
+  color: var(--muted);
+  text-decoration: underline dotted;
+}
+.note-editor {
+  min-height: 320px;
+  font-size: 13px;
+}
+.note-version {
+  max-height: 360px;
+  overflow: auto;
+}

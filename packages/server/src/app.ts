@@ -60,6 +60,7 @@ import { GitHub } from "./github.ts";
 import { Helpers } from "./helpers.ts";
 import { body, type Env, errorBody, errors, idParam, json, repoParam } from "./http.ts";
 import { Identity } from "./identity.ts";
+import { Knowledge } from "./knowledge.ts";
 import { Leases } from "./leases.ts";
 import { type LinkSocket, Links } from "./link.ts";
 import { type ApiBytes, type ApiCall, handleMcp, type ToolSet } from "./mcp-server.ts";
@@ -83,6 +84,7 @@ import { agentRoutes } from "./routes-agents.ts";
 import { boxRoutes, followRoutes } from "./routes-boxes.ts";
 import { changesRoutes, changesTools } from "./routes-changes.ts";
 import { gitRoutes } from "./routes-git.ts";
+import { knowledgeBoxRoutes, knowledgeRoutes, knowledgeTools } from "./routes-knowledge.ts";
 import { portRoutes } from "./routes-ports.ts";
 import { runnerRoutes } from "./routes-runners.ts";
 import { rustdeskAbRoutes } from "./routes-rustdesk-ab.ts";
@@ -118,6 +120,8 @@ export interface AppOptions {
   host?: { kvm: boolean; gpu: boolean };
   /** Where snapshot repositories live; default: a temporary folder (tests). */
   snapshotDir?: string;
+  /** Where the knowledge vaults (git repositories) live; default: a temporary folder (tests). */
+  knowledgeDir?: string;
   /** Where new versions are looked up (default: GitHub releases); off with lockedOff. */
   updates?: { source?: UpdateSource; lockedOff?: boolean };
   /** Where "What's new" starts for users from before (the demo); default: the last release without it. */
@@ -259,6 +263,11 @@ export function createApp(opts: AppOptions) {
   const sessions = new Sessions(db, hub);
   const questions = new Questions(db, hub, sessions);
   const links = new Links(db, sessions, questions, agents);
+  const knowledge = new Knowledge(
+    db,
+    opts.knowledgeDir ?? mkdtempSync(join(tmpdir(), "agentbox-knowledge-")),
+    questions,
+  );
   const push = new Push(db, vault);
   const ports = new Ports(db, projects, boxes, links, settings);
   const identity = new Identity(db, settings, githubService);
@@ -345,8 +354,37 @@ export function createApp(opts: AppOptions) {
       }
     },
     taskGroup: (id) => taskService.projectOfGroup(id),
+    vault: (id) => {
+      try {
+        knowledge.vault(id);
+      } catch {
+        return null;
+      }
+      return knowledge.projectOf(id) ?? undefined;
+    },
+    proposal: (id) => {
+      try {
+        const vid = knowledge.proposal(id).vault;
+        return knowledge.projectOf(vid) ?? undefined;
+      } catch {
+        return null;
+      }
+    },
   };
   agents.onChange = (p) => links.pushConfig(p);
+  knowledge.onChange = (p) => links.pushConfig(p);
+  agents.knowledgeOf = (id) => {
+    const vaults = knowledge.vaultsFor(id, null);
+    return {
+      vaults: vaults.map((v) => ({
+        id: v.id,
+        name: v.name,
+        level: v.level,
+        own: v.project === id,
+      })),
+      always: knowledge.alwaysFor(id),
+    };
+  };
   follows.effectiveAgents = (p) => ({ agents: agents.effective(p), browser: agents.browser(p) });
   const projectName = (id: string) => {
     try {
@@ -449,7 +487,9 @@ export function createApp(opts: AppOptions) {
   };
   const answered = questions.onAnswered;
   questions.onAnswered = (q, request) => {
-    answered(q, request);
+    if (request?.includes(":knowledge:")) {
+      if (q.answeredBy) knowledge.answered(request, q.answer?.option ?? null, q.answeredBy);
+    } else answered(q, request);
     webhooks.emit("question.answered", q.project, { question: q });
   };
   sessions.onError = (x) => webhooks.emit("session.error", x.project, { session: x });
@@ -811,6 +851,7 @@ export function createApp(opts: AppOptions) {
       const loc = boxes.locationOf(id);
       if (loc && !boxes.runner(loc)?.docker) runners.purgeLater(loc, id);
       projects.remove(id, c.get("actor"));
+      knowledge.forgetProject(id);
       snapshots.drop(id);
       spaces.release(id);
       helpers.pruneShared();
@@ -973,6 +1014,8 @@ export function createApp(opts: AppOptions) {
   // ---- templates
   const templates = new Templates(db, settings);
   templateRoutes(app, templates, (id) => ({ p: projects.get(id), helpers: helpers.list(id) }));
+  knowledgeRoutes(app, knowledge);
+  knowledgeBoxRoutes(app, knowledge, sessions);
 
   // ---- quickstart
   app.openapi(
@@ -1338,7 +1381,7 @@ export function createApp(opts: AppOptions) {
   });
 
   // MCP for external agents: each tool calls the REST API above with the caller's credentials.
-  const mcpTools: ToolSet[] = [taskTools, changesTools, templateTools, searchTools];
+  const mcpTools: ToolSet[] = [taskTools, changesTools, templateTools, searchTools, knowledgeTools];
   app.all(MCP_PATH, async (c) => {
     const auth = c.req.header("authorization");
     const cookie = c.req.header("cookie");
@@ -1414,6 +1457,7 @@ export function createApp(opts: AppOptions) {
       rustdeskAb,
       runners,
       snapshots,
+      knowledge,
     },
   });
 }

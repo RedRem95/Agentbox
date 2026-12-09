@@ -495,6 +495,30 @@ maker (Apple, Google, Mozilla), end-to-end encrypted; **without text**, a device
 project and that it needs you. On an iPhone, notifications arrive only in the app from the home
 screen (iOS 16.4 or later).
 
+## Knowledge
+
+Agents forget everything between sessions; the knowledge net keeps what they and you learn, per
+project and across projects. It is a set of **vaults** of Markdown notes, the way Obsidian writes
+them: `[[wiki links]]`, frontmatter, `#tags`.
+
+- **Vaults** live on the server, one git repository each (`<data>/knowledge/<id>`, or
+  `AGENTBOX_KNOWLEDGE_DIR`). Every project has its own vault (`project-<id>`); every commit says
+  who wrote it, and a note's history is its git log.
+- **Two areas:** `notebook/` is the agents' scratch pad (findings, plans, open questions); they
+  write and delete there freely. `knowledge/` holds what is settled (decisions and why, how to
+  build and run things, pitfalls, conventions, contracts between repositories); people write it,
+  agents propose changes to it.
+- **Agents** reach the vaults through the MCP server `agentbox`: `knowledge_vaults`,
+  `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write`, `notebook_delete`.
+  Their instructions name the vaults and what they may do there. agentbox checks every call:
+  agents only write `notebook/`, and refuses notes that look like credentials.
+- **People** read and write notes in Project › Knowledge: search, rendered links and backlinks,
+  history, editing. Changes carry the hash of the version they are based on, so nobody
+  overwrites a change they haven't seen.
+- **API:** `/api/v1/knowledge/vaults[/{id}]`, `…/notes`, `…/note?path=`, `…/history`,
+  `…/version`, `/api/v1/knowledge/search`, `/api/v1/projects/{id}/knowledge`; MCP for external
+  agents: `knowledge_search`, `knowledge_read`.
+
 ## Tasks
 
 A task is a prompt for one agent in one project: from Project › Tasks, the API, the MCP server
