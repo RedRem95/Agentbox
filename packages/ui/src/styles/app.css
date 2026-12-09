@@ -2479,3 +2479,26 @@ button.diff-gutter:hover {
   max-height: 360px;
   overflow: auto;
 }
+.pre.note-diff {
+  max-height: 460px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-diff-line {
+  display: block;
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 720px) {
+  .rule-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.proposals-waiting .note-title {
+  color: var(--hot);
+}

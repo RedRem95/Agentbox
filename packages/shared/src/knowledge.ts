@@ -21,8 +21,8 @@ export type KnowledgeLevel = z.infer<typeof knowledgeLevelSchema>;
 export const KNOWLEDGE_LEVEL_LABELS: Record<KnowledgeLevel, string> = {
   none: "No access",
   read: "Read",
-  notebook: "Read and write the notebook",
-  propose: "Notebook, and propose knowledge changes",
+  notebook: "Read, notebook",
+  propose: "Read, notebook, propose",
 };
 
 export const atLeast = (have: KnowledgeLevel, need: KnowledgeLevel) =>

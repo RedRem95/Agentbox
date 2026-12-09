@@ -57,6 +57,34 @@ async function completeTask(task: string): Promise<void> {
   }).catch(() => {});
 }
 
+/** A knowledge proposal like the MCP tool `knowledge_propose` makes, in the project's own vault. */
+async function proposeKnowledge(): Promise<string> {
+  const url = process.env.AGENTBOX_SERVER_URL;
+  const token = process.env.AGENTBOX_TOKEN;
+  if (!url || !token) return "no connection";
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const session = process.env.AGENTBOX_SESSION;
+  const vaults = (await (
+    await fetch(`${url}/api/v1/box/knowledge/vaults?session=${session ?? ""}`, { headers })
+  ).json()) as { id: string; kind: string }[];
+  const own = vaults.find((v) => v.kind === "project");
+  if (!own) return "no vault";
+  const res = await fetch(`${url}/api/v1/box/knowledge/proposals`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      vault: own.id,
+      path: "knowledge/Tile cache.md",
+      content:
+        "---\ntags: [performance]\nrepos: [mosaicast-core]\n---\n# Tile cache\n\nTiles are cached in `TileCache` by zoom, x and y. Since the fix in t000002 the key includes the zoom level; before, every tile from zoom 14 on missed the cache.\n\n- Size: 2 GB by default, `MOSAICAST_TILE_CACHE_MB`.\n- Evicted least recently used first; entries older than 7 days go at start.\n- Thumbnails for plugins go through [[Plugin SDK|the SDK]] and the same cache.\n\n> Clear it with `DELETE /admin/cache` after changing the tile format.\n",
+      reason:
+        "Found in TileCache.java: entries older than 7 days are dropped when the core starts.",
+      session,
+    }),
+  });
+  return res.ok ? "proposed" : `failed (${res.status})`;
+}
+
 export function runFakeAgent(): void {
   const sessions = new Set<string>();
   const cancelled = new Set<string>();
@@ -169,6 +197,10 @@ export function runFakeAgent(): void {
           );
           return stop();
         }
+      }
+      if (lower.includes("remember")) {
+        const r = await proposeKnowledge();
+        await say("agent_thought_chunk", `Proposed a note for the knowledge vault: ${r}.`);
       }
       if (lower.includes("ask")) {
         const answer = await askUser("Which database should the tests use?", [

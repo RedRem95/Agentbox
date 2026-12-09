@@ -37,6 +37,7 @@ const SETTINGS: [string, string][] = [
   ["git", "Git"],
   ["tasks", "Tasks"],
   ["templates", "Templates"],
+  ["knowledge", "Knowledge"],
   ["runners", "Runners"],
   ["tokens", "Tokens"],
   ["webhooks", "Webhooks"],
@@ -48,6 +49,7 @@ const PROJECT_TABS: [string, string][] = [
   ["overview", "Overview"],
   ["tasks", "Tasks"],
   ["changes", "Changes"],
+  ["knowledge", "Knowledge"],
   ["terminal", "Terminal"],
   ["agents", "Agents"],
   ["general", "General"],
@@ -216,6 +218,18 @@ export function Palette({ onClose }: { onClose: () => void }) {
     staleTime: 10_000,
   });
 
+  const notes = useQuery({
+    queryKey: ["note-search", "all", debounced],
+    queryFn: () => api.searchNotes(debounced),
+    enabled: [...debounced].length >= 3,
+    staleTime: 10_000,
+  });
+  const vaults = useQuery({
+    queryKey: ["knowledge-vaults"],
+    queryFn: api.knowledgeVaults,
+    enabled: [...debounced].length >= 3,
+  });
+
   const path = router.state.location.pathname;
   const currentProject = path.match(/^\/projects\/([^/]+)$/)?.[1];
 
@@ -311,12 +325,37 @@ export function Palette({ onClose }: { onClose: () => void }) {
     }
     const out = [...groups.values()].flat();
     if (words.length && debounced === q.trim()) {
+      const vaultOf = new Map((vaults.data ?? []).map((v) => [v.id, v]));
+      for (const h of (notes.data ?? []).slice(0, 6)) {
+        const v = vaultOf.get(h.vault);
+        const search = `vault=${encodeURIComponent(h.vault)}&note=${encodeURIComponent(h.path)}`;
+        out.push({
+          key: `n:${h.vault}:${h.path}`,
+          group: "Notes",
+          label: `${h.title} · ${v?.name ?? h.vault}`,
+          icon: "repo",
+          href: v?.project
+            ? `/projects/${v.project}?tab=knowledge&${search}`
+            : `/settings?tab=knowledge&${search}`,
+          snippet: h.snippet,
+        });
+      }
       for (const r of (messages.data?.results ?? []).slice(0, 8)) {
         out.push(messageItem(r));
       }
     }
     return out;
-  }, [q, debounced, projects.data, sessions.data, tasks.data, messages.data, currentProject]);
+  }, [
+    q,
+    debounced,
+    projects.data,
+    sessions.data,
+    tasks.data,
+    messages.data,
+    notes.data,
+    vaults.data,
+    currentProject,
+  ]);
 
   // a new query starts at the top
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the query changes

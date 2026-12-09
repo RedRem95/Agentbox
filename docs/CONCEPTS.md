@@ -502,21 +502,36 @@ project and across projects. It is a set of **vaults** of Markdown notes, the wa
 them: `[[wiki links]]`, frontmatter, `#tags`.
 
 - **Vaults** live on the server, one git repository each (`<data>/knowledge/<id>`, or
-  `AGENTBOX_KNOWLEDGE_DIR`). Every project has its own vault (`project-<id>`); every commit says
-  who wrote it, and a note's history is its git log.
+  `AGENTBOX_KNOWLEDGE_DIR`). Every project has its own vault (`project-<id>`); **global vaults**
+  (Settings › Knowledge), like coding standards or a topic, reach several projects. Every commit
+  says who wrote it, and a note's history is its git log.
+- **Who may do what** is set per vault: rules for a project (or every project) and an agent (or
+  every agent), each one of no access, read, read and write the notebook, or that plus propose.
+  The most specific rule wins. Without rules, a project's agents may propose in their own vault
+  and see no other; a new global vault starts with "every project reads".
 - **Two areas:** `notebook/` is the agents' scratch pad (findings, plans, open questions); they
   write and delete there freely. `knowledge/` holds what is settled (decisions and why, how to
   build and run things, pitfalls, conventions, contracts between repositories); people write it,
   agents propose changes to it.
+- **Proposals:** an agent's change to `knowledge/` waits for a person, like a permission request:
+  a question with the diff (in the session, Needs you and notifications) and in Project ›
+  Knowledge. Approved, it is committed with the agent as author; if the note changed in the
+  meantime, it ends as a conflict and nothing is overwritten. The agent's session is told either
+  way. A vault can apply proposals without asking.
+- **Always:** a `knowledge/` note with `always: true` in its frontmatter goes into the
+  instructions of every agent that may read its vault (up to 12,000 characters per project), for
+  rules that must apply without searching, like coding standards.
 - **Agents** reach the vaults through the MCP server `agentbox`: `knowledge_vaults`,
-  `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write`, `notebook_delete`.
+  `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write`, `notebook_delete`,
+  `knowledge_propose`, `knowledge_proposals`.
   Their instructions name the vaults and what they may do there. agentbox checks every call:
   agents only write `notebook/`, and refuses notes that look like credentials.
-- **People** read and write notes in Project › Knowledge: search, rendered links and backlinks,
-  history, editing. Changes carry the hash of the version they are based on, so nobody
+- **People** read and write notes in Project › Knowledge and Settings › Knowledge: search,
+  rendered links and backlinks, history, editing, proposals to approve; Ctrl+K finds notes too. Changes carry the hash of the version they are based on, so nobody
   overwrites a change they haven't seen.
 - **API:** `/api/v1/knowledge/vaults[/{id}]`, `…/notes`, `…/note?path=`, `…/history`,
-  `…/version`, `/api/v1/knowledge/search`, `/api/v1/projects/{id}/knowledge`; MCP for external
+  `…/version`, `…/rules`, `/api/v1/knowledge/search`, `/api/v1/knowledge/proposals[/{id}/decide]`,
+  `/api/v1/projects/{id}/knowledge`; MCP for external
   agents: `knowledge_search`, `knowledge_read`.
 
 ## Tasks

@@ -532,6 +532,23 @@ async function main() {
       )(page);
     await shoot("project-knowledge", {}, knowledge);
     await shoot("project-knowledge", { phone: true }, knowledge);
+    const [proposal] = (await api("GET", "/api/v1/knowledge/proposals?state=open")) as {
+      id: number;
+    }[];
+    await shoot(
+      "project-knowledge-proposal",
+      {},
+      open(
+        `/projects/mosaicast?tab=knowledge&vault=project-mosaicast&note=${encodeURIComponent(`+proposal:${proposal?.id}`)}`,
+        "Approve",
+      ),
+    );
+    await shoot("settings-knowledge", {}, open("/settings?tab=knowledge", "New global vault"));
+    await shoot(
+      "settings-knowledge-vault",
+      {},
+      open("/settings?tab=knowledge&vault=coding-standards", "Who may do what"),
+    );
     await shoot(
       "project-instructions",
       {},
@@ -790,13 +807,51 @@ async function seedKnowledge(api: Call) {
     "---\ntags: [plugins]\nrepos: [mosaicast-plugin-sdk, mosaicast-plugin-sample]\n---\n# Plugin SDK\n\nPlugins declare their slots in `plugin.json`; the core loads them at start. A plugin that renders tiles reads them through the [[Tile cache]].\n",
   );
   await put(
-    "knowledge/Coding conventions.md",
-    "---\nalways: true\ntags: [conventions]\n---\n# Coding conventions\n\n- Java: records for value types, no Lombok.\n- Every public SDK method has a test in mosaicast-plugin-sample.\n",
-  );
-  await put(
     "notebook/Wind speed setting.md",
     "# Wind speed setting\n\nThe weather plugin stores units in its own config; a global setting would need [[Plugin SDK]] support. Open question for the user: km/h by default?\n",
   );
+  // a global vault every project reads; Mosaicast's Claude may also keep notes there
+  await api("POST", "/api/v1/knowledge/vaults", {
+    id: "coding-standards",
+    name: "Coding standards",
+    description: "Conventions for every project",
+  });
+  await api(
+    "PUT",
+    `/api/v1/knowledge/vaults/coding-standards/note?path=${encodeURIComponent("knowledge/Java.md")}`,
+    {
+      content:
+        "---\nalways: true\ntags: [java]\n---\n# Java\n\n- Records for value types, no Lombok.\n- Every public SDK method has a test.\n",
+    },
+  );
+  await api(
+    "PUT",
+    `/api/v1/knowledge/vaults/coding-standards/note?path=${encodeURIComponent("knowledge/Commits.md")}`,
+    { content: "# Commits\n\nImperative subject, at most 72 characters; the why in the body.\n" },
+  );
+  await api("PUT", "/api/v1/knowledge/vaults/coding-standards/rules", {
+    rules: [
+      { project: "*", agent: "*", level: "read" },
+      { project: "mosaicast", agent: "claude", level: "notebook" },
+      { project: "greenhouse", agent: "*", level: "none" },
+    ],
+  });
+  // an agent proposes a change to knowledge/ (the fake agent does on "remember")
+  const sessions = (await api("GET", "/api/v1/sessions?project=mosaicast")) as {
+    id: string;
+    name: string;
+  }[];
+  const edge = sessions.find((x) => x.name === "mosaicast-edge");
+  if (!edge) throw new Error("no session mosaicast-edge");
+  await api("POST", `/api/v1/sessions/${edge.id}/prompt`, {
+    text: "Remember what you found out about the tile cache.",
+  });
+  for (let i = 0; i < 100; i++) {
+    const open = (await api("GET", "/api/v1/knowledge/proposals?state=open")) as unknown[];
+    if (open.length) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("no knowledge proposal");
 }
 
 async function seedAccess(api: Call) {

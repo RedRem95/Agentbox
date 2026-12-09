@@ -436,6 +436,64 @@ function registerKnowledgeTools(server: McpServer): void {
   );
 
   server.registerTool(
+    "knowledge_propose",
+    {
+      description:
+        "Propose a change to a vault's knowledge/ (what holds: decisions and why, how to build and run, pitfalls, conventions). A person approves it, so give a short reason. content null deletes the note. Pass the hash from knowledge_read when you change an existing note. You learn the decision with knowledge_proposals.",
+      inputSchema: {
+        vault,
+        path: z.string().describe("knowledge/<folder>/<name>.md"),
+        content: z.string().max(200_000).nullable(),
+        reason: z.string().max(2000).describe("Why: what you found out, and where"),
+        base: z.string().optional(),
+      },
+    },
+    safe(async ({ vault: v, path, content, reason, base }) => {
+      const p = (await call("POST", "/api/v1/box/knowledge/proposals", {
+        vault: v ?? ownVault(),
+        path,
+        content,
+        reason,
+        ...(base ? { base } : {}),
+        session: process.env.AGENTBOX_SESSION ?? null,
+      })) as { id: number; state: string };
+      return text(
+        p.state === "applied"
+          ? `Applied right away (this vault takes proposals without asking). Proposal ${p.id}.`
+          : `Proposal ${p.id} is waiting for a person. Keep working; check knowledge_proposals later.`,
+      );
+    }),
+  );
+
+  server.registerTool(
+    "knowledge_proposals",
+    {
+      description:
+        "This project's knowledge proposals and their state: open, applied, rejected, conflict.",
+      inputSchema: { state: z.enum(["open", "applied", "rejected", "conflict"]).optional() },
+    },
+    safe(async ({ state }) => {
+      const ps = (await call("GET", `/api/v1/box/knowledge/proposals?${q({ state })}`)) as {
+        id: number;
+        vault: string;
+        path: string;
+        state: string;
+        decidedBy: { name: string } | null;
+        createdAt: string;
+      }[];
+      if (!ps.length) return text("No proposals.");
+      return text(
+        ps
+          .map(
+            (p) =>
+              `#${p.id} ${p.vault}:${p.path} – ${p.state}${p.decidedBy ? ` (${p.decidedBy.name})` : ""}`,
+          )
+          .join("\n"),
+      );
+    }),
+  );
+
+  server.registerTool(
     "notebook_delete",
     {
       description: "Delete a note in a vault's notebook/ (it stays in the vault's history).",

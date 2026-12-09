@@ -20,6 +20,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   in the MCP server `agentbox`, and their instructions name the vaults. API:
   `/api/v1/knowledge/…`, `/api/v1/projects/{id}/knowledge`; MCP: `knowledge_search`,
   `knowledge_read`. Data: `<data>/knowledge` (`AGENTBOX_KNOWLEDGE_DIR`).
+- Knowledge proposals: agents change `knowledge/` with `knowledge_propose`; a person approves or
+  rejects the diff (as a question, or in Project › Knowledge), changed notes end as conflicts, and
+  the session is told. A vault can apply proposals without asking.
+- Settings › Knowledge: global vaults (e.g. coding standards for every project), per-vault rules
+  for which project's agents may read, write the notebook or propose, and auto-approve. Notes
+  with `always: true` go into the agents' instructions. Ctrl+K finds notes.
 
 ## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
 

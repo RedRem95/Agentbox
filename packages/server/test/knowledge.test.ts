@@ -160,4 +160,154 @@ describe("knowledge vaults", () => {
     expect(instructions).toContain("project-demo (Demo: read, notebook, proposals)");
     expect(instructions).toContain("knowledge_propose");
   });
+
+  test("agents propose changes to knowledge/; a person approves or rejects them", async () => {
+    const { s, box, session } = ctx;
+    const sid = session.id;
+    const before = (await s.call("GET", note("knowledge/Ports.md"))).data;
+    const proposed = await box("POST", "/api/v1/box/knowledge/proposals", {
+      vault: "project-demo",
+      path: "knowledge/Ports.md",
+      content: `${before.content}The preview build uses 8100.\n`,
+      reason: "Found while starting the preview",
+      base: before.hash,
+      session: sid,
+    });
+    expect(proposed.status).toBe(200);
+    expect(proposed.data.state).toBe("open");
+    // it is a question for a person, with the diff
+    const question = async (id: number) =>
+      ((await s.call("GET", `/api/v1/questions?session=${sid}`)).data as { id: number }[]).find(
+        (x) => x.id === id,
+        // biome-ignore lint/suspicious/noExplicitAny: test convenience
+      ) as any;
+    const q = await question(proposed.data.question);
+    expect(q).toMatchObject({ kind: "permission", needsHuman: true, session: sid });
+    expect(q.text).toContain("knowledge/Ports.md");
+    expect(q.detail).toContain("+ The preview build uses 8100.");
+    // nothing changed yet
+    expect((await s.call("GET", note("knowledge/Ports.md"))).data.content).not.toContain("8100");
+    const answered = await s.call("POST", `/api/v1/questions/${q.id}/answer`, {
+      option: "approve",
+    });
+    expect(answered.status).toBe(200);
+    const after = (await s.call("GET", note("knowledge/Ports.md"))).data;
+    expect(after.content).toContain("8100");
+    expect(after.updatedBy).toBe("claude (approved by admin)");
+    const p1 = (await s.call("GET", "/api/v1/knowledge/proposals?vault=project-demo")).data[0];
+    expect(p1).toMatchObject({ state: "applied", agent: "claude", decidedBy: { name: "admin" } });
+
+    // rejected in the Knowledge tab: the question closes, the note stays
+    const second = await box("POST", "/api/v1/box/knowledge/proposals", {
+      vault: "project-demo",
+      path: "knowledge/Ports.md",
+      content: null,
+      reason: "Outdated",
+      session: sid,
+    });
+    const rejected = await s.call("POST", `/api/v1/knowledge/proposals/${second.data.id}/decide`, {
+      approve: false,
+    });
+    expect(rejected.data.state).toBe("rejected");
+    expect((await question(second.data.question)).state).toBe("cancelled");
+    expect((await s.call("GET", note("knowledge/Ports.md"))).status).toBe(200);
+
+    // approved after the note changed: a conflict, nothing overwritten
+    const third = await box("POST", "/api/v1/box/knowledge/proposals", {
+      vault: "project-demo",
+      path: "knowledge/Ports.md",
+      content: "# Ports\n\nShort.\n",
+      reason: "Shorter",
+      session: sid,
+    });
+    const now = (await s.call("GET", note("knowledge/Ports.md"))).data;
+    await s.call("PUT", note("knowledge/Ports.md"), {
+      content: `${now.content}Edited.\n`,
+      base: now.hash,
+    });
+    const late = await s.call("POST", `/api/v1/knowledge/proposals/${third.data.id}/decide`, {
+      approve: true,
+    });
+    expect(late.data.state).toBe("conflict");
+    expect((await s.call("GET", note("knowledge/Ports.md"))).data.content).toContain("Edited.");
+
+    // the session hears about decisions
+    const events = (await s.call("GET", `/api/v1/sessions/${sid}/events`)).data as {
+      kind: string;
+      data: { text?: string };
+    }[];
+    expect(events.filter((e) => e.kind === "system").map((e) => e.data.text)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("applied"),
+        expect.stringContaining("rejected by admin"),
+        expect.stringContaining("not applied"),
+      ]),
+    );
+
+    // with auto-approve, proposals go in at once
+    await s.call("PATCH", "/api/v1/knowledge/vaults/project-demo", { autoApprove: true });
+    const auto = await box("POST", "/api/v1/box/knowledge/proposals", {
+      vault: "project-demo",
+      path: "knowledge/Deploy.md",
+      content: "# Deploy\n\nWith the release workflow.\n",
+      reason: "New",
+      session: sid,
+    });
+    expect(auto.data.state).toBe("applied");
+    expect(auto.data.question).toBeNull();
+    await s.call("PATCH", "/api/v1/knowledge/vaults/project-demo", { autoApprove: false });
+  });
+
+  test("global vaults: every project reads them, rules decide more, always notes reach the instructions", async () => {
+    const { s, box, session } = ctx;
+    const sid = session.id;
+    const made = await s.call("POST", "/api/v1/knowledge/vaults", {
+      id: "standards",
+      name: "Coding standards",
+      description: "For every project",
+    });
+    expect(made.status).toBe(201);
+    expect(
+      (await s.call("POST", "/api/v1/knowledge/vaults", { id: "project-x", name: "X" })).status,
+    ).toBe(400);
+    await s.call("PUT", "/api/v1/knowledge/vaults/standards/note?path=knowledge%2FJava.md", {
+      content: "---\nalways: true\n---\n# Java\n\nRecords for value types.\n",
+    });
+    const levels = async () =>
+      (await box("GET", `/api/v1/box/knowledge/vaults?session=${sid}`)).data.map(
+        (v: { id: string; level: string }) => `${v.id}:${v.level}`,
+      );
+    expect(await levels()).toEqual(["project-demo:propose", "standards:read"]);
+    const write = () =>
+      box("PUT", "/api/v1/box/knowledge/note", {
+        vault: "standards",
+        path: "notebook/Idea.md",
+        content: "x",
+        session: sid,
+      });
+    expect((await write()).status).toBe(403);
+    // claude in demo may write its notebook; everyone else still only reads
+    const rules = await s.call("PUT", "/api/v1/knowledge/vaults/standards/rules", {
+      rules: [
+        { project: "*", agent: "*", level: "read" },
+        { project: "demo", agent: "claude", level: "notebook" },
+        { project: "other", agent: "*", level: "none" },
+      ],
+    });
+    expect(rules.status).toBe(200);
+    expect(await levels()).toEqual(["project-demo:propose", "standards:notebook"]);
+    expect((await write()).status).toBe(200);
+    expect(ctx.app.services.knowledge.level("standards", "other", "claude")).toBe("none");
+    expect(ctx.app.services.knowledge.level("standards", "demo", "codex")).toBe("read");
+
+    const instructions = ctx.app.services.agents.boxConfig("demo").instructions;
+    expect(instructions).toContain("### Always applies");
+    expect(instructions).toContain("Records for value types.");
+    expect(ctx.app.services.agents.boxConfig("other").instructions).not.toContain(
+      "Records for value types.",
+    );
+
+    expect((await s.call("DELETE", "/api/v1/knowledge/vaults/standards")).status).toBe(200);
+    expect((await s.call("DELETE", "/api/v1/knowledge/vaults/project-demo")).status).toBe(400);
+  });
 });

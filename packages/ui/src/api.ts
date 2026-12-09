@@ -26,6 +26,8 @@ import type {
   HelperInput,
   HelperPatch,
   InstructionsSettings,
+  KnowledgeProposal,
+  KnowledgeRule,
   KnowledgeVault,
   Lease,
   Meta,
@@ -308,6 +310,29 @@ export const api = {
       "GET",
       `/api/v1/knowledge/vaults/${enc(vault)}/version?path=${enc(path)}&commit=${enc(commit)}`,
     ),
+  createVault: (v: { id: string; name: string; description: string }) =>
+    request<KnowledgeVault>("POST", "/api/v1/knowledge/vaults", v),
+  updateVault: (
+    id: string,
+    patch: { name?: string; description?: string; autoApprove?: boolean },
+  ) => request<KnowledgeVault>("PATCH", `/api/v1/knowledge/vaults/${enc(id)}`, patch),
+  deleteVault: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/api/v1/knowledge/vaults/${enc(id)}`),
+  vaultRules: (id: string) =>
+    request<{ rules: KnowledgeRule[] }>("GET", `/api/v1/knowledge/vaults/${enc(id)}/rules`),
+  setVaultRules: (id: string, rules: KnowledgeRule[]) =>
+    request<{ rules: KnowledgeRule[] }>("PUT", `/api/v1/knowledge/vaults/${enc(id)}/rules`, {
+      rules,
+    }),
+  proposals: (q: { vault?: string; state?: string } = {}) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
+    return request<KnowledgeProposal[]>(
+      "GET",
+      `/api/v1/knowledge/proposals${qs.size ? `?${qs}` : ""}`,
+    );
+  },
+  decideProposal: (id: number, approve: boolean) =>
+    request<KnowledgeProposal>("POST", `/api/v1/knowledge/proposals/${id}/decide`, { approve }),
   searchNotes: (q: string, vault?: string) =>
     request<NoteSearchHit[]>(
       "GET",

@@ -108,12 +108,14 @@ export const settingsRoute = createRoute({
   path: "/settings",
   validateSearch: (
     s: Record<string, unknown>,
-  ): { tab?: SettingsTab; plugin?: string; github?: string } => ({
+  ): { tab?: SettingsTab; plugin?: string; github?: string; vault?: string; note?: string } => ({
     ...(SETTINGS_TABS.includes(s.tab as SettingsTab) && s.tab !== "general"
       ? { tab: s.tab as SettingsTab }
       : {}),
     ...(str(s.plugin) ? { plugin: str(s.plugin) } : {}),
     ...(str(s.github) ? { github: str(s.github) } : {}),
+    ...(s.tab === "knowledge" && str(s.vault) ? { vault: str(s.vault) } : {}),
+    ...(s.tab === "knowledge" && str(s.note) ? { note: str(s.note) } : {}),
   }),
   component: SettingsPage,
 });

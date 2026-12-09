@@ -1,20 +1,28 @@
 import {
+  AGENT_IDS,
+  type AgentId,
+  KNOWLEDGE_LEVEL_LABELS,
+  KNOWLEDGE_LEVELS,
+  type KnowledgeLevel,
+  type KnowledgeRule,
+  type KnowledgeVault,
   MATCH_END,
   MATCH_START,
   type Note,
   type NoteSummary,
   type Project,
-  type ProjectVault,
 } from "@agentbox/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { api } from "../api.ts";
-import { ago, ErrorAlert, Field, Spinner, useToast } from "../components.tsx";
+import { ago, ErrorAlert, Field, Spinner, Switch, useToast } from "../components.tsx";
+import { agentName } from "./Sessions.tsx";
 
 /**
- * Project › Knowledge (docs/CONCEPTS.md › Knowledge): the vaults this project's agents reach,
- * their notes rendered with [[links]] and backlinks, search, history, and editing for people.
+ * Knowledge (docs/CONCEPTS.md › Knowledge): Project › Knowledge shows the vaults a project's
+ * agents reach, Settings › Knowledge all vaults with who may do what. Both browse notes (rendered
+ * with [[links]] and backlinks), search, history, editing, and agents' proposals to approve.
  */
 
 const LEVEL_SHORT: Record<string, string> = {
@@ -22,6 +30,8 @@ const LEVEL_SHORT: Record<string, string> = {
   notebook: "agents read, write the notebook",
   propose: "agents read, write the notebook, propose",
 };
+
+type AnyVault = KnowledgeVault & { level?: KnowledgeLevel };
 
 export function KnowledgeTab({
   p,
@@ -49,23 +59,54 @@ export function KnowledgeTab({
   if (vaults.isError) return <ErrorAlert error={vaults.error} />;
   if (!vault) return <p className="muted">No vault is open to this project's agents.</p>;
   return (
-    <div className={`knowledge${wantNote ? " knowledge-open" : ""}`}>
+    <VaultBrowser
+      vaults={vaults.data ?? []}
+      vault={vault}
+      note={wantNote}
+      ownProject={p.id}
+      open={open}
+    />
+  );
+}
+
+/** A vault's notes on the left, the open note (or proposal, editor) on the right. */
+export function VaultBrowser({
+  vaults,
+  vault,
+  note,
+  ownProject,
+  open,
+  title = "Knowledge",
+}: {
+  vaults: AnyVault[];
+  vault: AnyVault;
+  note: string | null;
+  ownProject?: string;
+  open: (vault: string, note: string | null) => void;
+  title?: string;
+}) {
+  const proposalId = note?.startsWith("+proposal:") ? Number(note.slice(10)) : null;
+  return (
+    <div className={`knowledge${note ? " knowledge-open" : ""}`}>
       <NoteList
-        p={p}
-        vaults={vaults.data ?? []}
+        vaults={vaults}
         vault={vault}
-        selected={wantNote}
+        selected={note}
+        ownProject={ownProject}
+        title={title}
         onVault={(v) => open(v, null)}
         onOpen={(n) => open(vault.id, n)}
       />
       <section className="card knowledge-note">
-        {wantNote === "+new" ? (
+        {note === "+new" ? (
           <NoteEditor vault={vault.id} note={null} onDone={(path) => open(vault.id, path)} />
-        ) : wantNote ? (
+        ) : proposalId ? (
+          <ProposalView key={proposalId} id={proposalId} onOpen={(n) => open(vault.id, n)} />
+        ) : note ? (
           <NoteView
-            key={wantNote}
+            key={note}
             vault={vault.id}
-            path={wantNote}
+            path={note}
             onOpen={(n) => open(vault.id, n)}
             onGone={() => open(vault.id, null)}
           />
@@ -74,8 +115,9 @@ export function KnowledgeTab({
             <h2 className="h2">{vault.name}</h2>
             {vault.description && <span className="small muted">{vault.description}</span>}
             <span className="small muted">
-              {vault.kind === "project" ? "This project's own vault" : "A global vault"} ·{" "}
-              {LEVEL_SHORT[vault.level] ?? vault.level} · {vault.notes} notes
+              {vault.kind === "project" ? "A project's own vault" : "A global vault"}
+              {vault.level ? ` · ${LEVEL_SHORT[vault.level] ?? vault.level}` : ""} · {vault.notes}{" "}
+              notes
             </span>
             <p className="small">
               <strong>knowledge/</strong> holds what is settled: decisions, how to build and run
@@ -91,22 +133,28 @@ export function KnowledgeTab({
 }
 
 function NoteList({
-  p,
   vaults,
   vault,
   selected,
+  ownProject,
+  title,
   onVault,
   onOpen,
 }: {
-  p: Project;
-  vaults: ProjectVault[];
-  vault: ProjectVault;
+  vaults: AnyVault[];
+  vault: AnyVault;
   selected: string | null;
+  ownProject?: string;
+  title: string;
   onVault: (id: string) => void;
   onOpen: (path: string) => void;
 }) {
   const [q, setQ] = useState("");
   const notes = useQuery({ queryKey: ["notes", vault.id], queryFn: () => api.notes(vault.id) });
+  const waiting = useQuery({
+    queryKey: ["proposals", vault.id, "open"],
+    queryFn: () => api.proposals({ vault: vault.id, state: "open" }),
+  });
   const hits = useQuery({
     queryKey: ["note-search", vault.id, q],
     queryFn: () => api.searchNotes(q, vault.id),
@@ -119,7 +167,7 @@ function NoteList({
   return (
     <section className="card knowledge-list">
       <div className="head">
-        <h2 className="h2">Knowledge</h2>
+        <h2 className="h2">{title}</h2>
         <button type="button" className="link" onClick={() => onOpen("+new")}>
           New note
         </button>
@@ -135,12 +183,37 @@ function NoteList({
             >
               {vaults.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.project === p.id ? `${v.name} (this project)` : v.name}
+                  {v.project && v.project === ownProject ? `${v.name} (this project)` : v.name}
                 </option>
               ))}
             </select>
           )}
         </Field>
+      )}
+      {(waiting.data?.length ?? 0) > 0 && (
+        <div className="stack proposals-waiting" style={{ gap: 4 }}>
+          <span className="kicker">{`// waiting for you (${waiting.data?.length})`}</span>
+          <div className="note-items">
+            {waiting.data?.map((pr) => (
+              <button
+                key={pr.id}
+                type="button"
+                className="note-item"
+                aria-pressed={selected === `+proposal:${pr.id}`}
+                onClick={() => onOpen(`+proposal:${pr.id}`)}
+              >
+                <span className="note-title">
+                  {pr.action === "delete" ? "Delete" : pr.before === null ? "New" : "Change"}{" "}
+                  {pr.path.split("/").slice(1).join("/").replace(/\.md$/, "")}
+                </span>
+                <span className="small muted ellipsis">
+                  {pr.agent ? agentName(pr.agent as AgentId) : "An agent"} · {ago(pr.createdAt)}
+                  {pr.reason ? ` · ${pr.reason}` : ""}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       <label className="sr-only" htmlFor="note-search">
         Search notes
@@ -205,6 +278,454 @@ function NoteList({
           </div>
         ))
       )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- proposals
+
+function ProposalView({ id, onOpen }: { id: number; onOpen: (path: string) => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const list = useQuery({ queryKey: ["proposals", "all"], queryFn: () => api.proposals() });
+  const pr = list.data?.find((x) => x.id === id);
+  if (list.isPending) return <Spinner />;
+  if (!pr) return <p className="muted">This proposal is gone.</p>;
+  const decide = async (approve: boolean) => {
+    setBusy(true);
+    try {
+      const r = await api.decideProposal(pr.id, approve);
+      await qc.invalidateQueries({ queryKey: ["proposals"] });
+      await qc.invalidateQueries({ queryKey: ["notes", pr.vault] });
+      await qc.invalidateQueries({ queryKey: ["note", pr.vault, pr.path] });
+      toast(
+        r.state === "applied"
+          ? `${pr.path} changed`
+          : r.state === "conflict"
+            ? "The note changed in the meantime; not applied"
+            : "Rejected",
+        r.state === "conflict",
+      );
+      if (r.state === "applied" && pr.action !== "delete") onOpen(pr.path);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <div className="stack" style={{ gap: 4 }}>
+        <h2 className="h2">
+          {pr.action === "delete" ? "Delete" : pr.before === null ? "New note" : "Change"}:{" "}
+          <span className="mono">{pr.path}</span>
+        </h2>
+        <span className="small muted">
+          {pr.agent ? agentName(pr.agent as AgentId) : "An agent"}
+          {pr.session && (
+            <>
+              {" · "}
+              <Link to="/sessions/$sessionId" params={{ sessionId: pr.session }} className="link">
+                its session
+              </Link>
+            </>
+          )}
+          {pr.task ? ` · task ${pr.task}` : ""} · {ago(pr.createdAt)} · {pr.state}
+        </span>
+      </div>
+      {pr.reason && <p className="small">{pr.reason}</p>}
+      <Diff before={pr.before ?? ""} after={pr.content ?? ""} />
+      {pr.state === "open" ? (
+        <div className="actions">
+          <button type="button" className="btn" disabled={busy} onClick={() => void decide(false)}>
+            Reject
+          </button>
+          <button
+            type="button"
+            className="btn btn-p"
+            disabled={busy}
+            onClick={() => void decide(true)}
+          >
+            {busy && <Spinner />} Approve
+          </button>
+        </div>
+      ) : (
+        <span className="small muted">
+          {pr.state} by {pr.decidedBy?.name ?? "—"} {pr.decidedAt ? ago(pr.decidedAt) : ""}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Line diff (longest common subsequence), with a few lines of context around changes. */
+export function Diff({ before, after }: { before: string; after: string }) {
+  const a = before ? before.split("\n") : [];
+  const b = after ? after.split("\n") : [];
+  const rows: { kind: " " | "-" | "+"; text: string }[] = [];
+  if (a.length * b.length > 400_000) {
+    for (const t of a) rows.push({ kind: "-", text: t });
+    for (const t of b) rows.push({ kind: "+", text: t });
+  } else {
+    const dp: number[][] = Array.from({ length: a.length + 1 }, () =>
+      new Array(b.length + 1).fill(0),
+    );
+    for (let i = a.length - 1; i >= 0; i--) {
+      for (let j = b.length - 1; j >= 0; j--) {
+        (dp[i] as number[])[j] =
+          a[i] === b[j]
+            ? ((dp[i + 1] as number[])[j + 1] as number) + 1
+            : Math.max((dp[i + 1] as number[])[j] as number, (dp[i] as number[])[j + 1] as number);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && a[i] === b[j]) {
+        rows.push({ kind: " ", text: a[i] as string });
+        i++;
+        j++;
+      } else if (
+        i < a.length &&
+        (j >= b.length ||
+          ((dp[i + 1] as number[])[j] as number) >= ((dp[i] as number[])[j + 1] as number))
+      ) {
+        rows.push({ kind: "-", text: a[i++] as string });
+      } else {
+        rows.push({ kind: "+", text: b[j++] as string });
+      }
+    }
+  }
+  const near = rows.map((_, k) =>
+    rows.slice(Math.max(0, k - 3), k + 4).some((r) => r.kind !== " "),
+  );
+  const lines = rows.map((r, k) => ({
+    ...r,
+    id: k,
+    show: near[k] ? "line" : k > 0 && near[k - 1] ? "gap" : null,
+  }));
+  return (
+    <pre className="pre note-diff">
+      {lines.map((r) =>
+        r.show === "line" ? (
+          <span
+            key={r.id}
+            className={`note-diff-line${r.kind === "+" ? " diff-add" : r.kind === "-" ? " diff-del" : ""}`}
+          >
+            {`${r.kind} ${r.text}\n`}
+          </span>
+        ) : r.show === "gap" ? (
+          <span key={r.id} className="note-diff-line muted">
+            {"⋯\n"}
+          </span>
+        ) : null,
+      )}
+    </pre>
+  );
+}
+
+// ---------------------------------------------------------------- Settings › Knowledge
+
+export function KnowledgeSettings({ vault: wantVault, note }: { vault?: string; note?: string }) {
+  const navigate = useNavigate();
+  const vaults = useQuery({ queryKey: ["knowledge-vaults"], queryFn: api.knowledgeVaults });
+  const vault = vaults.data?.find((v) => v.id === wantVault) ?? null;
+  const go = (v: string | null, n: string | null = null) =>
+    void navigate({
+      to: "/settings",
+      search: { tab: "knowledge", ...(v ? { vault: v } : {}), ...(n ? { note: n } : {}) },
+      replace: true,
+    });
+  if (vaults.isPending) return <Spinner />;
+  if (vaults.isError) return <ErrorAlert error={vaults.error} />;
+  if (vault) {
+    return (
+      <div className="stack" style={{ gap: 16 }}>
+        <button
+          type="button"
+          className="link"
+          style={{ alignSelf: "start" }}
+          onClick={() => go(null)}
+        >
+          All vaults
+        </button>
+        <VaultBrowser
+          vaults={[vault]}
+          vault={vault}
+          note={note ?? null}
+          open={(v, n) => go(v, n)}
+          title={vault.name}
+        />
+        <div className="grid2">
+          <VaultSettings vault={vault} onDeleted={() => go(null)} />
+          <RulesCard vault={vault} />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="grid2">
+      <section className="card">
+        <h2 className="h2">Knowledge vaults</h2>
+        <span className="small muted">
+          Every project has a vault of its own. Global vaults (coding standards, a topic) can be
+          read by several projects; who reads and writes which vault is set per vault.
+        </span>
+        <div className="note-items">
+          {vaults.data?.map((v) => (
+            <button key={v.id} type="button" className="note-item" onClick={() => go(v.id)}>
+              <span className="note-title">
+                {v.name}
+                {v.openProposals > 0 && (
+                  <span className="chip chip-sm">{v.openProposals} waiting</span>
+                )}
+              </span>
+              <span className="small muted">
+                <span className="mono">{v.id}</span> · {v.kind === "project" ? "project" : "global"}{" "}
+                · {v.notes} notes{v.autoApprove ? " · proposals apply at once" : ""}
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <NewVaultCard onCreated={(id) => go(id)} />
+    </div>
+  );
+}
+
+function NewVaultCard({ onCreated }: { onCreated: (id: string) => void }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [id, setId] = useState("");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const suggested = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  const vid = id || suggested;
+  return (
+    <form
+      className="card stack"
+      style={{ gap: 12 }}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setError(null);
+        try {
+          await api.createVault({ id: vid, name: name.trim(), description: description.trim() });
+          await qc.invalidateQueries({ queryKey: ["knowledge-vaults"] });
+          await qc.invalidateQueries({ queryKey: ["project-knowledge"] });
+          onCreated(vid);
+        } catch (err) {
+          setError(err);
+        }
+      }}
+    >
+      <h2 className="h2">New global vault</h2>
+      <span className="small muted">
+        Every project's agents can read it; change that in its access rules. Mark a note in
+        knowledge/ with <code>always: true</code> and it goes into every agent's instructions.
+      </span>
+      <div className="fields">
+        <Field label="Name">
+          {(fid) => (
+            <input
+              id={fid}
+              className="input"
+              value={name}
+              placeholder="Coding standards"
+              onChange={(e) => setName(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="ID">
+          {(fid) => (
+            <input
+              id={fid}
+              className="input mono"
+              value={id}
+              placeholder={suggested || "coding-standards"}
+              onChange={(e) => setId(e.target.value.toLowerCase())}
+            />
+          )}
+        </Field>
+      </div>
+      <Field label="Description">
+        {(fid) => (
+          <input
+            id={fid}
+            className="input"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        )}
+      </Field>
+      <ErrorAlert error={error} />
+      <div className="actions">
+        <button type="submit" className="btn btn-p" disabled={!name.trim() || vid.length < 2}>
+          Add vault
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function VaultSettings({ vault, onDeleted }: { vault: KnowledgeVault; onDeleted: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const refresh = () => qc.invalidateQueries({ queryKey: ["knowledge-vaults"] });
+  return (
+    <section className="card">
+      <h2 className="h2">Vault</h2>
+      <span className="small muted">
+        <span className="mono">{vault.id}</span> ·{" "}
+        {vault.kind === "project" ? `the vault of project ${vault.project}` : "global"}
+      </span>
+      <div className="check-row">
+        <span className="stack">
+          <strong>Apply proposals without asking</strong>
+          <span className="small muted">
+            Agents' changes to knowledge/ go in at once instead of waiting for your approval. They
+            stay in the history.
+          </span>
+        </span>
+        <Switch
+          label="Apply proposals without asking"
+          checked={vault.autoApprove}
+          onChange={async (autoApprove) => {
+            try {
+              await api.updateVault(vault.id, { autoApprove });
+              await refresh();
+            } catch (e) {
+              toast((e as Error).message, true);
+            }
+          }}
+        />
+      </div>
+      {vault.kind === "global" && (
+        <div>
+          <button
+            type="button"
+            className="link link-bad small"
+            onClick={async () => {
+              if (!confirm(`Delete the vault ${vault.name} with all its notes and history?`))
+                return;
+              try {
+                await api.deleteVault(vault.id);
+                await refresh();
+                onDeleted();
+              } catch (e) {
+                toast((e as Error).message, true);
+              }
+            }}
+          >
+            Delete vault
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RulesCard({ vault }: { vault: KnowledgeVault }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const rules = useQuery({
+    queryKey: ["vault-rules", vault.id],
+    queryFn: () => api.vaultRules(vault.id),
+  });
+  const [draft, setDraft] = useState<KnowledgeRule[] | null>(null);
+  const list = draft ?? rules.data?.rules ?? [];
+  const set = (i: number, patch: Partial<KnowledgeRule>) =>
+    setDraft(list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <section className="card">
+      <h2 className="h2">Who may do what</h2>
+      <span className="small muted">
+        Per project and agent; the most specific rule wins. Without a rule, a project's agents may
+        propose in their own vault and see no other. People can always read and write.
+      </span>
+      {rules.isPending && <Spinner />}
+      {list.map((r, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: rows of one editable list
+        <div key={i} className="rule-row">
+          <select
+            className="input"
+            aria-label="Project"
+            value={r.project}
+            onChange={(e) => set(i, { project: e.target.value })}
+          >
+            <option value="*">Every project</option>
+            {projects.data?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            aria-label="Agent"
+            value={r.agent}
+            onChange={(e) => set(i, { agent: e.target.value })}
+          >
+            <option value="*">Every agent</option>
+            {AGENT_IDS.map((a) => (
+              <option key={a} value={a}>
+                {agentName(a)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input"
+            aria-label="May"
+            value={r.level}
+            onChange={(e) => set(i, { level: e.target.value as KnowledgeLevel })}
+          >
+            {KNOWLEDGE_LEVELS.map((l) => (
+              <option key={l} value={l}>
+                {KNOWLEDGE_LEVEL_LABELS[l]}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="link link-bad small"
+            onClick={() => setDraft(list.filter((_, j) => j !== i))}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <div className="actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => setDraft([...list, { project: "*", agent: "*", level: "read" }])}
+        >
+          Add rule
+        </button>
+        <button
+          type="button"
+          className="btn btn-p"
+          disabled={!draft}
+          onClick={async () => {
+            try {
+              await api.setVaultRules(vault.id, list);
+              setDraft(null);
+              await qc.invalidateQueries({ queryKey: ["vault-rules", vault.id] });
+              await qc.invalidateQueries({ queryKey: ["project-knowledge"] });
+              toast("Rules saved");
+            } catch (e) {
+              toast((e as Error).message, true);
+            }
+          }}
+        >
+          Save rules
+        </button>
+      </div>
     </section>
   );
 }

@@ -373,6 +373,20 @@ export function createApp(opts: AppOptions) {
   };
   agents.onChange = (p) => links.pushConfig(p);
   knowledge.onChange = (p) => links.pushConfig(p);
+  knowledge.onDecided = (p) => {
+    if (!p.session) return;
+    const what =
+      p.state === "applied"
+        ? `applied (${p.decidedBy?.name ?? "approved"})`
+        : p.state === "conflict"
+          ? "not applied: the note changed in the meantime; read it again and propose anew"
+          : `rejected by ${p.decidedBy?.name ?? "a person"}`;
+    try {
+      sessions.add(p.session, "system", { text: `Knowledge proposal for ${p.path}: ${what}.` });
+    } catch {
+      // the session is gone
+    }
+  };
   agents.knowledgeOf = (id) => {
     const vaults = knowledge.vaultsFor(id, null);
     return {

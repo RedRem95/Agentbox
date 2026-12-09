@@ -2,6 +2,8 @@ import {
   type Actor,
   AGENTS,
   type AgentId,
+  knowledgeProposalSchema,
+  knowledgeRulesSchema,
   knowledgeVaultCreateSchema,
   knowledgeVaultPatchSchema,
   knowledgeVaultSchema,
@@ -11,6 +13,7 @@ import {
   noteSummarySchema,
   noteWriteSchema,
   projectVaultSchema,
+  proposalDecisionSchema,
 } from "@agentbox/shared";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { sees } from "./access.ts";
@@ -261,6 +264,88 @@ export function knowledgeRoutes(app: OpenAPIHono<Env>, k: Knowledge) {
       return c.json(k.search(q, ids, limit), 200);
     },
   );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/knowledge/vaults/{vid}/rules",
+      tags: ["Knowledge"],
+      summary:
+        'Who may do what in a vault: rules per project and agent ("*": all); the most specific wins',
+      request: { params: vaultParam },
+      responses: { 200: json(knowledgeRulesSchema, "Rules"), ...errors },
+    }),
+    (c) => {
+      const { vid } = c.req.valid("param");
+      visible(c, vid);
+      return c.json({ rules: k.rules(vid) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/api/v1/knowledge/vaults/{vid}/rules",
+      tags: ["Knowledge"],
+      summary: "Replace a vault's rules (levels: none, read, notebook, propose)",
+      request: { params: vaultParam, ...body(knowledgeRulesSchema) },
+      responses: { 200: json(knowledgeRulesSchema, "Rules"), ...errors },
+    }),
+    (c) => {
+      const { vid } = c.req.valid("param");
+      visible(c, vid);
+      return c.json({ rules: k.setRules(vid, c.req.valid("json").rules, c.get("actor")) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/knowledge/proposals",
+      tags: ["Knowledge"],
+      summary: "Agents' proposed changes to knowledge/, newest first",
+      request: {
+        query: z.object({
+          vault: z.string().optional(),
+          state: z.enum(["open", "applied", "rejected", "conflict"]).optional(),
+        }),
+      },
+      responses: { 200: json(z.array(knowledgeProposalSchema), "Proposals"), ...errors },
+    }),
+    (c) => {
+      const q = c.req.valid("query");
+      const vaults = k
+        .vaults()
+        .filter((v) => (v.project === null || sees(c, v.project)) && (!q.vault || v.id === q.vault))
+        .map((v) => v.id);
+      return c.json(k.proposals({ vaults, ...(q.state ? { state: q.state } : {}) }), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/knowledge/proposals/{pid}/decide",
+      tags: ["Knowledge"],
+      summary:
+        "Approve (apply) or reject a proposal; when the note changed since, it ends as a conflict",
+      request: {
+        params: z.object({
+          pid: z.coerce
+            .number()
+            .int()
+            .openapi({ param: { name: "pid", in: "path" } }),
+        }),
+        ...body(proposalDecisionSchema),
+      },
+      responses: { 200: json(knowledgeProposalSchema, "Proposal"), ...errors },
+    }),
+    (c) => {
+      const { pid } = c.req.valid("param");
+      visible(c, k.proposal(pid).vault);
+      return c.json(k.decide(pid, c.req.valid("json").approve, c.get("actor")), 200);
+    },
+  );
 }
 
 /** The caller behind a box request: its project, and the session's agent if it says which. */
@@ -427,6 +512,64 @@ export function knowledgeBoxRoutes(app: OpenAPIHono<Env>, k: Knowledge, sessions
       k.need(q.vault, who, "notebook");
       k.write(q.vault, q.path, null, agentWriter(who, c.get("actor")));
       return c.json({ ok: true }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/api/v1/box/knowledge/proposals",
+      tags: ["Box"],
+      summary:
+        "Propose a change to a vault's knowledge/ (content null: delete); a person approves it unless the vault applies them at once",
+      request: {
+        ...body(
+          z.object({
+            vault: z.string(),
+            path: z.string(),
+            content: z.string().max(200_000).nullable(),
+            reason: z.string().max(2000),
+            base: z.string().nullable().optional(),
+            session: z.string().nullable().optional(),
+          }),
+        ),
+      },
+      responses: { 200: json(knowledgeProposalSchema, "Proposal"), ...errors },
+    }),
+    (c) => {
+      const input = c.req.valid("json");
+      const who = caller(c, input.session);
+      return c.json(
+        k.propose(input.vault, who, {
+          path: input.path,
+          content: input.content,
+          reason: input.reason,
+          ...(input.base !== undefined ? { base: input.base } : {}),
+        }),
+        200,
+      );
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/box/knowledge/proposals",
+      tags: ["Box"],
+      summary: "This project's proposals and how they were decided",
+      request: { query: session.extend({ state: z.string().optional() }) },
+      responses: { 200: json(z.array(knowledgeProposalSchema), "Proposals"), ...errors },
+    }),
+    (c) => {
+      const q = c.req.valid("query");
+      const who = caller(c, q.session);
+      return c.json(
+        k
+          .proposals(q.state ? { state: q.state } : {})
+          .filter((p) => p.project === who.project)
+          .slice(0, 50),
+        200,
+      );
     },
   );
 }
