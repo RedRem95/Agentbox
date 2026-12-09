@@ -396,6 +396,7 @@ export function createApp(opts: AppOptions) {
         name: v.name,
         level: v.level,
         own: v.project === id,
+        head: knowledge.head(v.id),
       })),
       always: knowledge.alwaysFor(id),
     };

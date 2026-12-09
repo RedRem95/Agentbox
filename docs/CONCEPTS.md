@@ -523,11 +523,14 @@ them: `[[wiki links]]`, frontmatter, `#tags`.
   rules that must apply without searching, like coding standards.
 - **Agents** reach the vaults through the MCP server `agentbox`: `knowledge_vaults`,
   `knowledge_search`, `knowledge_list`, `knowledge_read`, `notebook_write`, `notebook_delete`,
-  `knowledge_propose`, `knowledge_proposals`.
+  `knowledge_propose`, `knowledge_proposals`. Every box keeps a copy of the vaults its agents may read in
+  `~/knowledge/<id>` (pulled with the box token when a vault changes; local edits are thrown
+  away), for grep and reading many notes at once.
   Their instructions name the vaults and what they may do there. agentbox checks every call:
   agents only write `notebook/`, and refuses notes that look like credentials.
 - **People** read and write notes in Project › Knowledge and Settings › Knowledge: search,
-  rendered links and backlinks, history, editing, proposals to approve; Ctrl+K finds notes too.
+  rendered links and backlinks, a graph of the links, history, editing, proposals to approve;
+  Ctrl+K finds notes too.
 - **Obsidian** (or any git client) opens a vault from `<server>/git/knowledge/<id>.git`, with an
   API token as the password: "read" to clone and pull, "manage" to push; a token limited to some
   projects reaches only their vaults. Clone it, open the folder as a vault, sync with the Obsidian
@@ -536,7 +539,7 @@ them: `[[wiki links]]`, frontmatter, `#tags`.
   overwrites a change they haven't seen.
 - **API:** `/api/v1/knowledge/vaults[/{id}]`, `…/notes`, `…/note?path=`, `…/history`,
   `…/version`, `…/rules`, `/api/v1/knowledge/search`, `/api/v1/knowledge/proposals[/{id}/decide]`,
-  `/api/v1/projects/{id}/knowledge`; MCP for external
+  `…/graph`, `/api/v1/projects/{id}/knowledge`; MCP for external
   agents: `knowledge_search`, `knowledge_read`.
 
 ## Tasks

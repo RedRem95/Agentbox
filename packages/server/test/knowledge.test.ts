@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { syncKnowledge } from "@agentbox/boxd";
 import { login, makeApp } from "./helpers.ts";
 
 let ctx: Awaited<ReturnType<typeof setup>>;
@@ -30,7 +31,7 @@ async function setup() {
     // biome-ignore lint/suspicious/noExplicitAny: test convenience
     return { status: res.status, data: (await res.json()) as any };
   };
-  return { app, s, box, session };
+  return { app, s, box, session, token };
 }
 
 beforeAll(async () => {
@@ -402,5 +403,49 @@ describe("knowledge vaults", () => {
       server.stop(true);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("boxes keep a read-only copy of the vaults their agents read", async () => {
+    const { app, s, token } = ctx;
+    const server = Bun.serve({ port: 0, fetch: app.fetch });
+    const home = mkdtempSync(join(tmpdir(), "agentbox-box-home-"));
+    const url = `http://127.0.0.1:${server.port}`;
+    const logs: string[] = [];
+    try {
+      const vaults = () => app.services.agents.boxConfig("demo").knowledge ?? [];
+      expect(vaults().map((v) => v.id)).toEqual(["project-demo"]);
+      await syncKnowledge(home, vaults(), url, token, (m) => logs.push(m));
+      const copy = join(home, "knowledge", "project-demo");
+      expect(readFileSync(join(copy, "knowledge", "Build.md"), "utf8")).toContain("How to build");
+
+      // a change on the server is a new commit; local edits are thrown away
+      writeFileSync(join(copy, "knowledge", "Build.md"), "scribbled");
+      await s.call("PUT", note("knowledge/Mirror.md"), { content: "# Mirror\n" });
+      await syncKnowledge(home, vaults(), url, token, (m) => logs.push(m));
+      expect(readFileSync(join(copy, "knowledge", "Mirror.md"), "utf8")).toBe("# Mirror\n");
+      expect(readFileSync(join(copy, "knowledge", "Build.md"), "utf8")).toContain("How to build");
+
+      // another project's vault: the box token can't fetch it
+      await syncKnowledge(home, [{ id: "project-other", head: "x" }], url, token, (m) =>
+        logs.push(m),
+      );
+      expect(logs.some((l) => l.startsWith("knowledge project-other:"))).toBe(true);
+      // vaults that are no longer readable go
+      expect(existsSync(copy)).toBe(false);
+    } finally {
+      server.stop(true);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("the graph: notes and the links between them", async () => {
+    const g = (await ctx.s.call("GET", "/api/v1/knowledge/vaults/project-demo/graph")).data as {
+      nodes: { path: string; area: string }[];
+      edges: { from: string; to: string }[];
+    };
+    expect(g.nodes.map((n) => n.path)).toContain("knowledge/Build.md");
+    expect(g.edges).toContainEqual({ from: "knowledge/Build.md", to: "knowledge/Ports.md" });
+    // [[Missing note]] has no node, so no edge
+    expect(g.edges.every((e) => g.nodes.some((n) => n.path === e.to))).toBe(true);
   });
 });

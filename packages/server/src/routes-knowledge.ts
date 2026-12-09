@@ -2,6 +2,7 @@ import {
   type Actor,
   AGENTS,
   type AgentId,
+  knowledgeGraphSchema,
   knowledgeProposalSchema,
   knowledgeRulesSchema,
   knowledgeVaultCreateSchema,
@@ -237,6 +238,22 @@ export function knowledgeRoutes(app: OpenAPIHono<Env>, k: Knowledge) {
       visible(c, vid);
       const q = c.req.valid("query");
       return c.json({ content: k.at(vid, q.path, q.commit) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/knowledge/vaults/{vid}/graph",
+      tags: ["Knowledge"],
+      summary: "A vault's notes and the links between them",
+      request: { params: vaultParam },
+      responses: { 200: json(knowledgeGraphSchema, "Graph"), ...errors },
+    }),
+    (c) => {
+      const { vid } = c.req.valid("param");
+      visible(c, vid);
+      return c.json(k.graph(vid), 200);
     },
   );
 

@@ -2509,3 +2509,36 @@ button.diff-gutter:hover {
   gap: 6px;
   overflow-wrap: anywhere;
 }
+.graph {
+  width: 100%;
+  height: auto;
+  background: var(--code-bg);
+  border: 1px solid var(--border-soft);
+}
+.graph-edge {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.graph-node {
+  cursor: pointer;
+}
+.graph-node circle {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+.graph-knowledge circle {
+  fill: var(--accent);
+}
+.graph-notebook circle {
+  fill: var(--muted);
+}
+.graph-node text {
+  fill: var(--ink);
+  font-size: 11px;
+  font-family: var(--font-body);
+}
+.graph-node:hover circle,
+.graph-node:focus circle {
+  stroke: var(--accent-text);
+  stroke-width: 2.5;
+}

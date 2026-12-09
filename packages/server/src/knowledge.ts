@@ -539,12 +539,8 @@ export class Knowledge {
       vault: id,
       path,
     });
-    if (
-      path.startsWith("knowledge/") &&
-      (content?.includes("always") || before?.includes("always"))
-    ) {
-      this.onChange(v.projectId);
-    }
+    // boxes pull their copy, and `always` notes reach the instructions
+    this.onChange(v.projectId);
     if (content === null) return null;
     return this.summary(
       this.db
@@ -591,6 +587,11 @@ export class Knowledge {
     }
     for (const path of have.keys()) if (!found.has(path)) this.index(id, path, null, "git");
     this.onChange(this.projectOf(id));
+  }
+
+  /** The vault's current commit (boxes pull when it changes). */
+  head(id: string): string {
+    return this.git(id, ["rev-parse", "HEAD"]).trim();
   }
 
   history(

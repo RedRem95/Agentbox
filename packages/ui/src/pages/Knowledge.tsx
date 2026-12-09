@@ -101,6 +101,8 @@ export function VaultBrowser({
       <section className="card knowledge-note">
         {note === "+new" ? (
           <NoteEditor vault={vault.id} note={null} onDone={(path) => open(vault.id, path)} />
+        ) : note === "+graph" ? (
+          <GraphView vault={vault.id} onOpen={(n) => open(vault.id, n)} />
         ) : proposalId ? (
           <ProposalView key={proposalId} id={proposalId} onOpen={(n) => open(vault.id, n)} />
         ) : note ? (
@@ -170,9 +172,14 @@ function NoteList({
     <section className="card knowledge-list">
       <div className="head">
         <h2 className="h2">{title}</h2>
-        <button type="button" className="link" onClick={() => onOpen("+new")}>
-          New note
-        </button>
+        <span className="inline" style={{ gap: 12 }}>
+          <button type="button" className="link" onClick={() => onOpen("+graph")}>
+            Graph
+          </button>
+          <button type="button" className="link" onClick={() => onOpen("+new")}>
+            New note
+          </button>
+        </span>
       </div>
       {vaults.length > 1 && (
         <Field label="Vault">
@@ -281,6 +288,148 @@ function NoteList({
         ))
       )}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------- graph
+
+/** A stable number in [0, 1) from a string, so the layout is the same on every load. */
+function seed(s: string): number {
+  let h = 2166136261;
+  for (const ch of s) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 16777619);
+  return ((h >>> 0) % 100_000) / 100_000;
+}
+
+/** Positions for the notes: repulsion between all, springs along links, a pull to the middle. */
+function layout(nodes: string[], edges: [string, string][], w: number, h: number) {
+  const pos = new Map(
+    nodes.map((n) => {
+      const a = seed(n) * Math.PI * 2;
+      const r = 0.25 + seed(`${n}#r`) * 0.2;
+      return [n, { x: w / 2 + Math.cos(a) * r * w, y: h / 2 + Math.sin(a) * r * h }];
+    }),
+  );
+  const k = Math.sqrt((w * h) / Math.max(nodes.length, 1)) * 0.6;
+  for (let step = 0; step < 300; step++) {
+    const force = new Map(nodes.map((n) => [n, { x: 0, y: 0 }]));
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = pos.get(nodes[i] as string) as { x: number; y: number };
+        const b = pos.get(nodes[j] as string) as { x: number; y: number };
+        const dx = a.x - b.x || 0.01;
+        const dy = a.y - b.y || 0.01;
+        const d2 = Math.max(dx * dx + dy * dy, 1);
+        const f = (k * k) / d2;
+        const fa = force.get(nodes[i] as string) as { x: number; y: number };
+        const fb = force.get(nodes[j] as string) as { x: number; y: number };
+        fa.x += dx * f * 0.05;
+        fa.y += dy * f * 0.05;
+        fb.x -= dx * f * 0.05;
+        fb.y -= dy * f * 0.05;
+      }
+    }
+    for (const [from, to] of edges) {
+      const a = pos.get(from);
+      const b = pos.get(to);
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const f = ((d - k) / d) * 0.05;
+      const fa = force.get(from) as { x: number; y: number };
+      const fb = force.get(to) as { x: number; y: number };
+      fa.x += dx * f;
+      fa.y += dy * f;
+      fb.x -= dx * f;
+      fb.y -= dy * f;
+    }
+    const cool = 1 - step / 300;
+    for (const n of nodes) {
+      const p = pos.get(n) as { x: number; y: number };
+      const f = force.get(n) as { x: number; y: number };
+      f.x += (w / 2 - p.x) * 0.01;
+      f.y += (h / 2 - p.y) * 0.01;
+      const len = Math.sqrt(f.x * f.x + f.y * f.y) || 1;
+      const max = 12 * cool + 0.5;
+      p.x = Math.min(w - 70, Math.max(70, p.x + (f.x / len) * Math.min(len, max)));
+      p.y = Math.min(h - 24, Math.max(24, p.y + (f.y / len) * Math.min(len, max)));
+    }
+  }
+  return pos;
+}
+
+function GraphView({ vault, onOpen }: { vault: string; onOpen: (path: string) => void }) {
+  const graph = useQuery({
+    queryKey: ["vault-graph", vault],
+    queryFn: () => api.vaultGraph(vault),
+  });
+  if (graph.isPending) return <Spinner />;
+  if (graph.isError) return <ErrorAlert error={graph.error} />;
+  const { nodes, edges } = graph.data;
+  if (!nodes.length) return <p className="muted">No notes yet.</p>;
+  const w = 640;
+  const h = 440;
+  const pos = layout(
+    nodes.map((n) => n.path),
+    edges.map((e) => [e.from, e.to]),
+    w,
+    h,
+  );
+  const degree = new Map<string, number>();
+  for (const e of edges) {
+    degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
+    degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
+  }
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <h2 className="h2">Graph</h2>
+      <span className="small muted">
+        {nodes.length} notes, {edges.length} links. Bright: knowledge/, dim: notebook/. Click a note
+        to open it.
+      </span>
+      <svg viewBox={`0 0 ${w} ${h}`} className="graph" role="img" aria-label="Links between notes">
+        {edges.map((e) => {
+          const a = pos.get(e.from);
+          const b = pos.get(e.to);
+          return a && b ? (
+            <line
+              key={`${e.from}>${e.to}`}
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              className="graph-edge"
+            />
+          ) : null;
+        })}
+        {nodes.map((n) => {
+          const p = pos.get(n.path) as { x: number; y: number };
+          const r = 5 + Math.min(degree.get(n.path) ?? 0, 6);
+          return (
+            // biome-ignore lint/a11y/useSemanticElements: an SVG node can't be a button element
+            <g
+              key={n.path}
+              role="button"
+              tabIndex={0}
+              className={`graph-node graph-${n.area}`}
+              onClick={() => onOpen(n.path)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") onOpen(n.path);
+              }}
+            >
+              <circle cx={p.x} cy={p.y} r={r} />
+              <text
+                x={p.x}
+                y={p.y - r - 4}
+                textAnchor={p.x < w * 0.2 ? "start" : p.x > w * 0.8 ? "end" : "middle"}
+              >
+                {n.title.length > 28 ? `${n.title.slice(0, 27)}…` : n.title}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 

@@ -62,7 +62,7 @@ export class Agents {
   appPorts: (project: string) => number[] = () => [];
   /** The project's knowledge vaults and its `always` notes (set by the app). */
   knowledgeOf: (project: string) => {
-    vaults: { id: string; name: string; level: string; own: boolean }[];
+    vaults: { id: string; name: string; level: string; own: boolean; head: string }[];
     always: string;
   } | null = () => null;
   /** Called when something changed that running boxes should get at once (null: all). */
@@ -389,6 +389,9 @@ export class Agents {
         "- Never put credentials or personal data into notes.",
       );
       if (own) lines.push(`- This project's own vault is ${own.id}.`);
+      lines.push(
+        "- A read-only copy of every vault you may read is in ~/knowledge/<vault id> (updated within a minute of a change), for grep and reading many notes at once. Don't edit it: write with the tools.",
+      );
       if (knowledge.always.trim()) {
         lines.push("", "### Always applies", "", knowledge.always.trim());
       }
@@ -457,6 +460,10 @@ export class Agents {
       browser,
       desktop: p.desktop,
       vscode: this.opts.vscodeWeb && p.vscode.browser ? { engine: p.vscode.engine } : null,
+      knowledge: (this.knowledgeOf(projectId)?.vaults ?? []).map((v) => ({
+        id: v.id,
+        head: v.head,
+      })),
     };
   }
 }

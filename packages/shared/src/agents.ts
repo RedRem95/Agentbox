@@ -594,6 +594,8 @@ export interface BoxConfig {
   desktop: Desktop;
   /** The browser VS Code, when it is on (and the server has a code port). */
   vscode: { engine: VsCodeEngine } | null;
+  /** Knowledge vaults the agents may read, mirrored read-only to ~/knowledge/<id> (by commit). */
+  knowledge?: { id: string; head: string }[];
   /** Agent plugins to have installed (agentbox's own; others are left alone). */
   plugins: import("./agent-plugins.ts").BoxPlugin[];
   /** Who commits and with which co-authors; the GitHub host the credential helper serves. */

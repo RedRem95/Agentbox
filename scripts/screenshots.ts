@@ -532,6 +532,14 @@ async function main() {
       )(page);
     await shoot("project-knowledge", {}, knowledge);
     await shoot("project-knowledge", { phone: true }, knowledge);
+    await shoot(
+      "project-knowledge-graph",
+      {},
+      open(
+        "/projects/mosaicast?tab=knowledge&vault=project-mosaicast&note=%2Bgraph",
+        "links. Bright",
+      ),
+    );
     const [proposal] = (await api("GET", "/api/v1/knowledge/proposals?state=open")) as {
       id: number;
     }[];

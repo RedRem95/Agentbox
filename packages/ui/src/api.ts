@@ -26,6 +26,7 @@ import type {
   HelperInput,
   HelperPatch,
   InstructionsSettings,
+  KnowledgeGraph,
   KnowledgeProposal,
   KnowledgeRule,
   KnowledgeVault,
@@ -310,6 +311,8 @@ export const api = {
       "GET",
       `/api/v1/knowledge/vaults/${enc(vault)}/version?path=${enc(path)}&commit=${enc(commit)}`,
     ),
+  vaultGraph: (id: string) =>
+    request<KnowledgeGraph>("GET", `/api/v1/knowledge/vaults/${enc(id)}/graph`),
   createVault: (v: { id: string; name: string; description: string }) =>
     request<KnowledgeVault>("POST", "/api/v1/knowledge/vaults", v),
   updateVault: (

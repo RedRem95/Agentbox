@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 - Knowledge vaults over git: `<server>/git/knowledge/<id>.git` clones and pushes with an API
   token ("read" or "manage"), so Obsidian with its Git plugin reads and writes them on your own
   devices; pushes update the index at once.
+- Knowledge: a graph of the links between a vault's notes, and a read-only copy of the readable
+  vaults in every box (`~/knowledge/<id>`) for grep.
 
 ## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
 
