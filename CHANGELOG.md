@@ -6,17 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-12-10 – “Zealous Zebra”
+
+The fifth release candidate: a knowledge net for agents and people that Obsidian reads, search by
+meaning, the model in every session, and Google's Antigravity as an agent.
+
 ### Highlights
 
-- **Search by meaning:** with an embedding API of your choice (OpenAI, Mistral, Ollama, …) in
-  Settings › General, knowledge search also finds notes that say the same in other words.
 - **Knowledge:** agents keep what they learn in Markdown vaults that outlive their sessions: a
   notebook they write freely, and knowledge you approve. Obsidian reads them as they are.
-- **Antigravity:** Google's Antigravity CLI (`agy`) is a supported agent, with your Google account
-  (also Google AI Pro and Ultra) or a Gemini API key.
+- **Search by meaning:** with an embedding API of your choice (OpenAI, Mistral, Ollama, …) in
+  Settings › General, knowledge search also finds notes that say the same in other words.
 - **Models:** every session shows the model it runs with and can switch to another. New sessions
   and tasks pick one, each agent gets a default, and a comparison can run one agent with two
   models (say Opus and Sonnet).
+- **Antigravity:** Google's Antigravity CLI (`agy`) is a supported agent, with your Google account
+  (also Google AI Pro and Ultra) or a Gemini API key.
 
 ### Added
 
@@ -588,7 +593,8 @@ attach to over SSH, and optionally Android emulators and a desktop for GUI testi
 - The image is published for `linux/amd64` only.
 - The CLI talks German for now.
 
-[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.4...HEAD
+[Unreleased]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.5...HEAD
+[1.0.0-rc.5]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/RedRem95/Agentbox/compare/v1.0.0-rc.1...v1.0.0-rc.2
