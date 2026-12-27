@@ -65,6 +65,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
   sign in with Antigravity (Google moved them there in June 2026); Gemini CLI keeps working with
   a Gemini Code Assist licence or a Gemini API key.
 
+### Fixed
+
+- Terminals in the web UI (box shell and session terminal): Ctrl+V, Ctrl+Shift+V and Shift+Insert
+  paste, Ctrl+Shift+C copies, and Ctrl+C copies while text is selected (without a selection it is
+  still the interrupt). Before, xterm.js sent these keys to the program, so nothing could be pasted,
+  for example the code from `claude /login`. Works on plain HTTP too.
+- URLs in terminals are links: clicking one opens it in a new tab, such as the sign-in page that
+  `claude /login` prints.
+- The box terminal (Box › Terminal) and the session terminal no longer end after a few seconds:
+  every status refresh of the box page tore the terminal down and opened a new shell, so input
+  was lost and "The terminal session ended" showed while a fresh prompt appeared.
+
 ## [1.0.0-rc.4] - 2026-12-06 – “Zealous Zebra”
 
 The fourth release candidate: VS Code on your computer and in the browser, a review of the changes

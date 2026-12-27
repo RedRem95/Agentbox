@@ -10,6 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
@@ -771,11 +772,39 @@ function themeColors() {
   return { background: v("--term-bg"), foreground: v("--term-fg"), cursor: v("--accent") };
 }
 
+/**
+ * Copy and paste with the usual keys. xterm.js sends Ctrl+V as ^V and Ctrl+C as ^C to the program, so the
+ * browser never fires its paste/copy events (which xterm.js itself handles, also on plain HTTP where the
+ * async clipboard API is missing). Returning false hands the key back to the browser:
+ * Ctrl+V / Ctrl+Shift+V / Shift+Insert paste, Ctrl+Shift+C copies, and Ctrl+C copies while text is
+ * selected (without a selection it stays ^C, the interrupt). Cmd on macOS already works this way.
+ */
+function clipboardKeys(term: Terminal) {
+  return (e: KeyboardEvent): boolean => {
+    if (e.type !== "keydown" || e.metaKey || e.altKey) return true;
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey && key === "v") return false;
+    if (e.shiftKey && !e.ctrlKey && key === "insert") return false;
+    if (e.ctrlKey && e.shiftKey && key === "c") return false;
+    if (e.ctrlKey && !e.shiftKey && key === "c" && term.hasSelection()) return false;
+    return true;
+  };
+}
+
 export function Xterm({ url }: { url: (cols: number, rows: number) => string }) {
   const host = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState(false);
+  // Callers pass a new arrow function on every render, and the box page re-renders whenever its
+  // status poll brings new numbers (every 2-10 s). Depending on the function itself tore the
+  // terminal down and opened a fresh shell each time ("The terminal session ended" after a few
+  // seconds, typed input gone). The URL without the size names the terminal; only that reconnects.
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  const target = url(0, 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reconnect only when the terminal changes, not on every render
   useEffect(() => {
     if (!host.current) return;
+    setClosed(false);
     const term = new Terminal({
       fontFamily: "'JetBrains Mono', monospace",
       fontSize: 13,
@@ -785,12 +814,18 @@ export function Xterm({ url }: { url: (cols: number, rows: number) => string }) 
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // URLs (e.g. the one `claude /login` prints) open in a new tab instead of having to be copied.
+    term.loadAddon(new WebLinksAddon((_e, uri) => window.open(uri, "_blank", "noopener")));
+    term.attachCustomKeyEventHandler(clipboardKeys(term));
     term.open(host.current);
     fit.fit();
-    const ws = new WebSocket(url(term.cols, term.rows));
+    const ws = new WebSocket(urlRef.current(term.cols, term.rows));
     ws.binaryType = "arraybuffer";
     ws.onmessage = (e) => term.write(new Uint8Array(e.data as ArrayBuffer));
-    ws.onclose = () => setClosed(true);
+    let disposed = false;
+    ws.onclose = () => {
+      if (!disposed) setClosed(true);
+    };
     const send = (m: object) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
     term.onData((d) => send({ t: "in", d }));
     term.onResize(({ cols, rows }) => send({ t: "resize", cols, rows }));
@@ -798,11 +833,12 @@ export function Xterm({ url }: { url: (cols: number, rows: number) => string }) 
     ro.observe(host.current);
     term.focus();
     return () => {
+      disposed = true;
       ro.disconnect();
       ws.close();
       term.dispose();
     };
-  }, [url]);
+  }, [target]);
   return (
     <>
       <div ref={host} className="term" />
