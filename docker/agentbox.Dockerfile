@@ -4,7 +4,7 @@
 # The server's built-in runner needs the Docker socket: mount /var/run/docker.sock and add its
 # group (--group-add $(stat -c %g /var/run/docker.sock)).
 
-FROM oven/bun:1.4.5 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /src
 # package.json also holds the version (AGENTS.md)
 COPY package.json bun.lock tsconfig.base.json ./
@@ -24,7 +24,7 @@ RUN bun run --cwd packages/ui build \
  && cp -r packages/server/drizzle /out/drizzle \
  && cp -r packages/ui/dist /out/ui
 
-FROM oven/bun:1.4.5-slim
+FROM oven/bun:1.5.0-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git openssh-client ca-certificates \
  && rm -rf /var/lib/apt/lists/* \

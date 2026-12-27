@@ -4,7 +4,7 @@
 # /opt/tools (a volume), so the image stays small and a recreate doesn't download them again.
 
 # agentboxd: the daemon that links the box to the server (one file, built from packages/boxd).
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS boxd
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0 AS boxd
 ARG TARGETARCH
 WORKDIR /src
 # package.json also holds the version (AGENTS.md)
