@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Highlights
 
+- **Formatted chat:** session messages show headings, lists, bold text, links and tables instead
+  of raw Markdown.
 - **Search by meaning:** with an embedding API of your choice (OpenAI, Mistral, Ollama, …) in
   Settings › General, knowledge search also finds notes that say the same in other words.
 - **Knowledge:** agents keep what they learn in Markdown vaults that outlive their sessions: a
@@ -61,6 +63,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 ### Changed
 
+- Session chat renders Markdown the way knowledge notes do: headings, lists, bold and italics,
+  quotes, links (bare URLs too) and tables, still without any HTML from the message. Images show
+  as links. The renderer moved to `packages/ui/src/markdown.tsx` and gained tables and bare links,
+  so notes get them too.
 - Gemini CLI: the note in Settings › Agents says that Google AI Pro, Ultra and free accounts now
   sign in with Antigravity (Google moved them there in June 2026); Gemini CLI keeps working with
   a Gemini Code Assist licence or a Gemini API key.

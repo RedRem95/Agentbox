@@ -251,7 +251,7 @@ export function runFakeAgent(): void {
       });
       await say(
         "agent_message_chunk",
-        "Done. I made the change and ran the tests: all green. It's in the working tree for you to review, nothing is committed yet.",
+        "Done. I made the change and ran the tests: **all green**.\n\n- The change is in the working tree for you to review\n- Nothing is committed yet\n\n`git diff` shows it.",
       );
       const task = process.env.AGENTBOX_TASK;
       if (task && lower.includes("finish")) await completeTask(task);

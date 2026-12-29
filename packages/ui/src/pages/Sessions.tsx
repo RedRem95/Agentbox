@@ -9,17 +9,10 @@ import {
 } from "@agentbox/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import {
-  type FormEvent,
-  Fragment,
-  type ReactNode,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Icon, Sheet, Spinner, useToast } from "../components.tsx";
+import { Markdown } from "../markdown.tsx";
 import { Xterm } from "./Box.tsx";
 import { ModelSelect, modelHint, modelName, sessionModel, useAgentModels } from "./Models.tsx";
 
@@ -350,41 +343,6 @@ export function QuestionCard({ q, project }: { q: Question; project?: string }) 
 
 // ---------------------------------------------------------------- one session
 
-/** Paragraphs, ``` code blocks and `inline code`; nothing else. */
-function Markdown({ text }: { text: string }) {
-  const parts = text.split(/```[a-zA-Z0-9_-]*\n?/);
-  return (
-    <>
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static text
-          <pre key={i} className="pre">
-            {part.replace(/\n$/, "")}
-          </pre>
-        ) : (
-          part
-            .split(/\n{2,}/)
-            .filter((p) => p.trim())
-            .map((p, j) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: static text
-              <p key={`${i}-${j}`}>
-                {p.split(/(`[^`]+`)/).map((t, k) =>
-                  t.startsWith("`") && t.endsWith("`") && t.length > 2 ? (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static text
-                    <code key={k}>{t.slice(1, -1)}</code>
-                  ) : (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static text
-                    <Fragment key={k}>{t}</Fragment>
-                  ),
-                )}
-              </p>
-            ))
-        ),
-      )}
-    </>
-  );
-}
-
 const TOOL_STATUS: Record<string, string> = {
   pending: "pill-stopped",
   in_progress: "pill-accent",
@@ -398,21 +356,21 @@ function EventView({ e, questions }: { e: SessionEvent; questions: Map<number, Q
     case "user":
       return (
         <div className="msg msg-user">
-          <Markdown text={String(d.text ?? "")} />
+          <Markdown text={String(d.text ?? "")} breaks />
           <span className="msg-by">{d.by === "agentbox" ? "agentbox" : String(d.by ?? "")}</span>
         </div>
       );
     case "agent":
       return (
         <div className="msg msg-agent">
-          <Markdown text={String(d.text ?? "")} />
+          <Markdown text={String(d.text ?? "")} breaks />
         </div>
       );
     case "thought":
       return (
         <details className="msg-thought">
           <summary>Thinking</summary>
-          <Markdown text={String(d.text ?? "")} />
+          <Markdown text={String(d.text ?? "")} breaks />
         </details>
       );
     case "tool": {

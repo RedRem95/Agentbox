@@ -30,6 +30,7 @@ import { type D3ZoomEvent, zoom, zoomIdentity } from "d3-zoom";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ago, ErrorAlert, Field, Spinner, Switch, useToast } from "../components.tsx";
+import { Markdown } from "../markdown.tsx";
 import { Copyable } from "./Box.tsx";
 import { agentName } from "./Sessions.tsx";
 
@@ -1124,7 +1125,7 @@ function NoteView({
         <NoteHistory vault={vault} path={path} />
       ) : (
         <div className="note-body">
-          <NoteMarkdown
+          <Markdown
             text={n.content}
             onLink={(t) => links.get(t.toLowerCase()) ?? null}
             onOpen={onOpen}
@@ -1282,162 +1283,4 @@ function NoteEditor({
       </div>
     </form>
   );
-}
-
-// ---------------------------------------------------------------- Markdown
-
-/**
- * Markdown as Obsidian writes it, rendered without HTML from the note: headings, lists, quotes,
- * code, rules, emphasis, links (http(s) only), [[wiki links]] and #tags. Frontmatter is hidden.
- */
-export function NoteMarkdown({
-  text,
-  onLink,
-  onOpen,
-}: {
-  text: string;
-  onLink: (target: string) => string | null;
-  onOpen: (path: string) => void;
-}) {
-  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
-  const lines = body.split(/\r?\n/);
-  const out: ReactNode[] = [];
-  let i = 0;
-  const inline = (t: string) => renderInline(t, onLink, onOpen);
-  while (i < lines.length) {
-    const line = lines[i] as string;
-    const fence = /^```/.exec(line);
-    if (fence) {
-      const code: string[] = [];
-      i++;
-      while (i < lines.length && !/^```/.test(lines[i] as string)) code.push(lines[i++] as string);
-      i++;
-      out.push(
-        <pre key={out.length} className="pre">
-          {code.join("\n")}
-        </pre>,
-      );
-      continue;
-    }
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (h) {
-      const level = Math.min((h[1] as string).length + 1, 6);
-      const Tag = `h${level}` as "h2";
-      out.push(
-        <Tag key={out.length} className="note-h">
-          {inline(h[2] as string)}
-        </Tag>,
-      );
-      i++;
-      continue;
-    }
-    if (/^(\s*[-*_]){3,}\s*$/.test(line)) {
-      out.push(<hr key={out.length} />);
-      i++;
-      continue;
-    }
-    if (/^>\s?/.test(line)) {
-      const q: string[] = [];
-      while (i < lines.length && /^>\s?/.test(lines[i] as string))
-        q.push((lines[i++] as string).replace(/^>\s?/, ""));
-      out.push(<blockquote key={out.length}>{inline(q.join(" "))}</blockquote>);
-      continue;
-    }
-    const list = /^\s*([-*+]|\d+[.)])\s+/.exec(line);
-    if (list) {
-      const ordered = /\d/.test(list[1] as string);
-      const items: string[] = [];
-      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i] as string)) {
-        items.push((lines[i++] as string).replace(/^\s*([-*+]|\d+[.)])\s+/, ""));
-      }
-      const L = ordered ? "ol" : "ul";
-      out.push(
-        <L key={out.length}>
-          {items.map((it, k) => {
-            const task = /^\[( |x)\]\s+(.*)$/i.exec(it);
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: static text
-              <li key={k}>
-                {task ? (
-                  <>
-                    <span aria-hidden="true">{task[1] === " " ? "☐ " : "☑ "}</span>
-                    {inline(task[2] as string)}
-                  </>
-                ) : (
-                  inline(it)
-                )}
-              </li>
-            );
-          })}
-        </L>,
-      );
-      continue;
-    }
-    if (!line.trim()) {
-      i++;
-      continue;
-    }
-    const para: string[] = [];
-    while (
-      i < lines.length &&
-      (lines[i] as string).trim() &&
-      !/^(#{1,6}\s|```|>|\s*([-*+]|\d+[.)])\s)/.test(lines[i] as string)
-    ) {
-      para.push(lines[i++] as string);
-    }
-    out.push(<p key={out.length}>{inline(para.join(" "))}</p>);
-  }
-  return <>{out}</>;
-}
-
-function renderInline(
-  text: string,
-  onLink: (target: string) => string | null,
-  onOpen: (path: string) => void,
-): ReactNode[] {
-  const re =
-    /(`[^`]+`)|(\[\[[^\]\n]+\]\])|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*|_[^_\n]+_)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|((?:^|(?<=\s))#[\p{L}\p{N}_/-]+)/gu;
-  const out: ReactNode[] = [];
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    const at = m.index ?? 0;
-    if (at > last) out.push(text.slice(last, at));
-    const t = m[0];
-    const key = `${at}`;
-    if (m[1]) out.push(<code key={key}>{t.slice(1, -1)}</code>);
-    else if (m[2]) {
-      const inner = t.slice(2, -2);
-      const [target = "", alias] = inner.split("|");
-      const name = target.split("#")[0]?.trim() ?? "";
-      const path = onLink(name);
-      out.push(
-        path ? (
-          <button key={key} type="button" className="link wikilink" onClick={() => onOpen(path)}>
-            {alias ?? target}
-          </button>
-        ) : (
-          <span key={key} className="wikilink wikilink-missing" title="No such note yet">
-            {alias ?? target}
-          </span>
-        ),
-      );
-    } else if (m[3]) out.push(<strong key={key}>{t.slice(2, -2)}</strong>);
-    else if (m[4]) out.push(<em key={key}>{t.slice(1, -1)}</em>);
-    else if (m[5]) {
-      const mm = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(t);
-      out.push(
-        <a key={key} href={mm?.[2]} target="_blank" rel="noreferrer noopener" className="link">
-          {mm?.[1]}
-        </a>,
-      );
-    } else if (m[6])
-      out.push(
-        <span key={key} className="chip chip-sm">
-          {t}
-        </span>,
-      );
-    last = at + t.length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
 }

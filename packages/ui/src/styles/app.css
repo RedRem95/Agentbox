@@ -2467,19 +2467,49 @@ button.diff-gutter:hover {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.note-body .note-h {
+.note-body .note-h,
+.msg .note-h {
   margin: 14px 0 6px;
   font-family: var(--font-display);
 }
 .note-body ul,
-.note-body ol {
+.note-body ol,
+.msg ul,
+.msg ol {
   padding-left: 22px;
 }
-.note-body blockquote {
+.msg ul,
+.msg ol {
+  margin: 0 0 8px;
+}
+.msg .note-h {
+  font-size: 1.05em;
+  margin: 10px 0 4px;
+}
+.note-body blockquote,
+.msg blockquote {
   margin: 8px 0;
   padding-left: 12px;
   border-left: 3px solid var(--border-strong);
   color: var(--muted);
+}
+.md-table {
+  overflow-x: auto;
+  margin: 6px 0 8px;
+}
+.md-table table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  vertical-align: top;
+}
+.md-table th {
+  background: var(--code-bg);
+  text-align: left;
 }
 .wikilink {
   color: var(--accent-text);
